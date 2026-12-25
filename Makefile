@@ -29,7 +29,7 @@ check:
 
 # A file of more than 500 lines does more than one thing. This names it.
 long:
-	@git ls-files 'src/*.py' | xargs wc -l \
+	@git ls-files 'src/*.py' 'src/*.sql' | xargs wc -l \
 		| awk '$$2 != "total" && $$1 > 500 {print $$2, $$1; long = 1} END {exit long}'
 
 test:

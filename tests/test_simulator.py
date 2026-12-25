@@ -7,7 +7,7 @@ from typing import Any
 
 import duckdb
 import pytest
-from support import SEED
+from support import SEED, digests
 
 from axdemand.errors import SimulationError
 from axdemand.simulator.chain import Size
@@ -17,10 +17,11 @@ MONDAY = date(2026, 3, 2)
 
 
 def test_the_same_seed_makes_the_same_chain(tiny_world: World, tmp_path: Path) -> None:
-    again = build_world(tmp_path / "again", "tiny", SEED).truth.read_bytes()
-    assert again == tiny_world.truth.read_bytes()
-    other = build_world(tmp_path / "other", "tiny", SEED + 1).truth.read_bytes()
-    assert other != again
+    again = digests(build_world(tmp_path / "again", "tiny", SEED))
+    assert len(again) > 5
+    assert again == digests(tiny_world)
+    other = digests(build_world(tmp_path / "other", "tiny", SEED + 1))
+    assert other["truth"] != again["truth"]
 
 
 def test_nobody_buys_what_is_not_there(tiny_world: World) -> None:
@@ -58,6 +59,6 @@ def test_a_folder_without_a_chain_says_what_to_do(tmp_path: Path) -> None:
         World(tmp_path).state()
     (tmp_path / "world.json").write_text('{"size": "tiny"}')
     with pytest.raises(SimulationError, match="not a saved chain"):
-        World(tmp_path).state()
+        World(tmp_path).open_journal()
     with pytest.raises(SimulationError, match="no size 'huge': choose from tiny, demo"):
         build_world(tmp_path, "huge", SEED)

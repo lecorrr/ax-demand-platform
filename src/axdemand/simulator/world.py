@@ -1,9 +1,10 @@
-"""A chain saved in a folder: the truth about it, and what time it is there."""
+"""A chain saved in a folder: its journal of AX changes, the truth, and what time it is there."""
 
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
+import duckdb
 import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -11,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from axdemand.errors import SimulationError
 from axdemand.folders import write_whole
+from axdemand.simulator.ax_rows import write_journal
 from axdemand.simulator.chain import Chain, Size, build_chain
 from axdemand.simulator.days import ChainPlayer, Truth
 
@@ -44,6 +46,10 @@ class World:
     folder: Path
 
     @property
+    def journal(self) -> Path:
+        return self.folder / "journal.duckdb"
+
+    @property
     def truth(self) -> Path:
         return self.folder / "truth.parquet"
 
@@ -64,6 +70,10 @@ class World:
     def save_state(self, state: WorldState) -> None:
         write_whole(self.folder / "world.json", state.model_dump_json(indent=2) + "\n")
 
+    def open_journal(self, *, to_change: bool = False) -> duckdb.DuckDBPyConnection:
+        self.state()
+        return duckdb.connect(str(self.journal), read_only=not to_change)
+
 
 def build_world(folder: Path, size: str, seed: int) -> World:
     """Invent a chain, play its days and save it, with the clock at the first landing."""
@@ -71,12 +81,17 @@ def build_world(folder: Path, size: str, seed: int) -> World:
         raise SimulationError(f"no size {size!r}: choose from {', '.join(SIZES)}")
     folder.mkdir(parents=True, exist_ok=True)
     world = World(folder)
-    for path in (world.truth, folder / "world.json"):
+    for path in (world.journal, world.truth, folder / "world.json"):
         path.unlink(missing_ok=True)
     chain = build_chain(SIZES[size], seed)
     player = ChainPlayer(chain, seed)
     player.play()
     _write_truth(chain, player.truth, world.truth)
+    log = player.log
+    # The days are in the log and on disk now, and the journal needs the room.
+    del player
+    with duckdb.connect(str(world.journal)) as connection:
+        write_journal(connection, chain, log)
     go_live, ends = SIZES[size].go_live, SIZES[size].ends
     # Saved last: a world without a state is one whose building was cut short.
     world.save_state(WorldState(size=size, seed=seed, go_live=go_live, ends=ends, night=go_live))
