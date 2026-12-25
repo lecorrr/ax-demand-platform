@@ -660,13 +660,13 @@ unit_tests:
           union all select 8, 'DRAFT', 'A', 'D1', 'LOT-8', 40, 4000, 1, timestamp '2026-01-04 10:00:00', timestamp '2026-01-04 11:00:00', 'F', date '2026-01-05'
       - input: ref('stg_ax__sales_orders')
         rows:
-          - {sales_order_id: WEB-1, statement_id: null}
-          - {sales_order_id: RET-1, statement_id: null}
-          - {sales_order_id: WEB-3, statement_id: null}
-          - {sales_order_id: WEB-4, statement_id: null}
-          - {sales_order_id: WEB-5, statement_id: null}
-          - {sales_order_id: SO-1, statement_id: ST-1}
-          - {sales_order_id: WEB-7, statement_id: null}
+          - {sales_order_id: WEB-1, statement_id: null, known_from: 1900-01-01, known_to: 9999-12-31}
+          - {sales_order_id: RET-1, statement_id: null, known_from: 1900-01-01, known_to: 9999-12-31}
+          - {sales_order_id: WEB-3, statement_id: null, known_from: 1900-01-01, known_to: 9999-12-31}
+          - {sales_order_id: WEB-4, statement_id: null, known_from: 1900-01-01, known_to: 9999-12-31}
+          - {sales_order_id: WEB-5, statement_id: null, known_from: 1900-01-01, known_to: 9999-12-31}
+          - {sales_order_id: SO-1, statement_id: ST-1, known_from: 1900-01-01, known_to: 9999-12-31}
+          - {sales_order_id: WEB-7, statement_id: null, known_from: 1900-01-01, known_to: 9999-12-31}
       - input: ref('stg_ax__stock_transactions')
         rows:
           - {lot_id: LOT-1, units: -2, is_physical: true, known_from: 2026-01-04, known_to: 9999-12-31}
@@ -694,22 +694,90 @@ unit_tests:
         - {order_line_id: 7, units: 2, units_cancelled: 0, units_returned: 0, net_amount_uah: 200, ordered_on: 2026-01-04, cancelled_on: null, known_from: 2026-01-05, known_to: 2026-01-06}
         - {order_line_id: 7, units: 2, units_cancelled: 1, units_returned: 0, net_amount_uah: 100, ordered_on: 2026-01-04, cancelled_on: 2026-01-05, known_from: 2026-01-06, known_to: 9999-12-31}
 
+  - name: an_order_line_that_ax_deletes_is_closed_with_what_was_delivered
+    model: stg_ax__web_order_lines
+    description: >
+      The first landing is the night of the 5th. Line 1 is invoiced and deleted before the next one.
+      Line 2 was one piece of two that had been collected when it was. Line 3 was deleted because the
+      customer changed their mind, and line 4 long after it had been cancelled. Line 5 brought goods
+      back.
+    given:
+      - input: source('ax', 'landed_tables')
+        format: sql
+        rows: |
+          select 'SALESLINE' as table_name, 'full' as mode, date '2026-01-05' as _night
+          union all select 'SALESLINE', 'changes', date '2026-01-08'
+      - input: source('ax', 'SALESLINE')
+        format: sql
+        rows: |
+          select
+              RECID, 'WEB-1' as SALESID, 'A' as ITEMID, 'D1' as INVENTDIMID, LOT as INVENTTRANSID, QTYORDERED,
+              100 * QTYORDERED as LINEAMOUNT, SALESSTATUS, timestamp '2026-01-01 10:00:00' as CREATEDDATETIME,
+              timestamp '2026-01-02 10:00:00' as MODIFIEDDATETIME, _op, _night
+          from (
+              select 1 as RECID, 'LOT-1' as LOT, 2 as QTYORDERED, 1 as SALESSTATUS, 'F' as _op, date '2026-01-05' as _night
+              union all select 2, 'LOT-2', 2, 1, 'F', date '2026-01-05'
+              union all select 3, 'LOT-3', 2, 1, 'F', date '2026-01-05'
+              union all select 4, 'LOT-4', 2, 4, 'F', date '2026-01-05'
+              union all select 5, 'LOT-5', -1, 1, 'F', date '2026-01-05'
+              union all select 1, null, null, null, 'D', date '2026-01-08'
+              union all select 2, null, null, null, 'D', date '2026-01-08'
+              union all select 3, null, null, null, 'D', date '2026-01-08'
+              union all select 4, null, null, null, 'D', date '2026-01-08'
+              union all select 5, null, null, null, 'D', date '2026-01-08'
+          ) as landed
+      - input: ref('stg_ax__sales_orders')
+        rows:
+          - {sales_order_id: WEB-1, statement_id: null, known_from: 1900-01-01, known_to: 9999-12-31}
+      - input: ref('stg_ax__stock_transactions')
+        rows:
+          - {lot_id: LOT-1, units: -2, is_physical: false, known_from: 2026-01-02, known_to: 2026-01-08}
+          - {lot_id: LOT-1, units: -2, is_physical: true, known_from: 2026-01-08, known_to: 9999-12-31}
+          - {lot_id: LOT-2, units: -1, is_physical: true, known_from: 2026-01-08, known_to: 9999-12-31}
+          - {lot_id: LOT-3, units: -2, is_physical: false, known_from: 2026-01-02, known_to: 2026-01-08}
+          - {lot_id: LOT-5, units: 1, is_physical: true, known_from: 2026-01-08, known_to: 9999-12-31}
+      - input: ref('stg_ax__places')
+        rows:
+          - {place_id: D1, location_id: S001}
+      - input: ref('stg_ax__services')
+        rows: []
+    expect:
+      rows:
+        - {order_line_id: 1, units: 2, units_cancelled: 0, units_returned: 0, net_amount_uah: 200, cancelled_on: null, known_from: 2026-01-02, known_to: 2026-01-08}
+        - {order_line_id: 1, units: 2, units_cancelled: 0, units_returned: 0, net_amount_uah: 200, cancelled_on: null, known_from: 2026-01-08, known_to: 9999-12-31}
+        - {order_line_id: 2, units: 2, units_cancelled: 0, units_returned: 0, net_amount_uah: 200, cancelled_on: null, known_from: 2026-01-02, known_to: 2026-01-08}
+        - {order_line_id: 2, units: 2, units_cancelled: 1, units_returned: 0, net_amount_uah: 100, cancelled_on: 2026-01-07, known_from: 2026-01-08, known_to: 9999-12-31}
+        - {order_line_id: 3, units: 2, units_cancelled: 0, units_returned: 0, net_amount_uah: 200, cancelled_on: null, known_from: 2026-01-02, known_to: 2026-01-08}
+        - {order_line_id: 3, units: 2, units_cancelled: 2, units_returned: 0, net_amount_uah: 0, cancelled_on: 2026-01-07, known_from: 2026-01-08, known_to: 9999-12-31}
+        - {order_line_id: 4, units: 2, units_cancelled: 0, units_returned: 0, net_amount_uah: 200, cancelled_on: null, known_from: 2026-01-02, known_to: 2026-01-03}
+        - {order_line_id: 4, units: 2, units_cancelled: 2, units_returned: 0, net_amount_uah: 0, cancelled_on: 2026-01-02, known_from: 2026-01-03, known_to: 2026-01-08}
+        - {order_line_id: 4, units: 2, units_cancelled: 2, units_returned: 0, net_amount_uah: 0, cancelled_on: 2026-01-02, known_from: 2026-01-08, known_to: 9999-12-31}
+        - {order_line_id: 5, units: 0, units_cancelled: 0, units_returned: 1, net_amount_uah: -100, cancelled_on: null, known_from: 2026-01-02, known_to: 2026-01-08}
+        - {order_line_id: 5, units: 0, units_cancelled: 0, units_returned: 1, net_amount_uah: -100, cancelled_on: null, known_from: 2026-01-08, known_to: 9999-12-31}
+
   - name: drafts_are_no_orders
     model: stg_ax__sales_orders
+    description: >
+      By the 12th the quotation is accepted, the order BACK made a journal again, and WEB-1 deleted.
     given:
       - input: source('ax', 'landed_tables')
         format: sql
         rows: |
           select 'SALESTABLE' as table_name, 'full' as mode, date '2026-01-05' as _night
+          union all select 'SALESTABLE', 'changes', date '2026-01-12'
           union all select 'RETAILSALESTABLE', 'full', date '2026-01-05'
       - input: source('ax', 'SALESTABLE')
         format: sql
         rows: |
           select 1 as RECID, 'JOURNAL' as SALESID, 0 as SALESTYPE, 'F' as _op, date '2026-01-05' as _night
           union all select 2, 'QUOTE', 1, 'F', date '2026-01-05'
+          union all select 2, 'QUOTE', 3, 'U', date '2026-01-12'
           union all select 3, 'WEB-1', 3, 'F', date '2026-01-05'
+          union all select 3, null, null, 'D', date '2026-01-12'
           union all select 4, 'SO-1', 3, 'F', date '2026-01-05'
           union all select 5, 'RET-1', 4, 'F', date '2026-01-05'
+          union all select 6, 'BACK', 3, 'F', date '2026-01-05'
+          union all select 6, 'BACK', 0, 'U', date '2026-01-12'
       - input: source('ax', 'RETAILSALESTABLE')
         format: sql
         rows: |
@@ -722,9 +790,49 @@ unit_tests:
           - {code: 3, order_type: sales order, is_draft: false}
     expect:
       rows:
-        - {sales_order_id: WEB-1, statement_id: null, type_code: 3}
-        - {sales_order_id: SO-1, statement_id: ST-1, type_code: 3}
-        - {sales_order_id: RET-1, statement_id: null, type_code: 4}
+        - {sales_order_id: QUOTE, statement_id: null, type_code: 3, turned_on: 2026-01-11, known_from: 2026-01-12, known_to: 9999-12-31}
+        - {sales_order_id: WEB-1, statement_id: null, type_code: 3, turned_on: null, known_from: 1900-01-01, known_to: 9999-12-31}
+        - {sales_order_id: SO-1, statement_id: ST-1, type_code: 3, turned_on: null, known_from: 1900-01-01, known_to: 9999-12-31}
+        - {sales_order_id: RET-1, statement_id: null, type_code: 4, turned_on: null, known_from: 1900-01-01, known_to: 9999-12-31}
+        - {sales_order_id: BACK, statement_id: null, type_code: 3, turned_on: null, known_from: 1900-01-01, known_to: 2026-01-12}
+
+  - name: a_draft_that_becomes_an_order_changes_nothing_before
+    model: stg_ax__web_order_lines
+    description: >
+      The quotation of the 2nd was accepted on the 11th. The order BACK was made a journal again on the
+      same day: until then its piece was promised to somebody.
+    given:
+      - input: source('ax', 'landed_tables')
+        format: sql
+        rows: |
+          select 'SALESLINE' as table_name, 'full' as mode, date '2026-01-05' as _night
+      - input: source('ax', 'SALESLINE')
+        format: sql
+        rows: |
+          select
+              1 as RECID, 'QUOTE' as SALESID, 'A' as ITEMID, 'D1' as INVENTDIMID, 'LOT-1' as INVENTTRANSID,
+              2 as QTYORDERED, 200 as LINEAMOUNT, 1 as SALESSTATUS,
+              timestamp '2026-01-02 10:00:00' as CREATEDDATETIME,
+              timestamp '2026-01-02 10:00:00' as MODIFIEDDATETIME, 'F' as _op, date '2026-01-05' as _night
+          union all select 2, 'BACK', 'A', 'D1', 'LOT-2', 1, 100, 1, timestamp '2026-01-02 10:00:00', timestamp '2026-01-02 10:00:00', 'F', date '2026-01-05'
+      - input: ref('stg_ax__sales_orders')
+        rows:
+          - {sales_order_id: QUOTE, statement_id: null, turned_on: 2026-01-11, known_from: 2026-01-12, known_to: 9999-12-31}
+          - {sales_order_id: BACK, statement_id: null, turned_on: null, known_from: 1900-01-01, known_to: 2026-01-12}
+      - input: ref('stg_ax__stock_transactions')
+        rows:
+          - {lot_id: LOT-1, units: -2, is_physical: false, known_from: 2026-01-12, known_to: 9999-12-31}
+          - {lot_id: LOT-2, units: -1, is_physical: false, known_from: 2026-01-03, known_to: 2026-01-12}
+      - input: ref('stg_ax__places')
+        rows:
+          - {place_id: D1, location_id: S001}
+      - input: ref('stg_ax__services')
+        rows: []
+    expect:
+      rows:
+        - {order_line_id: 1, units: 2, units_cancelled: 0, ordered_on: 2026-01-11, cancelled_on: null, known_from: 2026-01-12, known_to: 9999-12-31}
+        - {order_line_id: 2, units: 1, units_cancelled: 0, ordered_on: 2026-01-02, cancelled_on: null, known_from: 2026-01-03, known_to: 2026-01-12}
+        - {order_line_id: 2, units: 1, units_cancelled: 1, ordered_on: 2026-01-02, cancelled_on: 2026-01-11, known_from: 2026-01-12, known_to: 9999-12-31}
 
   - name: a_price_cut_that_is_gone_has_ended_and_keeps_its_past
     model: stg_ax__promotions

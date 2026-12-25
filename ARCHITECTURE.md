@@ -220,6 +220,7 @@ A person can overrule that with `axd model use` or `axd model rule`, and their c
 | [7](docs/decisions/0007-incidents-have-a-beginning-and-an-end.md) A failed check becomes an incident | a red line in a log has no owner and no end | data science gets last week's dataset instead of this week's |
 | [8](docs/decisions/0008-files-that-do-not-change.md) Landed and published files never change | "which data was this trained on" needs an answer | the disk fills. Nothing removes old folders yet |
 | [9](docs/decisions/0009-a-lock-of-the-system-not-a-pool.md) Locks of the operating system | a killed process must not keep the next one out | one machine only |
+| [10](docs/decisions/0010-what-ax-deletes.md) What AX deletes can still have happened | an archived year must not take its sales back | a posting that somebody deletes by hand still counts, until the check of the stock names it |
 
 Left out on purpose:
 
@@ -242,6 +243,6 @@ Left out on purpose:
 
 ## Size
 
-About 6,100 lines of Python and 800 of SQL in `src`, 3,100 lines of dbt, 4,700 lines of tests, and no file
-of code longer than 400. The invented chain, which a company with a real AX would not need, is a third of
-`src`: 1,900 lines of Python, and 600 of SQL that turn its days into rows of AX.
+About 6,500 lines of Python and 800 of SQL in `src`, 4,500 lines of dbt, 5,600 lines of tests, and no file
+of code longer than 500. The invented chain, which a company with a real AX would not need, is a third of
+`src`: 2,000 lines of Python, and 600 of SQL that turn its days into rows of AX.

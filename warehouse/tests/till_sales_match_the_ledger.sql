@@ -26,6 +26,7 @@ ledger as (
     inner join {{ ref('stg_ax__sales_orders') }} as orders
         on transactions.document_id = orders.sales_order_id
         and orders.statement_id is not null
+        and {{ is_current('orders') }}
     where
         {{ is_current('transactions') }}
         and transactions.is_sale

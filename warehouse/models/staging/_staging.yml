@@ -26,7 +26,9 @@ models:
   - name: stg_ax__statements
     description: Store statements and the day each was posted.
   - name: stg_ax__sales_orders
-    description: Sales orders without drafts, and the statement behind the ones made out of till receipts.
+    description: >
+      Sales orders while they are no drafts, with the nights this was known, and the statement behind
+      the ones made out of till receipts.
   - name: stg_ax__web_order_lines
     description: Lines of web orders, without the orders AX makes out of till receipts.
   - name: stg_ax__stock_transactions

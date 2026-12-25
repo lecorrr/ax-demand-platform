@@ -44,7 +44,8 @@ under a night that had not seen them. It can stay like that.
   transactions of the item in AX. Its last line has both balances, and a till sale says so when AX's
   ledger has another number for its statement. One item in one place is a document. Many items in
   one store are a statement or a count. Everything everywhere is our reading: look for a new movement
-  code.
+  code. A sale in AX that `axd explain` does not have can be an order that AX deleted on the day it came
+  ([ax-assumptions.md](ax-assumptions.md), *Sales*).
 - **Fix** a drifted balance in AX with its consistency check for inventory (Organization
   administration, Periodic, Database), which recalculates it. A wrong document is reversed in AX. A
   mistake in how we read is a change to `int_movement_versions`, with a unit test of the case.

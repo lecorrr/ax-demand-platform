@@ -13,7 +13,7 @@ with lines as (
 
 ),
 
-web_lines as (
+ordered as (
 
     select
         lines.rec_id,
@@ -23,18 +23,55 @@ web_lines as (
         {{ code('lines.INVENTTRANSID') }} as lot_id,
         lines.LINEAMOUNT,
         lines.SALESSTATUS,
-        lines.CREATEDDATETIME,
+        coalesce(orders.turned_on, {{ kyiv_day('lines.CREATEDDATETIME') }}) as ordered_on,
         lines.MODIFIEDDATETIME,
         -- Below zero on an order that brings goods back.
         {{ pieces('lines.QTYORDERED') }} as quantity,
-        lines.known_from,
-        lines.known_to,
+        greatest(lines.known_from, orders.known_from) as known_from,
+        least(lines.known_to, orders.known_to) as known_to,
         lines.first_seen,
         lines.is_recorded
     from lines
     inner join {{ ref('stg_ax__sales_orders') }} as orders
         on {{ code('lines.SALESID') }} = orders.sales_order_id
+        and {{ known_together('lines', 'orders') }}
     where orders.statement_id is null and {{ is_goods('lines.ITEMID') }}
+
+),
+
+given_up as (
+
+    {{ gone('ordered', 'rec_id') }}
+
+),
+
+web_lines as (
+
+    select *, {{ kyiv_day('MODIFIEDDATETIME') }} as closed_on
+    from ordered
+    union all
+    -- A line that nobody wants any more is deleted, or its order made a draft again, and AX can be set
+    -- to delete every line once it is invoiced. Each is closed (3) with what was delivered.
+    select
+        rec_id,
+        sales_order_id,
+        ITEMID,
+        place_id,
+        lot_id,
+        LINEAMOUNT,
+        3 as SALESSTATUS,
+        ordered_on,
+        MODIFIEDDATETIME,
+        quantity,
+        gone_on as known_from,
+        back_on as known_to,
+        gone_on as first_seen,
+        true as is_recorded,
+        case
+            when SALESSTATUS in (2, 3, 4) then {{ kyiv_day('MODIFIEDDATETIME') }}
+            else {{ add_days('gone_on', -1) }}
+        end as closed_on
+    from given_up
 
 ),
 
@@ -94,8 +131,8 @@ versions as (
         ITEMID,
         place_id,
         LINEAMOUNT,
-        CREATEDDATETIME,
-        MODIFIEDDATETIME,
+        ordered_on,
+        closed_on,
         quantity,
         case when is_ended then quantity_left else quantity end as quantity_left,
         case when is_ended then end_known_from else known_from end as known_from,
@@ -116,11 +153,8 @@ select
     greatest(-versions.quantity_left, 0) as units_returned,
     {{ money('versions.LINEAMOUNT * versions.quantity_left / nullif(versions.quantity, 0)') }}
         as net_amount_uah,
-    {{ kyiv_day('versions.CREATEDDATETIME') }} as ordered_on,
-    case
-        when versions.quantity_left <> versions.quantity
-            then {{ kyiv_day('versions.MODIFIEDDATETIME') }}
-    end as cancelled_on,
+    versions.ordered_on,
+    case when versions.quantity_left <> versions.quantity then versions.closed_on end as cancelled_on,
     versions.known_from,
     versions.known_to
 from versions

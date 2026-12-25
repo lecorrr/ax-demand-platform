@@ -14,7 +14,9 @@ group by lines.status_code
 union all
 select 'SALESTABLE.SALESTYPE', orders.type_code, count(*)
 from {{ ref('stg_ax__sales_orders') }} as orders
-where not exists (
-    select 1 from {{ ref('sales_order_types') }} as known where known.code = orders.type_code
-)
+where
+    {{ is_current('orders') }}
+    and not exists (
+        select 1 from {{ ref('sales_order_types') }} as known where known.code = orders.type_code
+    )
 group by orders.type_code
