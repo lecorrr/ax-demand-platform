@@ -1,5 +1,6 @@
 # Every model here says what one row is (`grain`), what it measures (`measures`) and who answers for
-# it (`group`).
+# it (`group`). A test refuses a model that does not, two models for one fact, and one measure with
+# two homes.
 anchors:
   - &location_id
     name: location_id

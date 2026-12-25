@@ -41,5 +41,9 @@ class QualityError(AxDemandError):
     """An incident cannot be found or changed the way it was asked."""
 
 
+class CatalogueError(AxDemandError):
+    """A model breaks a rule of the catalogue, or a published contract would change."""
+
+
 class SimulationError(AxDemandError):
     """The invented chain is not in the state a command needs."""
