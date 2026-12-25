@@ -5,6 +5,7 @@ The settings decide here and nowhere else.
 
 from datetime import date
 from functools import cached_property
+from typing import Any
 
 from pydantic import SecretStr
 
@@ -12,12 +13,13 @@ from axdemand.config import Settings
 from axdemand.contracts import ax_tables
 from axdemand.landing import Lake, Manifest, land_ax, land_carrier
 from axdemand.nights import Clock, SystemClock, tonight
+from axdemand.quality import Incidents
 from axdemand.simulator.carrier_api import CarrierStandIn
 from axdemand.simulator.replay import ReplayAx
 from axdemand.simulator.world import SimulatedClock, World
 from axdemand.sources.ax import AxSource, SqlServerAx, SqlServerDatabase
 from axdemand.sources.carrier import CarrierClient
-from axdemand.warehouse import Warehouse
+from axdemand.warehouse import Finding, Warehouse, findings
 
 
 class Platform:
@@ -32,6 +34,7 @@ class Platform:
         )
         self.lake = Lake(data / "lake")
         self.warehouse = Warehouse(settings.dbt_dir, data, settings.days_before_first_snapshot)
+        self.incidents = Incidents(data / "incidents.db")
 
     # What time it is --------------------------------------------------------------------------
 
@@ -80,3 +83,9 @@ class Platform:
     def land_carrier(self, night: date) -> Manifest:
         """Bring the shipments that are new or changed at the carrier."""
         return land_carrier(self.carrier, self.lake, night, self.clock)
+
+    def record_checks(self, night: date, run_results: dict[str, Any]) -> list[Finding]:
+        """Take what a dbt run found into the incident book. Returns the failed critical checks."""
+        found = findings(self.warehouse, run_results)
+        self.incidents.record(night, found)
+        return [finding for finding in found if finding.is_critical and not finding.passed]

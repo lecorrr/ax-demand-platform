@@ -18,6 +18,11 @@ from axdemand.errors import WarehouseError
 
 DBT_TIMEOUT_S = 3600
 SAMPLE_ROWS = 5
+# A build is two runs of dbt: first the tables, each after the unit tests of its model, then the
+# checks of what is in them. dbt would do it in one, but then a failed check keeps back what depends
+# on it, and the warehouse is left with tables of two different nights.
+MAKE_TABLES = ("build", "--exclude-resource-type", "test")
+CHECK_TABLES = ("test", "--exclude-resource-type", "unit_test")
 
 
 @dataclass(frozen=True)

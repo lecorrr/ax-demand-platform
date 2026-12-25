@@ -3,12 +3,14 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, date, datetime
+from pathlib import Path
 
 import duckdb
 import pytest
 from support import Chain
 
 from axdemand.errors import WarehouseError
+from axdemand.quality import Incidents
 from axdemand.simulator import judge
 from axdemand.warehouse import findings
 
@@ -263,6 +265,15 @@ def results(chain: Chain, **statuses: str) -> dict[str, object]:
             for name, status in statuses.items()
         ]
     }
+
+
+def test_a_model_that_builds_again_ends_the_incident_about_it(built: Chain, tmp_path: Path) -> None:
+    book = Incidents(tmp_path / "incidents.db")
+    broken = findings(built.platform.warehouse, results(built, fct_stock_daily="error"))
+    (incident,) = book.record(EARLIER, broken)
+    assert (incident.check, incident.is_critical) == ("fct_stock_daily is built", True)
+    works = findings(built.platform.warehouse, results(built, fct_stock_daily="success"))
+    assert book.record(LAST, works) == []
 
 
 def test_what_dbt_skipped_neither_opens_nor_ends_an_incident(built: Chain) -> None:

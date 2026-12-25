@@ -1,5 +1,6 @@
 """What several tests need: a small chain, and a way through its nights."""
 
+import json
 import os
 import shutil
 from dataclasses import dataclass
@@ -11,9 +12,12 @@ import duckdb
 import pytest
 
 from axdemand.config import PROJECT_ROOT, Settings
+from axdemand.errors import WarehouseError
 from axdemand.platform import Platform
+from axdemand.quality import Incident
 from axdemand.simulator.faults import begin_next_night
 from axdemand.simulator.world import World
+from axdemand.warehouse import CHECK_TABLES, MAKE_TABLES, Finding, findings
 
 SEED = 7
 # The tiny chain is half a year old when it goes live, so its features need less history.
@@ -53,9 +57,30 @@ class Chain:
         while self.platform.night < last:
             self.next_night()
 
-    def build(self) -> None:
-        """Build the warehouse, with its unit tests and its checks."""
-        self.platform.warehouse.dbt("build", "--quiet")
+    def build(self) -> list[Finding]:
+        """Build the warehouse, record what the checks found, and return what did not pass."""
+        found, is_stopped = self._run_dbt(MAKE_TABLES)
+        if not is_stopped:
+            found += self._run_dbt(CHECK_TABLES)[0]
+        return found
+
+    def _run_dbt(self, command: tuple[str, ...]) -> tuple[list[Finding], bool]:
+        """What did not pass, and whether any of it is critical."""
+        warehouse = self.platform.warehouse
+        results = warehouse.target / "run_results.json"
+        results.unlink(missing_ok=True)
+        try:
+            warehouse.dbt(*command, "--quiet")
+        except WarehouseError:
+            if not results.is_file():
+                raise
+        outcome = json.loads(results.read_text("utf-8"))
+        critical = self.platform.record_checks(self.platform.night, outcome)
+        failed = [finding for finding in findings(warehouse, outcome) if not finding.passed]
+        return failed, bool(critical)
+
+    def open_incidents(self) -> dict[str, Incident]:
+        return {incident.check: incident for incident in self.platform.incidents.open()}
 
     def rows(self, query: str) -> list[tuple[Any, ...]]:
         """What a query finds in the warehouse, with the chain's truth at hand as `truth`."""
