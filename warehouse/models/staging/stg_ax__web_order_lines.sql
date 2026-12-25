@@ -1,15 +1,14 @@
--- Lines of web orders. AX also makes sales orders out of till receipts when a statement is posted;
--- those carry a statement number and are left out here, or every till sale would count twice.
+-- Lines of web orders and returns. AX also makes sales orders out of till receipts when a statement is
+-- posted; those carry a statement number and are left out here, or every till sale would count twice.
 with lines as (
 
     {{ row_versions(
         'SALESLINE',
         [
-            'SALESID', 'ITEMID', 'INVENTDIMID', 'QTYORDERED', 'LINEAMOUNT', 'SALESSTATUS',
-            'CREATEDDATETIME', 'MODIFIEDDATETIME'
+            'SALESID', 'ITEMID', 'INVENTDIMID', 'INVENTTRANSID', 'QTYORDERED', 'LINEAMOUNT',
+            'SALESSTATUS', 'CREATEDDATETIME', 'MODIFIEDDATETIME'
         ],
-        first_known='case when SALESSTATUS = 4 then ' ~ first_night_after('MODIFIEDDATETIME')
-            ~ ' else ' ~ first_night_after('CREATEDDATETIME') ~ ' end'
+        first_known=first_night_after('CREATEDDATETIME')
     ) }}
 
 ),
@@ -17,62 +16,113 @@ with lines as (
 web_lines as (
 
     select
-        lines.rec_id as order_line_id,
-        lines.SALESID as sales_order_id,
-        places.location_id,
-        {{ code('lines.ITEMID') }} as item_id,
-        {{ pieces('greatest(lines.QTYORDERED, 0)') }} as units,
-        -- A return is an order of less than nothing.
-        {{ pieces('greatest(-lines.QTYORDERED, 0)') }} as units_returned,
-        {{ money('lines.LINEAMOUNT') }} as net_amount_uah,
-        {{ kyiv_day('lines.CREATEDDATETIME') }} as ordered_on,
-        lines.SALESSTATUS = 4 as is_cancelled,
-        case when lines.SALESSTATUS = 4 then {{ kyiv_day('lines.MODIFIEDDATETIME') }} end
-            as cancelled_on,
-        lines.SALESSTATUS = 1 as is_open,
-        {{ first_night_after('lines.CREATEDDATETIME') }} as first_seen,
+        lines.rec_id,
+        lines.SALESID,
+        lines.ITEMID,
+        lines.INVENTDIMID,
+        {{ code('lines.INVENTTRANSID') }} as lot_id,
+        lines.LINEAMOUNT,
+        lines.SALESSTATUS,
+        lines.CREATEDDATETIME,
+        lines.MODIFIEDDATETIME,
+        -- Below zero on an order that brings goods back.
+        {{ pieces('lines.QTYORDERED') }} as quantity,
         lines.known_from,
         lines.known_to,
+        lines.first_seen,
         lines.is_recorded
     from lines
     inner join {{ ref('stg_ax__sales_orders') }} as orders
         on lines.SALESID = orders.sales_order_id
-    left join {{ ref('stg_ax__places') }} as places
-        on lines.INVENTDIMID = places.place_id
     where orders.statement_id is null and {{ is_goods('lines.ITEMID') }}
+
+),
+
+-- A line that was closed with less than was ordered keeps the ordered quantity. What was delivered is
+-- in the ledger, under the line's lot.
+delivered as (
+
+    select
+        web_lines.rec_id,
+        web_lines.known_from,
+        {{ pieces('-sum(transactions.units)') }} as quantity
+    from web_lines
+    inner join {{ ref('stg_ax__stock_transactions') }} as transactions
+        on web_lines.lot_id = transactions.lot_id
+        and transactions.is_physical
+        and {{ known_on('web_lines.first_seen', 'transactions') }}
+    group by 1, 2
+
+),
+
+closed as (
+
+    select
+        web_lines.*,
+        case
+            when web_lines.SALESSTATUS = 4 then 0
+            when web_lines.SALESSTATUS not in (2, 3) then web_lines.quantity
+            when web_lines.quantity > 0
+                then least(web_lines.quantity, greatest(coalesce(delivered.quantity, 0), 0))
+            else greatest(web_lines.quantity, least(coalesce(delivered.quantity, 0), 0))
+        end as quantity_left
+    from web_lines
+    left join delivered
+        on web_lines.rec_id = delivered.rec_id
+        and web_lines.known_from = delivered.known_from
+
+),
+
+endings as (
+
+    select
+        *,
+        case
+            when quantity_left = quantity or is_recorded then known_from
+            else greatest(known_from, least(first_seen, {{ first_night_after('MODIFIEDDATETIME') }}))
+        end as end_known_from
+    from closed
+
+),
+
+-- What the first landing found cancelled had been an order like any other until then.
+versions as (
+
+    select
+        rec_id,
+        SALESID,
+        ITEMID,
+        INVENTDIMID,
+        LINEAMOUNT,
+        CREATEDDATETIME,
+        MODIFIEDDATETIME,
+        quantity,
+        case when is_ended then quantity_left else quantity end as quantity_left,
+        case when is_ended then end_known_from else known_from end as known_from,
+        case when is_ended then known_to else end_known_from end as known_to
+    from endings
+    inner join (select true as is_ended union all select false) as sides
+        on is_ended or known_from < end_known_from
 
 )
 
 select
-    order_line_id,
-    sales_order_id,
-    location_id,
-    item_id,
-    units,
-    units_returned,
-    net_amount_uah,
-    ordered_on,
-    is_cancelled,
-    cancelled_on,
-    is_open,
-    known_from,
-    known_to
-from web_lines
-union all
--- The first landing found this order already cancelled. Until then it was an order like any other.
-select
-    order_line_id,
-    sales_order_id,
-    location_id,
-    item_id,
-    units,
-    units_returned,
-    net_amount_uah,
-    ordered_on,
-    false as is_cancelled,
-    cast(null as date) as cancelled_on,
-    true as is_open,
-    first_seen as known_from,
-    known_from as known_to
-from web_lines
-where is_cancelled and not is_recorded and first_seen < known_from
+    versions.rec_id as order_line_id,
+    versions.SALESID as sales_order_id,
+    places.location_id,
+    {{ code('versions.ITEMID') }} as item_id,
+    greatest(versions.quantity, 0) as units,
+    greatest(versions.quantity, 0) - greatest(versions.quantity_left, 0) as units_cancelled,
+    greatest(-versions.quantity_left, 0) as units_returned,
+    {{ money('versions.LINEAMOUNT * versions.quantity_left / nullif(versions.quantity, 0)') }}
+        as net_amount_uah,
+    {{ kyiv_day('versions.CREATEDDATETIME') }} as ordered_on,
+    case
+        when versions.quantity_left <> versions.quantity
+            then {{ kyiv_day('versions.MODIFIEDDATETIME') }}
+    end as cancelled_on,
+    versions.known_from,
+    versions.known_to
+from versions
+left join {{ ref('stg_ax__places') }} as places
+    on versions.INVENTDIMID = places.place_id

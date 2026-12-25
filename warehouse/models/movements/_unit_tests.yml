@@ -83,8 +83,8 @@ unit_tests:
         rows: []
       - input: ref('stg_ax__web_order_lines')
         rows:
-          - {order_line_id: 1, sales_order_id: WEB-1, location_id: S1, item_id: X, units: 2, units_returned: 0, ordered_on: 2026-01-02, is_cancelled: false, known_from: 2026-01-03, known_to: 9999-12-31}
-          - {order_line_id: 2, sales_order_id: RET-1, location_id: S1, item_id: X, units: 0, units_returned: 1, ordered_on: 2026-01-06, is_cancelled: false, known_from: 2026-01-07, known_to: 9999-12-31}
+          - {order_line_id: 1, sales_order_id: WEB-1, location_id: S1, item_id: X, units: 2, units_cancelled: 0, units_returned: 0, ordered_on: 2026-01-02, known_from: 2026-01-03, known_to: 9999-12-31}
+          - {order_line_id: 2, sales_order_id: RET-1, location_id: S1, item_id: X, units: 0, units_cancelled: 0, units_returned: 1, ordered_on: 2026-01-06, known_from: 2026-01-07, known_to: 9999-12-31}
     expect:
       rows:
         - {movement_id: web|1, stock_day: 2026-01-02, units: -2}

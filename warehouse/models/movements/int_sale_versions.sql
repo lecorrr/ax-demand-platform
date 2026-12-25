@@ -1,5 +1,5 @@
 -- What customers bought and brought back, line by line, as each night knew it. A web order counts on
--- the day it is placed, and stops counting on the night its cancellation is known.
+-- the day it is placed, and what is cancelled of it stops counting on the night that is known.
 with sales as (
 
     select
@@ -24,13 +24,13 @@ with sales as (
         location_id,
         item_id,
         ordered_on as business_day,
-        units as units_sold,
+        units - units_cancelled as units_sold,
         units_returned,
         net_amount_uah,
         known_from,
         known_to
     from {{ ref('stg_ax__web_order_lines') }}
-    where not is_cancelled
+    where units > units_cancelled or units_returned > 0
 
 )
 

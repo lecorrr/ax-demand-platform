@@ -14,7 +14,7 @@ with transactions as (
 
 origins as (
 
-    {{ last_versions('INVENTTRANSORIGIN', ['REFERENCECATEGORY', 'REFERENCEID']) }}
+    {{ last_versions('INVENTTRANSORIGIN', ['INVENTTRANSID', 'REFERENCECATEGORY', 'REFERENCEID']) }}
 
 )
 
@@ -27,7 +27,7 @@ select
     types.movement_type,
     origins.REFERENCECATEGORY as movement_code,
     origins.REFERENCEID as document_id,
-    transactions.INVENTTRANSORIGIN as lot_id,
+    {{ code('origins.INVENTTRANSID') }} as lot_id,
     -- Goods that left on a sales order. What is posted on the same lot later belongs to that sale,
     -- so the reversal of a posting made twice does not look like goods a customer brought back. The
     -- first row of a lot decides, and it never changes.

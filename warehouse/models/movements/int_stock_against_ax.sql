@@ -33,9 +33,16 @@ not_posted as (
             and not till_lines.is_voided
             and statements.posted_on is null
         union all
-        select location_id, item_id, units
-        from {{ ref('stg_ax__web_order_lines') }} as web_lines
-        where {{ is_current('web_lines') }} and is_open
+        -- An order can be collected in parts. The ledger says which are still to come.
+        select transactions.location_id, transactions.item_id, -transactions.units
+        from {{ ref('stg_ax__stock_transactions') }} as transactions
+        inner join {{ ref('stg_ax__sales_orders') }} as orders
+            on transactions.document_id = orders.sales_order_id
+            and orders.statement_id is null
+        where
+            {{ is_current('transactions') }}
+            and transactions.is_sale
+            and not transactions.is_physical
     ) as waiting
     group by 1, 2
 

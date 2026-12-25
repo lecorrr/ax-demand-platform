@@ -56,11 +56,11 @@ with movements as (
         location_id,
         item_id,
         cancelled_on,
-        units,
+        units_cancelled,
         known_from,
         known_to
     from {{ ref('stg_ax__web_order_lines') }}
-    where is_cancelled and units > 0
+    where units_cancelled > 0
 
 )
 

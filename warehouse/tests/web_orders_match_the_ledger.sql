@@ -2,12 +2,12 @@
     meta={'runbook': 'tills-differ-from-ledger', 'dagster': {'ref': {'name': 'stg_ax__web_order_lines'}}}
 ) }}
 -- A web order is counted from its order line; the ledger must hold the same units for it, reserved or
--- sold, and nothing for a cancelled one.
+-- sold, and nothing for what was cancelled.
 with web as (
 
-    select sales_order_id, item_id, sum(units - units_returned) as units
+    select sales_order_id, item_id, sum(units - units_cancelled - units_returned) as units
     from {{ ref('stg_ax__web_order_lines') }} as web_lines
-    where {{ is_current('web_lines') }} and not is_cancelled
+    where {{ is_current('web_lines') }}
     group by 1, 2
 
 ),

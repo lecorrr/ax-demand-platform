@@ -4,6 +4,7 @@
   known_from  the first landing that saw this version
   known_to    the first landing that no longer did, because the row had changed or was gone;
               9999-12-31 while the version is current
+  first_seen  the landing that brought this version
   is_recorded false for a version the first landing found. Nobody watched before that landing, so
               `first_known` says from which night the version is taken as known; without it, always
 
@@ -102,6 +103,7 @@ select
         else least(first_night, known_when_found)
     end as known_from,
     least(next_image, next_whole_read) as known_to,
+    first_seen,
     first_seen > first_night as is_recorded
 from spans
 where images_after = 1

@@ -19,6 +19,7 @@ from typing import Any
 import duckdb
 import pytest
 from emulator import PROJECT, Emulator
+from everyday import add_everyday_rows
 from support import HISTORY_DAYS, SEED, Chain, project_file, service
 
 from axdemand.contracts import ax_tables
@@ -88,6 +89,7 @@ def _eventful_week(folder: Path) -> Chain:
     """The smallest chain after its first week, with every trouble in it, built on DuckDB."""
     world.build_world(folder / "sim", "smallest", SEED)
     chain = Chain.at(folder)
+    add_everyday_rows(chain.platform.world)
     chain.land()
     for fault in WEEK:
         chain.next_night(fault)
