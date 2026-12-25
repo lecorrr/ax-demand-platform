@@ -1,11 +1,10 @@
--- Places that hold stock: stores, the warehouse, and goods on the road between them.
+-- Places that hold stock, and since when stores have been open.
 select
-    places.location_id,
-    places.location_name,
-    places.location_kind,
+    locations.location_id,
+    locations.location_name,
+    locations.location_kind,
     min(reports.business_day) as opened_on
-from {{ ref('stg_ax__places') }} as places
+from {{ ref('stg_ax__locations') }} as locations
 left join {{ ref('int_reported_store_days') }} as reports
-    on places.location_id = reports.location_id
-where places.bin = ''
+    on locations.location_id = reports.location_id
 group by 1, 2, 3

@@ -222,13 +222,12 @@ described as (
         versions.units_in,
         versions.units_sold,
         versions.closing_units,
-        places.location_kind <> 'store' or versions.reports > 0 as is_reported,
+        locations.location_kind <> 'store' or versions.reports > 0 as is_reported,
         versions.known_from,
         versions.known_to
     from versions
-    inner join {{ ref('stg_ax__places') }} as places
-        on versions.location_id = places.location_id
-        and places.bin = ''
+    inner join {{ ref('stg_ax__locations') }} as locations
+        on versions.location_id = locations.location_id
 
 )
 

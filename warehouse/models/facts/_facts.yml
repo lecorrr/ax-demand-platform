@@ -219,7 +219,9 @@ models:
       - name: purchase_order
         description: The purchase order number.
         data_type: string
-      - *location_id
+      - name: location_id
+        description: The warehouse the goods go to. Empty while the order names none.
+        data_type: string
       - *item_id
       - name: units_ordered
         description: Units on the line.
@@ -307,7 +309,7 @@ models:
         description: The name of the warehouse in AX.
         data_type: string
       - name: location_kind
-        description: store, warehouse or transit.
+        description: store, warehouse, quarantine or transit.
         data_type: string
       - name: opened_on
         description: The first business day the store's tills reported. Empty for other places.

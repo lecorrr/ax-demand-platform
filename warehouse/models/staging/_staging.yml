@@ -1,8 +1,16 @@
 models:
   - name: stg_ax__items
     description: Items and the buyer group each belongs to, with the nights each version was known.
+  - name: stg_ax__locations
+    description: Stores, warehouses, quarantine and transit, each with a stock of its own.
+    data_tests:
+      # Two stores that sell from one warehouse would count its stock twice.
+      - one_row_per:
+          arguments: {columns: [location_id]}
   - name: stg_ax__places
-    description: Where stock can be, a warehouse and a bin in it, and whether goods there are for sale.
+    description: >
+      The location and the bin behind a dimension number, and whether goods there are for sale. A
+      location has many such numbers: one for each serial number, colour and batch.
   - name: stg_ax__listings
     description: Which store should carry which item, from when to when, with the nights this was known.
   - name: stg_ax__prices

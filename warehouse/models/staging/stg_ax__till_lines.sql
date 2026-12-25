@@ -2,7 +2,7 @@
 -- posts it later changes nothing about the sale.
 select
     versions.rec_id as till_line_id,
-    places.location_id,
+    locations.location_id,
     {{ code('ITEMID') }} as item_id,
     cast(TRANSDATE as date) as business_day,
     -- AX writes a sale as a negative quantity and a return as a positive one.
@@ -20,6 +20,5 @@ from (
         first_known=first_night_after('CREATEDDATETIME')
     ) }}
 ) as versions
-left join {{ ref('stg_ax__places') }} as places
-    on {{ code('versions.STORE') }} = places.store_number
-    and places.bin = ''
+left join {{ ref('stg_ax__locations') }} as locations
+    on {{ code('versions.STORE') }} = locations.store_number

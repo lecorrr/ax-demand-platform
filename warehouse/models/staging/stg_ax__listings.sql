@@ -15,7 +15,7 @@ carried as (
 )
 
 select
-    places.location_id,
+    locations.location_id,
     items.item_id,
     cast(lines.VALIDFROM as date) as listed_from,
     cast(lines.VALIDTO as date) as listed_to,
@@ -25,9 +25,8 @@ from lines
 inner join carried
     on lines.ASSORTMENTID = carried.ASSORTMENTID
     and {{ known_together('lines', 'carried') }}
-inner join {{ ref('stg_ax__places') }} as places
-    on carried.OMOPERATINGUNITID = places.operating_unit_id
-    and places.bin = ''
+inner join {{ ref('stg_ax__locations') }} as locations
+    on carried.OMOPERATINGUNITID = locations.operating_unit_id
 inner join {{ ref('stg_ax__items') }} as items
     on lines.PRODUCTID = items.product_id
     and {{ known_together('lines', 'items') }}

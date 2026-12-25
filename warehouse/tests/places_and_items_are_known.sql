@@ -6,7 +6,8 @@ with used as (
 
     select 'ledger' as found_in, transaction_id as rec_id, location_id, item_id
     from {{ ref('stg_ax__stock_transactions') }} as transactions
-    where {{ is_current('transactions') }}
+    -- Goods on order may have no warehouse yet.
+    where {{ is_current('transactions') }} and is_physical
     union all
     select 'till receipts', till_line_id, location_id, item_id
     from {{ ref('stg_ax__till_lines') }} as till_lines

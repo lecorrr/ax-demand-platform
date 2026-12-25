@@ -48,7 +48,7 @@ Places that hold stock.
 | ------ | ---- | ------- |
 | location_id | string | The store or warehouse, by its AX warehouse code. |
 | location_name | string | The name of the warehouse in AX. |
-| location_kind | string | store, warehouse or transit. |
+| location_kind | string | store, warehouse, quarantine or transit. |
 | opened_on | date | The first business day the store's tills reported. Empty for other places. |
 
 ## fct_arrival
@@ -64,7 +64,7 @@ Purchase order lines for the warehouse, promised, expected and received.
 | ------ | ---- | ------- |
 | purchase_line_id | bigint | RECID of the line's row in the inventory ledger. |
 | purchase_order | string | The purchase order number. |
-| location_id | string | The store or warehouse, by its AX warehouse code. |
+| location_id | string | The warehouse the goods go to. Empty while the order names none. |
 | item_id | string | The item, by its AX item number in upper case. |
 | units_ordered | bigint | Units on the line. |
 | promised_on | date | The delivery date in AX. |

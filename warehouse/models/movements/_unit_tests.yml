@@ -48,9 +48,9 @@ unit_tests:
       - input: ref('stg_ax__listings')
         rows:
           - {location_id: S1, item_id: X, listed_from: 2026-01-01, listed_to: 2026-12-31, known_from: 1900-01-01, known_to: 9999-12-31}
-      - input: ref('stg_ax__places')
+      - input: ref('stg_ax__locations')
         rows:
-          - {place_id: d1, location_id: S1, bin: "", location_kind: store, is_for_sale: true}
+          - {location_id: S1, location_kind: store}
       - input: ref('int_reported_store_days')
         rows:
           - {location_id: S1, business_day: 2026-01-01, reported_on: 2026-01-02}
