@@ -86,7 +86,7 @@ exhaustive = true
 layers = [
     "platform",
     "simulator",
-    "landing",
+    "quality | landing",
     "warehouse",
     "sources",
     "config | contracts | folders | nights",
@@ -97,7 +97,8 @@ layers = [
 name = "Settings are read where the parts are put together, and passed on as values"
 type = "forbidden"
 source_modules = [
-    "axdemand.simulator", "axdemand.landing", "axdemand.warehouse", "axdemand.sources",
+    "axdemand.simulator", "axdemand.quality", "axdemand.landing", "axdemand.warehouse",
+    "axdemand.sources",
 ]
 forbidden_modules = ["axdemand.config", "pydantic_settings"]
 

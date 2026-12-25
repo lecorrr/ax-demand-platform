@@ -1,0 +1,148 @@
+"""The incident book: a trouble opens once, counts its nights, and ends when its check passes."""
+
+import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from dataclasses import replace
+from datetime import date, timedelta
+from pathlib import Path
+
+import pytest
+
+from axdemand.errors import QualityError
+from axdemand.quality import Event, Incidents
+from axdemand.warehouse import Finding
+
+MONDAY = date(2026, 3, 2)
+
+FAILED = Finding(
+    check="restored_stock_matches_ax",
+    is_critical=True,
+    passed=False,
+    owner="demand_data",
+    runbook="stock-differs-from-ax",
+    failures=3,
+    message="3 rows break this rule",
+    sample=[{"location_id": "S001", "item_id": "TVS-00001", "difference": "3"}],
+)
+PASSED = replace(FAILED, passed=True, failures=0, message="", sample=[])
+
+
+@pytest.fixture
+def book(tmp_path: Path) -> Incidents:
+    return Incidents(tmp_path / "data" / "incidents.db")
+
+
+def nights(count: int) -> list[date]:
+    return [MONDAY + timedelta(days=number) for number in range(count)]
+
+
+def test_a_failed_check_opens_an_incident_with_what_it_found(book: Incidents) -> None:
+    (incident,) = book.record(MONDAY, [FAILED])
+    assert incident.is_open
+    assert (incident.check, incident.owner, incident.runbook) == (
+        "restored_stock_matches_ax",
+        "demand_data",
+        "stock-differs-from-ax",
+    )
+    assert incident.sample == FAILED.sample
+
+
+def test_a_check_that_keeps_failing_is_one_incident_that_gets_older(book: Incidents) -> None:
+    for number, night in enumerate(nights(3)):
+        book.record(night, [replace(FAILED, failures=number + 1)])
+    (incident,) = book.open()
+    assert (incident.first_night, incident.last_night) == (MONDAY, MONDAY + timedelta(days=2))
+    assert (incident.nights, incident.failures) == (3, 3)
+
+
+def test_running_a_night_again_does_not_count_it_twice(book: Incidents) -> None:
+    book.record(MONDAY, [FAILED])
+    book.record(MONDAY, [FAILED])
+    (incident,) = book.open()
+    assert incident.nights == 1
+    assert [event.kind for event in book.get(incident.id)[1]] == ["opened"]
+
+
+def test_an_incident_ends_on_the_night_its_check_passes(book: Incidents) -> None:
+    first, second = nights(2)
+    book.record(first, [FAILED])
+    assert book.record(second, [PASSED]) == []
+    (incident,) = book.all()
+    assert incident.resolved_night == second
+    assert book.get(incident.id)[1] == [
+        Event(first, "opened", "pipeline", "3 rows break this rule"),
+        Event(second, "resolved", "pipeline", "the check passes again"),
+    ]
+
+
+def test_a_check_that_did_not_run_changes_nothing(book: Incidents) -> None:
+    first, second = nights(2)
+    book.record(first, [FAILED])
+    (incident,) = book.record(second, [])
+    assert incident.is_open
+    assert incident.last_night == first
+
+
+@pytest.mark.parametrize(("days_apart", "is_return"), [(14, True), (15, False)])
+def test_a_trouble_that_is_back_within_two_weeks_names_the_one_before(
+    book: Incidents, days_apart: int, is_return: bool
+) -> None:
+    ended = MONDAY + timedelta(days=1)
+    book.record(MONDAY, [FAILED])
+    book.record(ended, [PASSED])
+    (incident,) = book.record(ended + timedelta(days=days_apart), [FAILED])
+    assert incident.returned_after == (1 if is_return else None)
+
+
+def test_open_incidents_begin_with_the_critical_and_all_of_them_with_the_newest(
+    book: Incidents,
+) -> None:
+    warning = replace(FAILED, check="stock_is_not_negative", is_critical=False)
+    book.record(MONDAY, [warning, FAILED, replace(warning, check="sold_items_are_listed")])
+    assert [incident.id for incident in book.open()] == [2, 1, 3]
+    assert [incident.id for incident in book.all()] == [3, 2, 1]
+
+
+def test_a_number_nobody_has_given_is_an_error(book: Incidents) -> None:
+    with pytest.raises(QualityError, match="there is no incident 7"):
+        book.get(7)
+
+
+def test_nothing_is_written_when_one_finding_cannot_be(book: Incidents) -> None:
+    broken = replace(FAILED, check="another", owner=None)  # type: ignore[arg-type]
+    with pytest.raises(sqlite3.IntegrityError):
+        book.record(MONDAY, [FAILED, broken])
+    assert book.all() == []
+
+
+def test_runs_that_start_together_write_one_incident(book: Incidents) -> None:
+    with ThreadPoolExecutor(8) as pool:
+        for done in [pool.submit(book.record, MONDAY, [FAILED]) for _ in range(40)]:
+            done.result()
+    (incident,) = book.all()
+    assert incident.nights == 1
+
+
+def test_the_file_itself_refuses_a_second_open_incident_of_one_check(
+    book: Incidents, tmp_path: Path
+) -> None:
+    book.record(MONDAY, [FAILED])
+    with (
+        closing(sqlite3.connect(tmp_path / "data" / "incidents.db")) as connection,
+        pytest.raises(sqlite3.IntegrityError, match="UNIQUE constraint failed"),
+    ):
+        connection.execute(
+            "insert into incidents (check_name, is_critical, owner, runbook, first_night,"
+            " last_night, nights, failures, message, sample)"
+            " select check_name, is_critical, owner, runbook, first_night, last_night, nights,"
+            " failures, message, sample from incidents"
+        )
+
+
+def test_a_file_that_newer_code_wrote_is_left_alone(book: Incidents, tmp_path: Path) -> None:
+    book.record(MONDAY, [FAILED])
+    with closing(sqlite3.connect(tmp_path / "data" / "incidents.db")) as connection:
+        connection.execute("pragma user_version = 99")
+    with pytest.raises(QualityError, match="written by a newer version"):
+        book.open()

@@ -37,5 +37,9 @@ class WarehouseError(AxDemandError):
     """dbt could not build the warehouse."""
 
 
+class QualityError(AxDemandError):
+    """An incident cannot be found or changed the way it was asked."""
+
+
 class SimulationError(AxDemandError):
     """The invented chain is not in the state a command needs."""
