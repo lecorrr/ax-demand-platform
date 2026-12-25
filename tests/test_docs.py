@@ -60,3 +60,10 @@ def test_every_setting_is_in_the_example_and_nothing_else() -> None:
     in_docker = set(re.findall(r"\$\{([A-Z_]+)", text_of("compose.yaml"))) - {"COMMIT"}
     assert len(example) == len(set(example))
     assert set(example) == SETTINGS | in_docker
+
+
+def test_the_mlflow_server_is_not_older_than_its_client() -> None:
+    """It may not know yet what a newer client asks for."""
+    (server,) = re.findall(r"mlflow/mlflow:v(\d+)\.(\d+)", text_of("compose.yaml"))
+    (client,) = re.findall(r'name = "mlflow-skinny"\nversion = "(\d+)\.(\d+)', text_of("uv.lock"))
+    assert tuple(map(int, server)) >= tuple(map(int, client))

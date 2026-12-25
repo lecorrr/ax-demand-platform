@@ -15,7 +15,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 ENV_FILE = PROJECT_ROOT / ".env"
 PREFIX = "AXD_"
 # Read by the tests.
-READ_ELSEWHERE = {"AXD_TEST_SQLSERVER", "AXD_TEST_SQLSERVER_PASSWORD"}
+READ_ELSEWHERE = {"AXD_TEST_SQLSERVER", "AXD_TEST_SQLSERVER_PASSWORD", "AXD_TEST_MLFLOW"}
 
 
 class Settings(BaseSettings):
@@ -45,6 +45,8 @@ class Settings(BaseSettings):
     # Empty: the invented carrier answers inside the process.
     carrier_url: str = ""
 
+    # Empty: a SQLite file in the data folder.
+    mlflow_tracking_uri: str = ""
     # Which commit this is, for the record of published files. The image is built with it.
     commit: str = ""
 

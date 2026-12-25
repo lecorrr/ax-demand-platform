@@ -30,6 +30,7 @@ from axdemand.errors import (
     WrongNight,
 )
 from axdemand.landing import Lake, Manifest, land_ax, land_carrier
+from axdemand.ml.registry import ModelRegistry
 from axdemand.nights import Clock, SystemClock, tonight
 from axdemand.quality import Incidents, steps
 from axdemand.quality.steps import LAND_AX, LAND_CARRIER, PUBLISH, Missed, Step
@@ -54,6 +55,7 @@ class Platform:
         self.lake = Lake(data / "lake")
         self.warehouse = Warehouse(settings.dbt_dir, data, settings.days_before_first_snapshot)
         self.incidents = Incidents(data / "incidents.db")
+        self.registry = ModelRegistry(settings.mlflow_tracking_uri, data / "mlflow")
 
     # What time it is, and what the code is ----------------------------------------------------
 

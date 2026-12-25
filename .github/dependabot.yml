@@ -32,7 +32,7 @@ updates:
       actions:
         patterns: ["*"]
 
-  # SQL Server.
+  # SQL Server and MLflow.
   - package-ecosystem: docker-compose
     directory: /
     schedule:

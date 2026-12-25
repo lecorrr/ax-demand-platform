@@ -8,6 +8,7 @@ from datetime import date
 
 import duckdb
 import pyarrow as pa
+import pyarrow.compute as pc
 
 from axdemand.ml.design import TABLES, Tables
 
@@ -86,6 +87,14 @@ def tables_with(uplift: float) -> Tables:
 
 def _table(connection: duckdb.DuckDBPyConnection, name: str) -> pa.Table:
     return connection.sql(f"select * from {name} order by all").to_arrow_table()
+
+
+def as_known_on(tables: Tables, today: date) -> Tables:
+    """Only what had been learnt by this morning."""
+    return {
+        name: table.filter(pc.field(_learnt(name)) <= pa.scalar(today))
+        for name, table in tables.items()
+    }
 
 
 def _learnt(name: str) -> str:

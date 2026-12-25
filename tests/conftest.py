@@ -12,12 +12,15 @@ import pytest
 from hypothesis import settings
 from support import SEED, Chain
 
+from axdemand.ml.registry import MLFLOW_SETTINGS
 from axdemand.simulator.world import World, build_world
 
 LAST_NIGHT = date(2026, 3, 30)
 # On this Monday a receipt of the week before is still missing. It comes on Wednesday.
 EARLIER_NIGHT = date(2026, 3, 23)
 
+# Before any test imports MLflow itself, or it would report the tests to its makers.
+os.environ.update(MLFLOW_SETTINGS)
 # Half a day from Kyiv and from UTC: a moment that has lost its zone lands on another date.
 os.environ["TZ"] = "Pacific/Auckland"
 time.tzset()
