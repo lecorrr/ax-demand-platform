@@ -134,11 +134,12 @@ def test_a_refusal_is_not_asked_again() -> None:
 @pytest.mark.parametrize(
     "broken",
     [
-        {"units": 0},
+        {"units": -1},
+        {"units": 10**30},  # no column holds it
         {"units": "5"},
-        {"status": "lost at sea"},
         {"eta": "soon"},
         {"updated_at": "2026-03-01T10:00:00"},  # without a time zone it could be any hour
+        {"updated_at": "0001-01-01T00:00:00+02:00"},  # in UTC there is no such year
         {"id": ""},
     ],
 )
@@ -146,6 +147,22 @@ def test_an_answer_that_is_not_as_agreed_is_refused(broken: dict[str, object]) -
     carrier = Carrier(page({**shipment(1), **broken}))
     with pytest.raises(SourceError, match="not as agreed"):
         carrier.client().shipments(LONG_AGO)
+
+
+def test_a_shipment_that_is_only_unusual_is_taken() -> None:
+    """One was called off, one has no date yet, and one is in a state nobody has heard of."""
+    carrier = Carrier(
+        page({**shipment(1), "units": 0}, {**shipment(2), "eta": None}),
+        page({**shipment(3), "status": "at customs"}),
+    )
+    landed = shipment_table(
+        carrier.client().shipments(LONG_AGO) + carrier.client().shipments(LONG_AGO)
+    )
+    assert landed.select(["units", "eta", "status"]).to_pylist() == [
+        {"units": 0, "eta": date(2026, 3, 10), "status": "booked"},
+        {"units": 5, "eta": None, "status": "booked"},
+        {"units": 5, "eta": date(2026, 3, 10), "status": "at customs"},
+    ]
 
 
 def test_an_answer_that_is_no_json_is_refused() -> None:

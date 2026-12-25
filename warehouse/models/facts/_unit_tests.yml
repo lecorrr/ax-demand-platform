@@ -27,8 +27,9 @@ unit_tests:
   - name: an_arrival_is_late_by_what_the_carrier_says_until_it_is_there
     model: fct_arrival
     description: >
-      The first came a day after the carrier's last estimate, the second is on the way, and the third
-      is brought by the supplier. The fourth is no purchase, and the fifth is what AX said before.
+      The first came a day after the carrier's last estimate. The second is on the way in two shipments,
+      and a third of its shipments was called off. The third is brought by the supplier. The fourth is
+      no purchase, and the fifth is what AX said before.
     given:
       - input: ref('stg_ax__stock_transactions')
         rows:
@@ -39,8 +40,10 @@ unit_tests:
           - {transaction_id: 1, document_id: PO-1, location_id: DC01, item_id: A, units: 5, movement_type: purchase, is_physical: false, stock_day: null, expected_on: 2026-03-05, known_to: 2026-03-10}
       - input: ref('stg_carrier__shipments')
         rows:
-          - {purchase_order: PO-1, item_id: A, eta: 2026-03-08, eta_changes: 1}
-          - {purchase_order: PO-2, item_id: B, eta: 2026-03-12, eta_changes: 2}
+          - {purchase_order: PO-1, item_id: A, units: 5, eta: 2026-03-08, eta_changes: 1}
+          - {purchase_order: PO-2, item_id: B, units: 4, eta: 2026-03-12, eta_changes: 2}
+          - {purchase_order: PO-2, item_id: B, units: 3, eta: 2026-03-11, eta_changes: 0}
+          - {purchase_order: PO-2, item_id: B, units: 0, eta: 2026-03-30, eta_changes: 1}
     expect:
       rows:
         - {purchase_line_id: 1, promised_on: 2026-03-05, carrier_eta: 2026-03-08, expected_on: 2026-03-08, eta_changes: 1, received_on: 2026-03-09, days_late: 4}

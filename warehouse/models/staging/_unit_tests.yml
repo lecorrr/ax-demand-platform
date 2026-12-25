@@ -295,7 +295,7 @@ unit_tests:
     model: stg_carrier__shipments
     description: >
       The first is put off twice and then delivered. Of the second two messages come in one night, and
-      the later one was landed first.
+      the later one was landed first. The third has a date, and then one that stands for "not known".
     given:
       - input: source('carrier', 'shipments')
         format: sql
@@ -309,10 +309,13 @@ unit_tests:
           union all select 'SHP-1', 'PO-1', 'tvs-1 ', 5, 'delivered', date '2026-03-15', timestamp '2026-03-15 10:00:00', date '2026-03-16'
           union all select 'SHP-2', 'PO-2', 'TVS-2', 3, 'delayed', date '2026-03-09', timestamp '2026-03-01 12:00:00', date '2026-03-02'
           union all select 'SHP-2', 'PO-2', 'TVS-2', 3, 'booked', date '2026-03-08', timestamp '2026-03-01 09:00:00', date '2026-03-02'
+          union all select 'SHP-3', 'po-3 ', 'TVS-3', 3, 'booked', date '2026-03-20', timestamp '2026-03-01 09:00:00', date '2026-03-02'
+          union all select 'SHP-3', 'po-3 ', 'TVS-3', 3, 'delayed', date '9999-12-31', timestamp '2026-03-02 09:00:00', date '2026-03-03'
     expect:
       rows:
-        - {shipment_id: SHP-1, item_id: TVS-1, status: delivered, eta: 2026-03-15, eta_changes: 2, last_updated_night: 2026-03-16}
-        - {shipment_id: SHP-2, item_id: TVS-2, status: delayed, eta: 2026-03-09, eta_changes: 1, last_updated_night: 2026-03-02}
+        - {shipment_id: SHP-1, purchase_order: PO-1, item_id: TVS-1, status: delivered, stated_eta: 2026-03-15, eta: 2026-03-15, eta_changes: 2, last_updated_night: 2026-03-16}
+        - {shipment_id: SHP-2, purchase_order: PO-2, item_id: TVS-2, status: delayed, stated_eta: 2026-03-09, eta: 2026-03-09, eta_changes: 1, last_updated_night: 2026-03-02}
+        - {shipment_id: SHP-3, purchase_order: PO-3, item_id: TVS-3, status: delayed, stated_eta: 9999-12-31, eta: null, eta_changes: 0, last_updated_night: 2026-03-03}
 
   - name: a_web_order_is_what_was_ordered_less_what_was_cancelled
     model: stg_ax__web_order_lines

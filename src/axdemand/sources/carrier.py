@@ -9,7 +9,7 @@ import random
 import time
 from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime
-from typing import Annotated, Literal
+from typing import Annotated
 
 import httpx
 import pyarrow as pa
@@ -24,6 +24,8 @@ TIMEOUT_S = 20.0
 LONGEST_WAIT_S = 30.0
 RETRIED_STATUSES = {429, 500, 502, 503, 504}
 MOST_PAGES = 10_000
+# Moments outside are no moments, and some cannot be told in UTC.
+EARLIEST, LATEST = datetime(2000, 1, 1, tzinfo=UTC), datetime(2100, 1, 1, tzinfo=UTC)
 
 SHIPMENT_SCHEMA = pa.schema(
     [
@@ -46,10 +48,13 @@ class Shipment(BaseModel):
     id: Annotated[str, Field(min_length=1)]
     purchase_order: Annotated[str, Field(min_length=1)]
     item_code: Annotated[str, Field(min_length=1)]
-    units: Annotated[int, Field(gt=0)]
-    status: Literal["booked", "delayed", "delivered"]
-    eta: date
-    updated_at: AwareDatetime
+    # Nothing is left of a shipment that was called off.
+    units: Annotated[int, Field(ge=0, le=1_000_000)]
+    # The carrier's word for it. No number depends on it, so a new word stops nothing.
+    status: Annotated[str, Field(min_length=1)]
+    # None while the carrier does not know.
+    eta: date | None
+    updated_at: Annotated[AwareDatetime, Field(ge=EARLIEST, lt=LATEST)]
 
 
 class _Page(BaseModel):

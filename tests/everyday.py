@@ -106,8 +106,31 @@ OTHER_CASE = """
     update shipment set purchase_id = lower(purchase_id) || ' ';
 """
 
+TWO_SHIPMENTS = """
+    -- A purchase that comes in two parts on one day, and a part that was called off.
+    insert into shipment by name
+    select * replace (shipment_id || '-B' as shipment_id, 1 as units) from shipment
+    qualify row_number() over (partition by shipment_id order by moment desc) = 1;
+
+    insert into shipment by name
+    select * replace (shipment_id || '-0' as shipment_id, 0 as units, eta + 30 as eta) from shipment
+    where shipment_id like '%-B';
+"""
+
+
+EVERYDAY = (
+    SERIAL_NUMBERS,
+    SERVICES,
+    DRAFTS,
+    STATEMENTS,
+    OFFERS,
+    PRICES,
+    OTHER_CASE,
+    TWO_SHIPMENTS,
+)
+
 
 def add_everyday_rows(world: World) -> None:
     with world.open_journal(to_change=True) as journal:
-        for rows in (SERIAL_NUMBERS, SERVICES, DRAFTS, STATEMENTS, OFFERS, PRICES, OTHER_CASE):
+        for rows in EVERYDAY:
             journal.execute(rows)

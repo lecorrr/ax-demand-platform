@@ -108,6 +108,18 @@ stays in the book, and the next build that finds it again opens a new incident t
   stock here is right: it takes the sale from the till.
 - **Fix**: the back office posts the statement, or says what blocks it.
 
+### unknown-shipment
+
+*Warning*. The carrier speaks of a shipment that belongs to no purchase order in AX, or gives it a
+date that is a year away.
+
+- **It means** that the arrival of these goods is shown as the supplier promised it, whatever the
+  carrier knows.
+- **Check** the order number and the item code in the sample. Did the carrier add a prefix, or is the
+  order for another company? A date of 1970 or 9999 stands for one that is not known.
+- **Fix** it with the carrier. The next change of the shipment brings it right. A shipment that has
+  not changed for two weeks is no longer named.
+
 ### unusual-volume
 
 *Warning.* Yesterday's units per store are under 40% or over 250% of the same weekday lately.
