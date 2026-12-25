@@ -1,3 +1,7 @@
 models:
+  - name: stg_ax__places
+    description: Where stock can be, a warehouse and a bin in it, and whether goods there are for sale.
+  - name: stg_ax__statements
+    description: Store statements and the day each was posted.
   - name: stg_carrier__shipments
     description: What the carrier last said about each shipment to the warehouse.

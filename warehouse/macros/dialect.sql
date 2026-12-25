@@ -8,6 +8,18 @@
   upper(trim({{ column }}))
 {%- endmacro %}
 
+{# AX writes "no date" as 1900-01-01. #}
+{% macro ax_date(column) -%}
+  nullif(cast({{ column }} as date), date '1900-01-01')
+{%- endmacro %}
+
+{# The first landing, at 05:00 in Kyiv, that sees a change made at this moment. #}
+{% macro first_night_after(moment) %}{{ return(adapter.dispatch('first_night_after', 'axdemand')(moment)) }}{% endmacro %}
+
+{% macro default__first_night_after(moment) -%}
+  cast(timezone('Europe/Kyiv', timezone('UTC', {{ moment }})) - interval 5 hour as date) + 1
+{%- endmacro %}
+
 {#
   AX keeps pieces and money in numeric(32,16). Pieces are whole, money has two decimals, and a rate
   has four. The types are written in a way both engines read. The rounding is written out, so that no

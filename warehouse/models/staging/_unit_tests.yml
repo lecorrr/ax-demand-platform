@@ -1,6 +1,75 @@
-# On a handful of rows that can be checked by eye. They are given in SQL because the sources are
-# files, which have no column types for dbt to look up.
+# How versions are made out of landed rows, on a handful that can be checked by eye. The rows are
+# given in SQL because the sources are files, which have no column types for dbt to look up.
 unit_tests:
+  - name: changes_and_deletions_end_a_version
+    model: stg_ax__statements
+    description: >
+      A was there at the first landing, last changed on 3 January. B is new on the 6th and posted by
+      the 7th. C is new on the 6th, touched on the 7th without a change that matters, and gone by
+      the 8th.
+    given:
+      - input: source('ax', 'landed_tables')
+        format: sql
+        rows: |
+          select 'RETAILSTATEMENTTABLE' as table_name, 'full' as mode, date '2026-01-05' as _night
+          union all select 'RETAILSTATEMENTTABLE', 'changes', date '2026-01-06'
+          union all select 'RETAILSTATEMENTTABLE', 'changes', date '2026-01-07'
+          union all select 'RETAILSTATEMENTTABLE', 'changes', date '2026-01-08'
+      - input: source('ax', 'RETAILSTATEMENTTABLE')
+        format: sql
+        rows: |
+          select
+              1 as RECID, 'A' as STATEMENTID, 'ua-101 ' as STOREID,
+              timestamp '2026-01-02' as STATEMENTDATE, timestamp '2026-01-03' as POSTEDDATE,
+              timestamp '2026-01-03 10:00:00' as MODIFIEDDATETIME, 'F' as _op, date '2026-01-05' as _night
+          union all select 2, 'B', 'UA-101', timestamp '2026-01-05', timestamp '1900-01-01', timestamp '2026-01-06 01:00:00', 'I', date '2026-01-06'
+          union all select 2, 'B', 'UA-101', timestamp '2026-01-05', timestamp '2026-01-06', timestamp '2026-01-06 12:00:00', 'U', date '2026-01-07'
+          union all select 3, 'C', 'UA-102', timestamp '2026-01-05', timestamp '1900-01-01', timestamp '2026-01-06 01:00:00', 'I', date '2026-01-06'
+          union all select 3, 'C', 'UA-102', timestamp '2026-01-05', timestamp '1900-01-01', timestamp '2026-01-06 15:00:00', 'U', date '2026-01-07'
+          union all select 3, null, null, null, null, null, 'D', date '2026-01-08'
+      - input: ref('stg_ax__places')
+        rows:
+          - {place_id: D1, location_id: S001, store_number: UA-101, bin: ""}
+          - {place_id: D2, location_id: S001, store_number: UA-101, bin: RETURN}
+          - {place_id: D3, location_id: S002, store_number: UA-102, bin: ""}
+    expect:
+      rows:
+        - {statement_id: A, location_id: S001, posted_on: 2026-01-03, known_from: 2026-01-04, known_to: 9999-12-31}
+        - {statement_id: B, location_id: S001, posted_on: null, known_from: 2026-01-06, known_to: 2026-01-07}
+        - {statement_id: B, location_id: S001, posted_on: 2026-01-06, known_from: 2026-01-07, known_to: 9999-12-31}
+        - {statement_id: C, location_id: S002, posted_on: null, known_from: 2026-01-06, known_to: 2026-01-08}
+
+  - name: a_whole_read_after_lost_changes_carries_on
+    model: stg_ax__statements
+    description: >
+      On the 7th SQL Server had already dropped the changes, so the table was read whole. A is the
+      same as before and stays one version; B was deleted while nobody watched.
+    given:
+      - input: source('ax', 'landed_tables')
+        format: sql
+        rows: |
+          select 'RETAILSTATEMENTTABLE' as table_name, 'full' as mode, date '2026-01-05' as _night
+          union all select 'RETAILSTATEMENTTABLE', 'changes', date '2026-01-06'
+          union all select 'RETAILSTATEMENTTABLE', 'full', date '2026-01-07'
+      - input: source('ax', 'RETAILSTATEMENTTABLE')
+        format: sql
+        rows: |
+          select
+              1 as RECID, 'A' as STATEMENTID, 'UA-101' as STOREID,
+              timestamp '2026-01-02' as STATEMENTDATE, timestamp '2026-01-03' as POSTEDDATE,
+              timestamp '2026-01-03 10:00:00' as MODIFIEDDATETIME, 'F' as _op, date '2026-01-05' as _night
+          union all select 1, 'A', 'UA-101', timestamp '2026-01-02', timestamp '2026-01-03', timestamp '2026-01-03 10:00:00', 'F', date '2026-01-07'
+          union all select 2, 'B', 'UA-101', timestamp '2026-01-05', timestamp '1900-01-01', timestamp '2026-01-06 01:00:00', 'I', date '2026-01-06'
+      - input: ref('stg_ax__places')
+        rows:
+          - {place_id: D1, location_id: S001, store_number: UA-101, bin: ""}
+          - {place_id: D2, location_id: S001, store_number: UA-101, bin: RETURN}
+          - {place_id: D3, location_id: S002, store_number: UA-102, bin: ""}
+    expect:
+      rows:
+        - {statement_id: A, known_from: 2026-01-04, known_to: 9999-12-31}
+        - {statement_id: B, known_from: 2026-01-06, known_to: 2026-01-07}
+
   - name: a_shipment_is_as_the_carrier_last_told_it
     model: stg_carrier__shipments
     description: >

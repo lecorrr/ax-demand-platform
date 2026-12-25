@@ -1,0 +1,120 @@
+{#
+  Every version of every row of an AX table, with the nights it was known.
+
+  known_from  the first landing that saw this version
+  known_to    the first landing that no longer did, because the row had changed or was gone;
+              9999-12-31 while the version is current
+  is_recorded false for a version the first landing found. Nobody watched before that landing, so
+              `first_known` says from which night the version is taken as known; without it, always
+
+  A landing holds the rows that changed (_op I, U, D) or the whole table (_op F). A row missing from
+  a whole read is gone. A row whose columns are the same as before is the same version, whatever AX
+  did to its other columns.
+#}
+{% macro row_versions(table, columns, first_known="date '1900-01-01'") %}
+with images as (
+
+    select
+        RECID as rec_id,
+        {% for column in columns %}
+        {{ column }},
+        {% endfor %}
+        {{ first_known }} as first_known,
+        _op,
+        _night
+    from {{ source('ax', table) }}
+
+),
+
+landings as (
+
+    select
+        _night,
+        min(_night) over () as first_night,
+        coalesce(
+            min(case when mode = 'full' then _night end) over (
+                order by _night rows between 1 following and unbounded following
+            ),
+            {{ forever() }}
+        ) as next_whole_read
+    from {{ source('ax', 'landed_tables') }}
+    where table_name = '{{ table }}'
+
+),
+
+compared as (
+
+    select
+        images.*,
+        landings.first_night,
+        landings.next_whole_read,
+        coalesce(lead(images._night) over history, {{ forever() }}) as next_image,
+        case
+            when lag(images._op) over history is null then 1
+            when lag(images._op) over history = 'D' then 1
+            -- It was missing from a whole read in between.
+            when lag(landings.next_whole_read) over history < images._night then 1
+            {% for column in columns %}
+            when images.{{ column }} is distinct from lag(images.{{ column }}) over history then 1
+            {% endfor %}
+            else 0
+        end as starts_version
+    from images
+    inner join landings on images._night = landings._night
+    window history as (partition by images.rec_id order by images._night)
+
+),
+
+numbered as (
+
+    select
+        *,
+        sum(starts_version) over (
+            partition by rec_id order by _night rows unbounded preceding
+        ) as version
+    from compared
+
+),
+
+spans as (
+
+    select
+        *,
+        first_value(_night) over version_images as first_seen,
+        first_value(first_known) over version_images as known_when_found,
+        row_number() over (partition by rec_id, version order by _night desc) as images_after
+    from numbered
+    where _op <> 'D'
+    window version_images as (
+        partition by rec_id, version order by _night
+        rows between unbounded preceding and unbounded following
+    )
+
+)
+
+select
+    rec_id,
+    {% for column in columns %}
+    {{ column }},
+    {% endfor %}
+    case
+        when first_seen > first_night then first_seen
+        else least(first_night, known_when_found)
+    end as known_from,
+    least(next_image, next_whole_read) as known_to,
+    first_seen > first_night as is_recorded
+from spans
+where images_after = 1
+{% endmacro %}
+
+
+{# The date that stands for "still". A null would need a case of its own in every comparison. #}
+{% macro forever() -%}
+  date '9999-12-31'
+{%- endmacro %}
+
+
+{# The condition that a version is what AX says now. #}
+{% macro is_current(versions) -%}
+  {{ versions }}.known_to = {{ forever() }}
+{%- endmacro %}

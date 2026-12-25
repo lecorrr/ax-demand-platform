@@ -12,6 +12,10 @@ clean-targets: ["target", "logs"]
 flags:
   send_anonymous_usage_stats: false
 
+vars:
+  # Stock in these bins is in the store but not for sale.
+  bins_not_for_sale: ["RETURN"]
+
 models:
   axdemand:
     staging:
