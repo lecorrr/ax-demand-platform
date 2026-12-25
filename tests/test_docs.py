@@ -1,4 +1,4 @@
-"""The documents beside what they describe: links and settings."""
+"""The documents beside what they describe: links, commands, settings, runbook, versions."""
 
 import re
 import shlex
@@ -136,6 +136,13 @@ def test_every_variable_a_page_names_exists_and_the_others_are_explained_somewhe
     named = set(re.findall(r"\bAXD_[A-Z_]+[A-Z]\b", everything))
     assert named - SETTINGS - READ_ELSEWHERE == set()
     assert {name for name in READ_ELSEWHERE if name not in everything} == set()
+
+
+def test_the_changelog_begins_with_this_version(capsys: pytest.CaptureFixture[str]) -> None:
+    newest = re.findall(r"^## ([\d.]+) \([\d-]+\)$", text_of("CHANGELOG.md"), re.MULTILINE)[0]
+    with pytest.raises(SystemExit):
+        _parser().parse_args(["--version"])
+    assert capsys.readouterr().out == f"{newest}\n"
 
 
 def test_the_image_and_the_pipeline_use_the_same_versions() -> None:
