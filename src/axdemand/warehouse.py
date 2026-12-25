@@ -9,7 +9,6 @@ import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import date
 from functools import cached_property
 from pathlib import Path
 from typing import Any
@@ -17,7 +16,7 @@ from typing import Any
 import duckdb
 
 from axdemand.errors import WarehouseError
-from axdemand.folders import flush, folder_lock, write_whole
+from axdemand.folders import folder_lock
 
 DBT_TIMEOUT_S = 3600
 SAMPLE_ROWS = 5
@@ -93,29 +92,7 @@ class Warehouse:
         with folder_lock(self.target, wait_s=DBT_TIMEOUT_S):
             yield
 
-    # Whether the tables belong together -------------------------------------------------------
-
-    @property
-    def _built(self) -> Path:
-        """A file with the night of the last build, there only when it has come to its end."""
-        return self.target / "built"
-
-    @property
-    def built_on(self) -> date | None:
-        """The night all tables are of, or None while they may be of two."""
-        try:
-            return date.fromisoformat(self._built.read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            return None
-
-    def begin_build(self) -> None:
-        """From here on the tables may be of two nights, whatever becomes of this process."""
-        self._require_room()
-        self.target.mkdir(parents=True, exist_ok=True)
-        self._built.unlink(missing_ok=True)
-        flush(self.target)
-
-    def _require_room(self) -> None:
+    def require_room(self) -> None:
         """A build writes its tables beside the old ones, so it takes the same room again.
 
         On a disk that filled up meanwhile there would be none for the incident either.
@@ -127,10 +104,6 @@ class Warehouse:
                 f"{free >> 20} MB are free in {self.data_dir}, and a build takes"
                 f" {(old + ROOM_FOR_LOGS) >> 20}"
             )
-
-    def end_build(self, night: date) -> None:
-        """Every table is of this night, and every check has had its say."""
-        write_whole(self._built, night.isoformat())
 
     # Reading ----------------------------------------------------------------------------------
 

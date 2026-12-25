@@ -2,12 +2,15 @@
 
 A failed check opens an incident, or adds a night to the one that is open. The night the check
 passes again, the incident is resolved. While a critical one is open, nothing is published.
+
+The book also says whether the last build came to its end. The two belong together: only a build
+whose checks have written down here what they found may be published.
 """
 
 import json
 import sqlite3
 from collections.abc import Iterable, Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import date, timedelta
 from importlib.resources import files
@@ -16,7 +19,7 @@ from pathlib import Path
 from axdemand.errors import QualityError
 from axdemand.warehouse import Finding
 
-MIGRATIONS = ("0001_incidents.sql",)
+MIGRATIONS = ("0001_incidents.sql", "0002_finished_build.sql")
 PIPELINE = "pipeline"
 RETURN_WINDOW = timedelta(days=14)
 LOCK_TIMEOUT_S = 10.0
@@ -65,20 +68,45 @@ class Incidents:
     def _change(self) -> Iterator[sqlite3.Connection]:
         """One transaction. It is written as a whole or not at all."""
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        connection = sqlite3.connect(self._path, timeout=LOCK_TIMEOUT_S, isolation_level=None)
-        connection.row_factory = sqlite3.Row
         try:
-            connection.execute("pragma foreign_keys = on")
-            _migrate(connection)
-            connection.execute("begin immediate")
-            yield connection
-            connection.execute("commit")
-        except BaseException:
-            if connection.in_transaction:
-                connection.execute("rollback")
-            raise
-        finally:
-            connection.close()
+            # Closing takes back a transaction that did not come to its end.
+            with closing(
+                sqlite3.connect(self._path, timeout=LOCK_TIMEOUT_S, isolation_level=None)
+            ) as connection:
+                connection.row_factory = sqlite3.Row
+                connection.execute("pragma foreign_keys = on")
+                _migrate(connection)
+                connection.execute("begin immediate")
+                yield connection
+                connection.execute("commit")
+        except (sqlite3.IntegrityError, sqlite3.ProgrammingError):
+            raise  # a mistake in this code, not in the file
+        except sqlite3.DatabaseError as error:
+            raise QualityError(f"the incident book {self._path} cannot be used: {error}") from error
+
+    # The build the incidents are about ---------------------------------------------------------
+
+    @property
+    def built_on(self) -> date | None:
+        """The night all tables are of, or None while they may be of two."""
+        with self._change() as connection:
+            row = connection.execute("select night from finished_build").fetchone()
+        return date.fromisoformat(row["night"]) if row else None
+
+    def begin_build(self) -> None:
+        """From here on the tables may be of two nights, whatever becomes of this process."""
+        with self._change() as connection:
+            connection.execute("delete from finished_build")
+
+    def end_build(self, night: date) -> None:
+        """Every table is of this night, and what every check found is in here."""
+        with self._change() as connection:
+            connection.execute(
+                "insert or replace into finished_build (only_one, night) values (1, ?)",
+                (night.isoformat(),),
+            )
+
+    # The incidents ------------------------------------------------------------------------------
 
     def record(self, night: date, findings: Iterable[Finding]) -> list[Incident]:
         """Take in what the checks found on a night. Returns the incidents that are open now.

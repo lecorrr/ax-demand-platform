@@ -251,7 +251,7 @@ class Platform:
 
     def require_sound_data(self) -> None:
         """Raise DatasetError unless the warehouse is whole and nothing critical is known of it."""
-        if self.warehouse.built_on is None:
+        if self.incidents.built_on is None:
             raise DatasetError("the warehouse was not built to its end: run `axd night` again")
         later = {step.name for step in steps.STEPS if not step.is_about_data}
         blocking = [

@@ -182,12 +182,12 @@ def test_the_same_rows_have_the_same_digest_wherever_they_are_published(tmp_path
 def test_nothing_is_published_from_a_build_that_did_not_come_to_its_end(chain: Chain) -> None:
     """Some of its tables may be of tonight, and others of the night before."""
     platform = chain.platform
-    platform.warehouse.begin_build()
-    platform.warehouse.end_build(platform.night)
-    assert platform.warehouse.built_on == platform.night
+    platform.incidents.begin_build()
+    platform.incidents.end_build(platform.night)
+    assert platform.incidents.built_on == platform.night
     platform.require_sound_data()
-    platform.warehouse.begin_build()
-    assert platform.warehouse.built_on is None
+    platform.incidents.begin_build()
+    assert platform.incidents.built_on is None
     with pytest.raises(DatasetError, match="was not built to its end: run `axd night` again"):
         platform.publish_dataset()
     assert "the dataset is published" in chain.open_incidents()
@@ -198,8 +198,7 @@ def test_a_build_without_room_for_its_tables_does_not_begin(
 ) -> None:
     """It would take the last of the disk, and nothing could be written down about it."""
     warehouse = chain.platform.warehouse
-    warehouse.begin_build()
-    warehouse.end_build(chain.platform.night)
+    warehouse.data_dir.mkdir(exist_ok=True)
     with warehouse.database.open("wb") as file:
         file.truncate(300 * 2**20)
     usage = shutil.disk_usage(warehouse.data_dir)
@@ -210,15 +209,14 @@ def test_a_build_without_room_for_its_tables_does_not_begin(
 
     leave(399)
     with pytest.raises(WarehouseError, match=r"399 MB are free in .*, and a build takes 400"):
-        warehouse.begin_build()
-    assert warehouse.built_on == chain.platform.night, "what is there is still of one night"
+        warehouse.require_room()
     leave(400)
-    warehouse.begin_build()
+    warehouse.require_room()
 
 
 def test_nothing_is_published_while_the_data_is_known_to_be_wrong(chain: Chain) -> None:
-    chain.platform.warehouse.begin_build()
-    chain.platform.warehouse.end_build(chain.platform.night)
+    chain.platform.incidents.begin_build()
+    chain.platform.incidents.end_build(chain.platform.night)
     finding = Finding(
         "restored_stock_matches_ax", True, False, "demand_data", "stock-differs-from-ax", 3, "", []
     )

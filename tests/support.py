@@ -65,13 +65,13 @@ class Chain:
 
     def build(self) -> list[Finding]:
         """Build the warehouse, record what the checks found, and return what did not pass."""
-        warehouse = self.platform.warehouse
+        incidents = self.platform.incidents
         self.platform.check_lake()
-        warehouse.begin_build()
+        incidents.begin_build()
         found, is_stopped = self._run_dbt(MAKE_TABLES)
         if not is_stopped:
             found += self._run_dbt(CHECK_TABLES)[0]
-            warehouse.end_build(self.platform.last_landed())
+            incidents.end_build(self.platform.last_landed())
         return found
 
     def _run_dbt(self, command: tuple[str, ...]) -> tuple[list[Finding], bool]:

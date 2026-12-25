@@ -166,7 +166,7 @@ def status(platform: Platform, _: Arguments) -> int:
 def _built(platform: Platform) -> str:
     if not platform.warehouse.database.is_file():
         return "never"
-    night = platform.warehouse.built_on
+    night = platform.incidents.built_on
     return night.isoformat() if night else "not to its end: run `axd night` again"
 
 

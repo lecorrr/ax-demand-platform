@@ -45,7 +45,7 @@ def test_a_night_killed_while_it_builds_publishes_nothing_and_the_next_run_finis
     """Some tables are of tonight, the others of the night before, and no check has seen them."""
     chain = built.copy_to(tmp_path / "data")
     platform = chain.platform
-    built_on = platform.warehouse.built_on
+    built_on = platform.incidents.built_on
     assert built_on == platform.night
     run = chain.start("night", "--job", "nightly")
     log = platform.warehouse.target / "build" / "dbt.log"
@@ -53,11 +53,11 @@ def test_a_night_killed_while_it_builds_publishes_nothing_and_the_next_run_finis
     os.killpg(run.pid, signal.SIGKILL)
     run.communicate()
 
-    assert platform.warehouse.built_on is None
+    assert platform.incidents.built_on is None
     with pytest.raises(DatasetError, match="was not built to its end: run `axd night` again"):
         platform.publish_dataset()
     assert run_job(platform, "nightly").failures == ()
-    assert platform.warehouse.built_on == built_on
+    assert platform.incidents.built_on == built_on
     platform.publish_dataset()
     assert set(chain.open_incidents()) == set(built.open_incidents())
 
@@ -231,7 +231,7 @@ def test_two_nights_started_at_once_end_like_one(chain: Chain) -> None:
     said = [run.communicate(timeout=300)[0] for run in runs]
     assert [run.returncode for run in runs] == [0, 0], "\n".join(said)
     assert chain.platform.lake.nights("ax") == [FIRST_NIGHT]
-    assert chain.platform.warehouse.built_on == FIRST_NIGHT
+    assert chain.platform.incidents.built_on == FIRST_NIGHT
     assert chain.open_incidents() == {}
 
 

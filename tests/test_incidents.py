@@ -176,6 +176,28 @@ def test_a_file_that_newer_code_wrote_is_left_alone(book: Incidents, tmp_path: P
 # What blocks -----------------------------------------------------------------------------------
 
 
+def test_a_book_that_was_begun_anew_lets_nothing_be_published(chain: Chain) -> None:
+    """It does not know what the checks have found in the tables that are there."""
+    platform = chain.platform
+    platform.incidents.begin_build()
+    platform.incidents.record(platform.night, [FAILED])
+    platform.incidents.end_build(platform.night)
+    with pytest.raises(DatasetError, match="while critical incidents are open: #1 "):
+        platform.require_sound_data()
+    (platform.settings.data_dir / "incidents.db").unlink()
+    with pytest.raises(DatasetError, match="was not built to its end: run `axd night` again"):
+        platform.require_sound_data()
+
+
+@pytest.mark.parametrize("what_is_left", [b"no database at all" * 100, b"SQLite format 3\0" * 50])
+def test_a_damaged_book_is_named(book: Incidents, tmp_path: Path, what_is_left: bytes) -> None:
+    book.record(MONDAY, [FAILED])
+    file = tmp_path / "data" / "incidents.db"
+    file.write_bytes(what_is_left)
+    with pytest.raises(QualityError, match=r"incidents\.db cannot be used: file is not a database"):
+        book.open()
+
+
 def test_asking_for_a_wrong_night_is_no_trouble_with_the_data(chain: Chain) -> None:
     chain.land()
     night = chain.platform.night
@@ -189,8 +211,8 @@ def test_asking_for_a_wrong_night_is_no_trouble_with_the_data(chain: Chain) -> N
 
 def test_a_trouble_with_the_data_blocks_and_one_with_the_model_does_not(chain: Chain) -> None:
     platform = chain.platform
-    platform.warehouse.begin_build()
-    platform.warehouse.end_build(platform.night)
+    platform.incidents.begin_build()
+    platform.incidents.end_build(platform.night)
     for step in (TRAIN, FORECAST):
         with pytest.raises(ValueError, match="out of luck"), platform.step(step):
             raise ValueError("out of luck")

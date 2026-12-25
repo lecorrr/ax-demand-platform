@@ -29,7 +29,7 @@ def test_nothing_is_built_from_a_damaged_night_until_its_copy_is_back(
     shutil.copyfile(folder / "INVENTTABLE.parquet", folder / "INVENTTRANS.parquet")
     with pytest.raises(LandingError, match=r"ax: missing or damaged: night=2026-03-05/INVENTTRANS"):
         copied.build()
-    assert platform.warehouse.built_on == LAST_NIGHT, "the tables are still those of the last build"
+    assert platform.incidents.built_on == LAST_NIGHT, "the tables are still those of the last build"
     assert copied.open_incidents()["the lake is as it was landed"].is_critical
     with pytest.raises(DatasetError, match=r"critical incidents are open: #.* the lake is as it"):
         platform.publish_dataset()

@@ -216,12 +216,13 @@ def _build(
     platform.check_lake()
     with platform.step(BUILD):
         night = platform.last_landed()
-        platform.warehouse.begin_build()
+        platform.warehouse.require_room()
+        platform.incidents.begin_build()
         failed = yield from _run_dbt(platform, context, dbt, MAKE_TABLES)
         # Without one of its tables the warehouse has nothing to say to most checks.
         if not failed:
             failed = yield from _run_dbt(platform, context, dbt, CHECK_TABLES)
-            platform.warehouse.end_build(night)
+            platform.incidents.end_build(night)
     if failed:
         raise ChecksFailed(failed)
 
