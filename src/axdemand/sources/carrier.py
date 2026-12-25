@@ -20,9 +20,12 @@ from axdemand.errors import SourceError
 log = logging.getLogger(__name__)
 
 ATTEMPTS = 4
-TIMEOUT_S = 20.0
-LONGEST_WAIT_S = 30.0
+TIMEOUT_S = 20.0  # for one wait on the network
+LONGEST_PAUSE_S = 30.0
 RETRIED_STATUSES = {429, 500, 502, 503, 504}
+# For all pages together. Every single wait can be short, and the whole have no end.
+LONGEST_TALK_S = 900.0
+MOST_MB = 200
 MOST_PAGES = 10_000
 # Moments outside are no moments, and some cannot be told in UTC.
 EARLIEST, LATEST = datetime(2000, 1, 1, tzinfo=UTC), datetime(2100, 1, 1, tzinfo=UTC)
@@ -61,8 +64,9 @@ class _Page(BaseModel):
     model_config = ConfigDict(extra="ignore", strict=True)
 
     shipments: list[Shipment]
-    # Where the next page starts; none after the last one.
-    next_cursor: str | None
+    # Where the next page starts; none, or an empty one, after the last page. It is sent back as a
+    # part of an address, which cannot have any length.
+    next_cursor: Annotated[str, Field(max_length=2000)] | None
 
 
 class CarrierClient:
@@ -73,10 +77,12 @@ class CarrierClient:
         base_url: str,
         transport: httpx.BaseTransport | None = None,
         pause: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._base_url = base_url
         self._transport = transport
         self._pause = pause
+        self._clock = clock
 
     def shipments(self, updated_since: datetime) -> list[Shipment]:
         """Every shipment that is new or changed since that moment, once each.
@@ -96,28 +102,37 @@ class CarrierClient:
 
     def _pages(self, client: httpx.Client, since: str) -> Iterator[_Page]:
         query = {"updated_since": since}
+        limits = _Limits(self._clock)
+        given: set[str] = set()
         for _ in range(MOST_PAGES):
             try:
-                page = _Page.model_validate_json(self._get(client, query))
+                page = _Page.model_validate_json(self._get(client, query, limits))
             except ValidationError as error:
-                raise SourceError(f"the carrier's answer is not as agreed: {error}") from error
+                told = _first_mistake(error)
+                raise SourceError(f"the carrier's answer is not as agreed: {told}") from error
             yield page
-            if page.next_cursor is None:
+            cursor = page.next_cursor
+            if not cursor:
                 return
-            query = {"updated_since": since, "cursor": page.next_cursor}
+            if cursor in given:
+                raise SourceError(
+                    f"the carrier's API leads back to a page it has given: {cursor!r:.80}"
+                )
+            given.add(cursor)
+            query = {"updated_since": since, "cursor": cursor}
         raise SourceError(f"the carrier's API gave more than {MOST_PAGES} pages")
 
-    def _get(self, client: httpx.Client, query: dict[str, str]) -> bytes:
+    def _get(self, client: httpx.Client, query: dict[str, str], limits: "_Limits") -> bytes:
         attempt = 1
         while True:
             try:
-                return _ask(client, query)
+                return _ask(client, query, limits)
             except _Busy as busy:
                 if attempt == ATTEMPTS:
                     raise SourceError(f"the carrier's API did not answer: {busy}") from busy
                 log.warning("carrier: %s, attempt %d of %d", busy, attempt, ATTEMPTS)
                 usual_s = 2**attempt * random.uniform(0.5, 1)  # noqa: S311
-                self._pause(min(busy.wait_s or usual_s, LONGEST_WAIT_S))
+                self._pause(min(busy.wait_s or usual_s, LONGEST_PAUSE_S))
                 attempt += 1
 
 
@@ -129,22 +144,53 @@ class _Busy(Exception):
         self.wait_s = wait_s
 
 
-def _ask(client: httpx.Client, query: dict[str, str]) -> bytes:
+class _Limits:
+    """How long all answers of one listing may take, and how large they may be."""
+
+    def __init__(self, clock: Callable[[], float]) -> None:
+        self._clock = clock
+        self._end = clock() + LONGEST_TALK_S
+        self._bytes_left = MOST_MB * 2**20
+
+    def read(self, response: httpx.Response) -> bytes:
+        content = bytearray()
+        for part in response.iter_bytes():
+            content += part
+            self._bytes_left -= len(part)
+            if self._bytes_left < 0:
+                raise SourceError(f"the carrier's API gave more than {MOST_MB} MB")
+            if self._clock() > self._end:
+                minutes = f"{LONGEST_TALK_S / 60:.0f} minutes"
+                raise SourceError(f"the carrier's API was not done after {minutes}")
+        return bytes(content)
+
+
+def _ask(client: httpx.Client, query: dict[str, str], limits: _Limits) -> bytes:
     try:
-        response = client.get("/v1/shipments", params=query)
-    except httpx.TransportError as error:
+        with client.stream("GET", "/v1/shipments", params=query) as response:
+            if response.status_code in RETRIED_STATUSES:
+                wait_s = _seconds(response.headers.get("retry-after"))
+                raise _Busy(f"HTTP {response.status_code}", wait_s)
+            if response.status_code != httpx.codes.OK:
+                raise SourceError(
+                    f"the carrier's API refuses to answer: HTTP {response.status_code}"
+                )
+            return limits.read(response)
+    except httpx.RequestError as error:
         raise _Busy(f"{type(error).__name__}: {error}") from error
-    if response.status_code in RETRIED_STATUSES:
-        wait_s = _seconds(response.headers.get("retry-after"))
-        raise _Busy(f"HTTP {response.status_code}", wait_s)
-    if response.status_code != httpx.codes.OK:
-        raise SourceError(f"the carrier's API refuses to answer: HTTP {response.status_code}")
-    return response.content
 
 
 def _seconds(header: str | None) -> float | None:
     """A Retry-After given in seconds. A date is ignored: the usual pause is taken instead."""
-    return float(header) if header is not None and header.isdigit() else None
+    return float(header) if header is not None and header.isdecimal() else None
+
+
+def _first_mistake(error: ValidationError) -> str:
+    """One mistake with its place, because people read it. A page can have thousands."""
+    first = error.errors(include_url=False)[0]
+    place = ".".join(str(part) for part in first["loc"]) or "the page"
+    more = f" and {error.error_count() - 1} more" if error.error_count() > 1 else ""
+    return f"{place}: {first['msg']}, not {first['input']!r:.80}{more}"
 
 
 def shipment_table(shipments: list[Shipment]) -> pa.Table:

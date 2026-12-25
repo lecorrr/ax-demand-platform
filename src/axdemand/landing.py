@@ -35,8 +35,9 @@ Mode = Literal["full", "changes"]
 
 # A second landing of the same night waits for the first, and then finds it done.
 LANDING_TIMEOUT_S = 3600
-# Asked for again each night, in case the carrier's clock is behind ours.
-CARRIER_OVERLAP = timedelta(hours=2)
+# Asked for again each night. The carrier's clock may be behind ours, or in another time zone than
+# it says, and a change missed for that reason would stay unknown until the shipment's next one.
+CARRIER_OVERLAP = timedelta(days=1)
 CARRIER_STARTS = datetime(2020, 1, 1, tzinfo=UTC)
 
 # How many damaged files a message names. A disk that fails damages all of them.
