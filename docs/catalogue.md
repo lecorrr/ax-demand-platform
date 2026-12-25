@@ -76,7 +76,7 @@ Purchase order lines for the warehouse, promised, expected and received.
 
 ## fct_promotion_day
 
-Items on promotion, day by day, planned days included.
+Items on promotion, day by day, from the first day of trade to 52 weeks ahead, as planned now.
 
 - One row is: item_id, business_day
 - Owner: Commerce, commerce@example.com

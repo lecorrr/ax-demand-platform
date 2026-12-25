@@ -63,8 +63,26 @@ STATEMENTS = """
     from j_RETAILSTATEMENTTABLE where RECID % 4 = 0;
 """
 
+OFFERS = """
+    -- An item entered twice in an offer, and a weaker offer for the same days.
+    insert into j_RETAILPERIODICDISCOUNTLINE by name
+    select * replace (RECID + 1000000 as RECID) from j_RETAILPERIODICDISCOUNTLINE;
+
+    insert into j_RETAILPERIODICDISCOUNT by name
+    select * replace (RECID + 2000000 as RECID, OFFERID || '-2' as OFFERID)
+    from j_RETAILPERIODICDISCOUNT;
+
+    insert into j_RETAILPERIODICDISCOUNTLINE by name
+    select * replace (
+        RECID + 2000000 as RECID,
+        OFFERID || '-2' as OFFERID,
+        DISCOUNTPERCENTORVALUE - 1 as DISCOUNTPERCENTORVALUE
+    )
+    from j_RETAILPERIODICDISCOUNTLINE;
+"""
+
 
 def add_everyday_rows(world: World) -> None:
     with world.open_journal(to_change=True) as journal:
-        for rows in (SERIAL_NUMBERS, SERVICES, DRAFTS, STATEMENTS):
+        for rows in (SERIAL_NUMBERS, SERVICES, DRAFTS, STATEMENTS, OFFERS):
             journal.execute(rows)

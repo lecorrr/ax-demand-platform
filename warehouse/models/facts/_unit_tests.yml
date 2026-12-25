@@ -49,18 +49,30 @@ unit_tests:
 
   - name: the_better_of_two_offers_counts
     model: fct_promotion_day
-    description: A day with two offers has the larger discount. An offer that was called off has no day.
+    description: >
+      A day with two offers has the larger discount. An offer that was called off has no day, and one
+      without an end has the days from the first day of trade to as far as the planners look.
+    overrides:
+      vars: {horizon_weeks: 0}
     given:
+      - input: ref('fct_store_day')
+        rows:
+          - {business_day: 2026-03-01}
+          - {business_day: 2026-03-03}
       - input: ref('stg_ax__promotions')
         rows:
           - {offer_id: SPRING, item_id: A, discount_percent: 10, first_day: 2026-03-01, last_day: 2026-03-03, known_to: 9999-12-31}
           - {offer_id: ONE-DAY, item_id: A, discount_percent: 20, first_day: 2026-03-02, last_day: 2026-03-02, known_to: 9999-12-31}
           - {offer_id: CALLED-OFF, item_id: A, discount_percent: 50, first_day: 2026-03-03, last_day: 2026-03-04, known_to: 2026-02-20}
+          - {offer_id: ALWAYS, item_id: B, discount_percent: 5, first_day: 1900-01-01, last_day: 2154-12-31, known_to: 9999-12-31}
     expect:
       rows:
         - {item_id: A, business_day: 2026-03-01, offer_id: SPRING, discount_percent: 10}
         - {item_id: A, business_day: 2026-03-02, offer_id: ONE-DAY, discount_percent: 20}
         - {item_id: A, business_day: 2026-03-03, offer_id: SPRING, discount_percent: 10}
+        - {item_id: B, business_day: 2026-03-01, offer_id: ALWAYS, discount_percent: 5}
+        - {item_id: B, business_day: 2026-03-02, offer_id: ALWAYS, discount_percent: 5}
+        - {item_id: B, business_day: 2026-03-03, offer_id: ALWAYS, discount_percent: 5}
 
   - name: a_day_is_posted_when_all_its_statements_are
     model: fct_store_day

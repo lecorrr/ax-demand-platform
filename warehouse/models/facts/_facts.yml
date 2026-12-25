@@ -247,7 +247,8 @@ models:
         data_type: bigint
 
   - name: fct_promotion_day
-    description: Items on promotion, day by day, planned days included.
+    description: >
+      Items on promotion, day by day, from the first day of trade to 52 weeks ahead, as planned now.
     config:
       group: commerce
       contract: {enforced: true}

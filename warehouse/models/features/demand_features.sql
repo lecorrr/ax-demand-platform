@@ -64,19 +64,26 @@ item_windows as (
 
 promoted as (
 
-    -- How much of the recent sales was made at a lower price.
+    -- How much of the recent sales was made at a lower price. A day counts once, however many offers
+    -- it had.
     select
         nights.as_of,
         promotions.item_id,
-        sum({{ days_between(
-            'greatest(promotions.first_day, ' ~ add_days('nights.as_of', -28) ~ ')',
-            'least(' ~ add_days('promotions.last_day', 1) ~ ', nights.as_of)'
-        ) }}) as promotion_days_4w
+        count(distinct calendar.day) as promotion_days_4w
     from {{ ref('int_nights') }} as nights
     inner join {{ ref('stg_ax__promotions') }} as promotions
         on {{ known_on('nights.as_of', 'promotions') }}
         and promotions.first_day < nights.as_of
         and promotions.last_day >= {{ add_days('nights.as_of', -28) }}
+    inner join (
+        {{ all_days(
+            "(select " ~ add_days('min(as_of)', -28) ~ " from " ~ ref('int_nights') ~ ")",
+            "(select max(as_of) from " ~ ref('int_nights') ~ ")"
+        ) }}
+    ) as calendar
+        on calendar.day between promotions.first_day and promotions.last_day
+        and calendar.day >= {{ add_days('nights.as_of', -28) }}
+        and calendar.day < nights.as_of
     where nights.purpose = 'snapshot'
     group by 1, 2
 
