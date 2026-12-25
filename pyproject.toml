@@ -100,6 +100,7 @@ containers = ["axdemand"]
 exhaustive = true
 layers = [
     "cli",
+    "play",
     "orchestration",
     "platform",
     "simulator",

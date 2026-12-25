@@ -67,6 +67,17 @@ def sim_advance(platform: Platform, arguments: Arguments) -> int:
     return 0
 
 
+def sim_play(platform: Platform, arguments: Arguments) -> int:
+    from axdemand.play import play
+
+    code = 0
+    for night, run in play(platform, arguments.nights, build_nightly=arguments.build_nightly):
+        print(f"{night} {'done' if run.succeeded else 'FAILED'}", flush=True)
+        if not run.succeeded:
+            code = _failed(platform, run)
+    return code
+
+
 def sim_load_sqlserver(platform: Platform, _: Arguments) -> int:
     stand_in = platform.stand_in()
     if stand_in is None:
@@ -74,6 +85,14 @@ def sim_load_sqlserver(platform: Platform, _: Arguments) -> int:
     settings = platform.settings
     stand_in.build(settings.ax_user, settings.ax_password.get_secret_value())
     print(f"{settings.ax_database} holds the chain as of {platform.night}, for {settings.ax_user}")
+    return 0
+
+
+def sim_judge(platform: Platform, _: Arguments) -> int:
+    from axdemand.simulator.judge import judge
+
+    for line in judge(platform.warehouse, platform.world, platform.dataset):
+        print(line)
     return 0
 
 
@@ -192,7 +211,18 @@ def _add_sim(parser: argparse.ArgumentParser) -> None:
     one = _add(parts, "advance", sim_advance, "let a day pass in the chain")
     faults = "; ".join(f"{name}: {fault.about}" for name, fault in FAULTS.items())
     one.add_argument("--fault", choices=FAULTS, help=f"a trouble. {faults}")
+    one = _add(parts, "play", sim_play, "let several nights pass and work through each")
+    one.add_argument("--nights", type=_positive, default=8)
+    one.add_argument("--build-nightly", action="store_true", help="and not only on Mondays")
     _add(parts, "load-sqlserver", sim_load_sqlserver, "make the chain's SQL Server database anew")
+    _add(parts, "judge", sim_judge, "compare the warehouse with what truly happened")
+
+
+def _positive(text: str) -> int:
+    number = int(text)
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return number
 
 
 def main() -> int:

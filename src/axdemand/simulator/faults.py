@@ -276,7 +276,7 @@ def _correct_old_day(journal: Journal, night: date) -> str:
     )
     return (
         f"one unit of {item} at {dimension} is written off as of {day}; the chain's truth does not"
-        " know of it"
+        " know of it, so `axd sim judge` calls its days wrong from then on"
     )
 
 

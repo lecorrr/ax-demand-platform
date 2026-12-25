@@ -8,10 +8,12 @@ import dagster as dg
 import pytest
 from support import Chain
 
+from axdemand import play as playing
 from axdemand.contracts import ax_tables
 from axdemand.nights import KYIV, ONE_DAY
 from axdemand.orchestration import (
     TRY_AGAIN,
+    Run,
     build_definitions,
     business_day_of,
     job_for,
@@ -202,3 +204,22 @@ def test_a_day_that_is_over_cannot_be_landed_any_more(chain: Chain) -> None:
     assert "it is night 2026-03-03, and rows read now" in str(failure.step_failure_data.error)
     assert not [event for event in result.all_events if event.is_step_up_for_retry]
     assert chain.open_incidents() == {}
+
+
+def test_play_goes_on_from_the_first_night_that_is_not_landed(
+    chain: Chain, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jobs = []
+
+    def land_only(_platform: Any, job: str) -> Run:
+        chain.land()
+        jobs.append(job)
+        return Run(failures=(), output=Path())
+
+    monkeypatch.setattr(playing, "run_job", land_only)
+    first = [night for night, _ in playing.play(chain.platform, 3, build_nightly=False)]
+    assert first == [FIRST_NIGHT + days * ONE_DAY for days in range(3)]
+    assert jobs == ["monday", "landing", "nightly"], "the last night is always built"
+    more = [night for night, _ in playing.play(chain.platform, 5, build_nightly=True)]
+    assert more == [FIRST_NIGHT + days * ONE_DAY for days in range(3, 8)]
+    assert jobs[3:] == ["nightly"] * 4 + ["monday"]

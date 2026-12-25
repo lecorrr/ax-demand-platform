@@ -61,11 +61,20 @@ def test_a_chain_is_built_landed_and_looked_at(axd: Axd, tmp_path: Path) -> None
     assert "AX landed            never" in axd("status")[1]
 
 
+def test_what_was_built_can_be_judged(axd: Axd, built: Chain, tmp_path: Path) -> None:
+    built.copy_to(tmp_path / "data").platform.publish_dataset()
+    code, said = axd("sim", "judge")
+    assert code == 0
+    assert "stock: 5,241 of 5,241 item-days older than a week are right" in said
+    assert "sales: 0 of 1,139 units older than a week are on a wrong day" in said
+
+
 @pytest.mark.parametrize(
     "arguments",
     [
         [],
         ["sim", "advance", "--fault", "flood"],
+        ["sim", "play", "--nights", "0"],
     ],
 )
 def test_a_command_that_makes_no_sense_is_refused(axd: Axd, arguments: list[str]) -> None:
