@@ -86,3 +86,31 @@ def tables_with(uplift: float) -> Tables:
 
 def _table(connection: duckdb.DuckDBPyConnection, name: str) -> pa.Table:
     return connection.sql(f"select * from {name} order by all").to_arrow_table()
+
+
+def _learnt(name: str) -> str:
+    return "settled_on" if name == "demand_targets" else "as_of"
+
+
+def with_another_future(tables: Tables, today: date) -> Tables:
+    """The same up to this morning. What was learnt later is a hundred times as large."""
+    changes = {
+        "demand_features": "units_52w",
+        "demand_season": "category_units_sold",
+        "promotion_plan": "promotion_days",
+        "demand_targets": "weekly_units_sold",
+    }
+    with duckdb.connect() as connection:
+        for name, table in tables.items():
+            connection.register(f"given_{name}", table)
+            connection.execute(
+                f"""
+                create table {name} as
+                select * replace (
+                    if({_learnt(name)} > date '{today}', 100, 1) * {changes[name]}
+                        as {changes[name]}
+                )
+                from given_{name}
+                """
+            )
+        return {name: _table(connection, name) for name in tables}

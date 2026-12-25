@@ -98,3 +98,18 @@ class PromotionModel:
         if features != FEATURES:
             raise ForecastError(f"{folder}: the model was trained on other features")
         return cls(booster, categories)
+
+
+def learned_uplift(rows: Rows) -> float:
+    """One number instead of a model: how much a unit of promotion strength adds to the rule."""
+    weight = rows.column("available_days") / 7
+    rule = rows.rule_units
+    missing = ((rows.column("units_if_available") - rule) * weight).sum()
+    return float(missing / (rule * rows.column("promotion_strength") * weight).sum())
+
+
+def with_uplift(rows: Rows, uplift: float) -> Floats:
+    """The rule with that one number applied."""
+    return np.asarray(
+        rows.rule_units * np.maximum(0, 1 + uplift * rows.column("promotion_strength"))
+    )

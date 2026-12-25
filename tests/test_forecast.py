@@ -3,6 +3,7 @@
 from collections.abc import Iterable, Sequence
 from datetime import date, timedelta
 from decimal import Decimal
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -11,10 +12,21 @@ import pyarrow as pa
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
-from known_answer import LAST_SNAPSHOT, tables_with
+from known_answer import LAST_SNAPSHOT, tables_with, with_another_future
 
 from axdemand.errors import ForecastError, TooLittleHistory
-from axdemand.ml.design import Rows, Tables, design, snapshots, with_outcomes
+from axdemand.ml.backtest import (
+    MODEL,
+    PROMOTIONS,
+    RULE,
+    Backtest,
+    Score,
+    backtest_dates,
+    rows_known_on,
+    run_backtest,
+    score,
+)
+from axdemand.ml.design import Rows, Tables, design, with_outcomes
 from axdemand.ml.model import PromotionModel
 
 MONDAY = date(2026, 3, 2)
@@ -231,6 +243,34 @@ def test_a_week_counts_by_the_days_on_which_the_item_could_be_bought() -> None:
     assert known.column("horizon_week").tolist() == [1, 2], "week 6 was settled on May 1"
 
 
+# Judging a forecast ----------------------------------------------------------------------------
+
+
+def test_error_and_bias_are_of_four_week_totals() -> None:
+    """Too much in one week and too little in the next is no error; over two months it is."""
+    forecast, actual = np.array([4.0, 0.0, 6.0, 0.0]), np.array([0.0, 4.0, 2.0, 2.0])
+    together = score("m", "s", forecast, actual, np.array([0, 0, 1, 1]))
+    assert (together.units, together.wape, together.bias) == (8, 0.25, 0.25)
+    apart = score("m", "s", forecast, actual, np.array([0, 1, 2, 3]))
+    assert (apart.wape, apart.bias) == (1.75, 0.25)
+
+
+@pytest.mark.parametrize(("model", "is_better"), [(0.39, True), (0.40, False), (0.41, False)])
+def test_a_model_is_used_only_when_it_beats_everything_simpler(
+    model: float, *, is_better: bool
+) -> None:
+    def backtest(name: str) -> Backtest:
+        scores = (
+            Score(MODEL, name, 100, model, 0),
+            Score(RULE, name, 100, 0.47, 0),
+            Score("one more", name, 100, 0.40, 0),
+        )
+        return Backtest((MONDAY,), scores)
+
+    assert backtest(PROMOTIONS).model_is_better is is_better
+    assert not backtest("weeks 1-13").model_is_better, "a model for promotions, without any"
+
+
 # The model on a known answer -------------------------------------------------------------------
 
 
@@ -241,14 +281,59 @@ def doubled() -> Tables:
 
 @pytest.fixture(scope="module")
 def known(doubled: Tables) -> Rows:
-    before = [day for day in snapshots(doubled) if day < LAST_SNAPSHOT]
-    promoted = design(doubled, before, only_promoted=True)
-    return with_outcomes(promoted, doubled["demand_targets"], known_by=LAST_SNAPSHOT)
+    return rows_known_on(doubled, LAST_SNAPSHOT)
 
 
 @pytest.fixture(scope="module")
 def model(known: Rows) -> PromotionModel:
     return PromotionModel.train(known, seed=1, threads=1)
+
+
+def test_the_model_learns_what_a_promotion_adds(doubled: Tables) -> None:
+    result = run_backtest(doubled, backtest_dates(doubled), seed=1, threads=1)
+    assert result.model_is_better
+    assert result.score(RULE, PROMOTIONS).bias < -0.35, "the rule does not know of promotions"
+    learnt = result.score(MODEL, PROMOTIONS)
+    assert learnt.wape < 0.05
+    assert abs(learnt.bias) < 0.02
+
+
+def test_where_promotions_add_nothing_no_model_is_used() -> None:
+    tables = tables_with(uplift=0.0)
+    assert not run_backtest(tables, backtest_dates(tables), seed=1, threads=1).model_is_better
+
+
+def test_a_backtest_sees_nothing_of_what_came_later(doubled: Tables) -> None:
+    """With a hundred times the sales afterwards, every method would have said the same."""
+    dates = backtest_dates(doubled)[-3:]
+
+    def said(tables: Tables) -> dict[tuple[str, str], float]:
+        scores = run_backtest(tables, dates, seed=1, threads=1).scores
+        return {(one.method, one.slice): one.units * (1 + one.bias) for one in scores}
+
+    unchanged = said(doubled)
+    today = dates[-1]
+    changed = with_another_future(doubled, today)
+    assert rows_known_on(changed, today).table.equals(rows_known_on(doubled, today).table)
+    assert design(changed, [today]).table.equals(design(doubled, [today]).table)
+    assert said(changed) == pytest.approx(unchanged)
+
+
+def test_backtest_dates_are_months_apart_with_weeks_on_both_sides(doubled: Tables) -> None:
+    dates = backtest_dates(doubled)
+    assert dates == sorted(set(dates))
+    assert len(dates) == 6
+    assert all((late - early).days >= 28 for early, late in pairwise(dates))
+    assert dates[0] >= date(2025, 1, 6) + timedelta(weeks=8)
+    last_week = max(doubled["demand_targets"]["week_start"].to_pylist())
+    assert dates[-1] <= last_week - timedelta(weeks=3)
+
+
+def test_a_date_on_which_nobody_could_have_trained_is_left_out(doubled: Tables) -> None:
+    dates = backtest_dates(doubled)
+    assert run_backtest(doubled, dates, seed=1, threads=1).dates == tuple(dates[1:])
+    with pytest.raises(TooLittleHistory, match="can be judged on 2 past dates, 3 needed"):
+        run_backtest(doubled, dates[:3], seed=1, threads=1)
 
 
 def test_weeks_without_a_promotion_are_the_rule(doubled: Tables, model: PromotionModel) -> None:

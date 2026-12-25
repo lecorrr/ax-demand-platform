@@ -107,7 +107,7 @@ forbidden_modules = ["axdemand.config", "pydantic_settings"]
 [[tool.importlinter.contracts]]
 name = "What is learnt and judged knows neither the server the data came from nor where runs are kept"
 type = "forbidden"
-source_modules = ["axdemand.ml.design", "axdemand.ml.model"]
+source_modules = ["axdemand.ml.design", "axdemand.ml.model", "axdemand.ml.backtest"]
 forbidden_modules = ["mssql_python", "httpx"]
 
 [tool.pytest.ini_options]
