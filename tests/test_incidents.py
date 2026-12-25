@@ -1,5 +1,6 @@
 """The incident book: a trouble opens once, counts its nights, and ends when its check passes."""
 
+import json
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -8,9 +9,11 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
+from support import Chain
 
-from axdemand.errors import QualityError
+from axdemand.errors import LandingError, QualityError
 from axdemand.quality import Event, Incidents
+from axdemand.quality.steps import BUILD
 from axdemand.warehouse import Finding
 
 MONDAY = date(2026, 3, 2)
@@ -168,3 +171,25 @@ def test_a_file_that_newer_code_wrote_is_left_alone(book: Incidents, tmp_path: P
         connection.execute("pragma user_version = 99")
     with pytest.raises(QualityError, match="written by a newer version"):
         book.open()
+
+
+# What blocks -----------------------------------------------------------------------------------
+
+
+def test_asking_for_a_wrong_night_is_no_trouble_with_the_data(chain: Chain) -> None:
+    chain.land()
+    night = chain.platform.night
+    for wrong in (night - timedelta(days=1), night + timedelta(days=1)):
+        with pytest.raises(LandingError, match=f"night {wrong} cannot be landed"):
+            chain.platform.land_ax(wrong)
+        with pytest.raises(LandingError, match=f"night {wrong} cannot be landed"):
+            chain.platform.land_carrier(wrong)
+    assert chain.open_incidents() == {}
+
+
+def test_a_step_that_failed_says_so_with_its_reason(chain: Chain) -> None:
+    with pytest.raises(ValueError, match="out of disk"), chain.platform.step(BUILD):
+        raise ValueError("out of disk")
+    incident = chain.open_incidents()[BUILD.name]
+    assert (incident.message, incident.runbook) == ("ValueError: out of disk", BUILD.runbook)
+    assert json.dumps(incident.sample) == "[]"

@@ -1,10 +1,12 @@
 """The carrier's API: pages, bad days, and answers that are not as agreed."""
 
+import errno
 import json
 import socket
 import threading
 from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime
+from typing import Any
 
 import httpx
 import pytest
@@ -229,3 +231,54 @@ def test_the_invented_carrier_refuses_a_query_it_does_not_understand(tiny_world:
     assert stand_in.answer({"updated_since": "yesterday"})[0] == 400
     assert stand_in.answer({})[0] == 400
     assert stand_in.answer({"updated_since": "2026-01-01T00:00:00+00:00", "cursor": "x"})[0] == 400
+
+
+def test_a_night_without_the_carrier_goes_on_and_the_next_one_catches_up(chain: Chain) -> None:
+    undisturbed = chain.copy_to(chain.platform.settings.data_dir.with_name("undisturbed"))
+    chain.land()
+    chain.next_night("carrier-down")
+    incident = chain.open_incidents()["the carrier's shipments are landed"]
+    assert not incident.is_critical, "yesterday's shipments will do"
+    assert "HTTP 503" in incident.message
+    chain.next_night()
+    assert chain.open_incidents() == {}
+    undisturbed.land()
+    undisturbed.next_night()
+    undisturbed.next_night()
+    assert _known(chain) == _known(undisturbed)
+
+
+def _known(chain: Chain) -> dict[str, str]:
+    import pyarrow.parquet as pq
+
+    lake = chain.platform.lake
+    known = {}
+    for night in lake.nights("carrier"):
+        for row in pq.read_table(lake.folder("carrier", night) / "shipments.parquet").to_pylist():
+            known[row["shipment_id"]] = json.dumps(
+                [row["status"], row["eta"].isoformat(), row["updated_at"].isoformat()]
+            )
+    return known
+
+
+def test_shipments_that_cannot_be_landed_for_another_reason_stop_the_night(
+    chain: Chain, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only a silent carrier may be ignored. A full disk is our own trouble."""
+
+    def full(*_: Any) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    chain.land()
+    monkeypatch.setattr("axdemand.platform.land_carrier", full)
+    with pytest.raises(OSError, match="No space left"):
+        chain.platform.land_carrier(chain.platform.night)
+    assert chain.open_incidents()["the carrier's shipments are landed"].is_critical
+
+
+def test_the_first_night_needs_the_carrier(chain: Chain) -> None:
+    world = chain.platform.world
+    world.save_state(world.state().model_copy(update={"carrier_is_down": True}))
+    with pytest.raises(SourceError):
+        chain.platform.land_carrier(chain.platform.night)
+    assert chain.open_incidents()["the carrier's shipments are landed"].is_critical
