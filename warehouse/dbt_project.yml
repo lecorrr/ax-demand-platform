@@ -18,6 +18,10 @@ vars:
   # A ledger row found by the first landing was posted at its last change, but no later than this
   # many days after its date: AX's inventory close touches old rows too.
   longest_posting_delay_days: 14
+  # A document that comes tonight can be dated this many days back: AX closes its periods sooner.
+  longest_believable_delay_days: 180
+  # Nothing in AX is older. An earlier date is an empty one or that of a clock that was reset.
+  first_possible_day: "2010-01-01"
   # Features look this far back.
   history_weeks: 52
   # How many weeks ahead the planners look.

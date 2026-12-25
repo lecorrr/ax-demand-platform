@@ -235,8 +235,8 @@ def _check_finding(warehouse: Warehouse, node: dict[str, Any], result: dict[str,
         message = str(result["message"]).strip()
     return Finding(
         check=node["name"],
-        # A check that could not be worked out is worse than one that only warns.
-        is_critical=node["config"]["severity"].lower() == "error" or result["status"] == "error",
+        # dbt has weighed how many rows there are. A check that could not be worked out is an error.
+        is_critical=result["status"] in ("fail", "error"),
         passed=passed,
         owner=_owner(warehouse, node),
         runbook=node["config"].get("meta", {}).get("runbook", "model-rule-broken"),

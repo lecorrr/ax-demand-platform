@@ -190,6 +190,105 @@ unit_tests:
         - {till_line_id: 3, status_code: 3, is_sale: true}
         - {till_line_id: 4, status_code: 6, is_sale: false}
 
+  - name: a_receipt_with_an_impossible_day_counts_on_the_evening_it_came
+    model: stg_ax__till_lines
+    description: >
+      The first landing, on the 5th, finds a receipt of 2024 and one whose till said 2000 on 20
+      December. The landing of the 7th brings four more: from a store that had been offline for a month,
+      from two tills with a wrong clock, and one dated ten months back.
+    given:
+      - input: source('ax', 'landed_tables')
+        format: sql
+        rows: |
+          select 'RETAILTRANSACTIONSALESTRANS' as table_name, 'full' as mode, date '2026-01-05' as _night
+          union all select 'RETAILTRANSACTIONSALESTRANS', 'changes', date '2026-01-07'
+      - input: source('ax', 'RETAILTRANSACTIONSALESTRANS')
+        format: sql
+        rows: |
+          select
+              receipts.*, 'UA-101' as STORE, 'A' as ITEMID, -1 as QTY, -100 as NETAMOUNT,
+              0 as TRANSACTIONSTATUS, '' as STATEMENTID
+          from (
+              select
+                  1 as RECID, timestamp '2024-03-01' as TRANSDATE,
+                  timestamp '2024-03-01 15:00:00' as CREATEDDATETIME, 'F' as _op, date '2026-01-05' as _night
+              union all select 2, timestamp '2000-01-01', timestamp '2025-12-20 15:00:00', 'F', date '2026-01-05'
+              union all select 3, timestamp '2025-12-05', timestamp '2026-01-06 15:00:00', 'I', date '2026-01-07'
+              union all select 4, timestamp '2000-01-01', timestamp '2026-01-06 15:00:00', 'I', date '2026-01-07'
+              union all select 5, timestamp '2036-01-06', timestamp '2026-01-06 15:00:00', 'I', date '2026-01-07'
+              union all select 6, timestamp '2025-03-01', timestamp '2026-01-06 15:00:00', 'I', date '2026-01-07'
+          ) as receipts
+      - input: ref('stg_ax__locations')
+        rows:
+          - {location_id: S001, store_number: UA-101}
+      - input: ref('stg_ax__services')
+        rows: []
+      - input: ref('till_statuses')
+        rows:
+          - {code: 0, status: none, is_sale: true}
+    expect:
+      rows:
+        - {till_line_id: 1, stated_on: 2024-03-01, business_day: 2024-03-01}
+        - {till_line_id: 2, stated_on: 2000-01-01, business_day: 2025-12-20}
+        - {till_line_id: 3, stated_on: 2025-12-05, business_day: 2025-12-05}
+        - {till_line_id: 4, stated_on: 2000-01-01, business_day: 2026-01-06}
+        - {till_line_id: 5, stated_on: 2036-01-06, business_day: 2026-01-06}
+        - {till_line_id: 6, stated_on: 2025-03-01, business_day: 2026-01-06}
+
+  - name: an_invoice_that_is_posted_a_year_later_moves_no_goods
+    model: stg_ax__stock_transactions
+    description: >
+      The first landing, on 5 January, finds goods that came in 2024, and the next one brings goods
+      dated the day before. Both get their invoice a year later. A third row is ordered goods, which
+      are nowhere yet, and then arrive with a date in 2062.
+    given:
+      - input: source('ax', 'landed_tables')
+        format: sql
+        rows: |
+          select 'INVENTTRANSORIGIN' as table_name, 'full' as mode, date '2026-01-05' as _night
+          union all select 'INVENTTRANS', 'full', date '2026-01-05'
+          union all select 'INVENTTRANS', 'changes', date '2026-01-07'
+          union all select 'INVENTTRANS', 'changes', date '2027-01-08'
+      - input: source('ax', 'INVENTTRANSORIGIN')
+        format: sql
+        rows: |
+          select 10 as RECID, 'LOT-1' as INVENTTRANSID, 3 as REFERENCECATEGORY, 'PO-1' as REFERENCEID, 'F' as _op, date '2026-01-05' as _night
+      - input: source('ax', 'INVENTTRANS')
+        format: sql
+        rows: |
+          select
+              1 as RECID, 10 as INVENTTRANSORIGIN, 'A' as ITEMID, 'D1' as INVENTDIMID, 1 as QTY,
+              0 as STATUSISSUE, 2 as STATUSRECEIPT, timestamp '2024-03-01' as DATEPHYSICAL,
+              timestamp '1900-01-01' as DATEFINANCIAL, timestamp '1900-01-01' as DATEINVENT,
+              timestamp '2024-03-01' as DATEEXPECTED, timestamp '2024-03-01 12:00:00' as MODIFIEDDATETIME,
+              'F' as _op, date '2026-01-05' as _night
+          union all select 1, 10, 'A', 'D1', 1, 0, 1, timestamp '2024-03-01', timestamp '2027-01-07', timestamp '1900-01-01', timestamp '2024-03-01', timestamp '2027-01-07 12:00:00', 'U', date '2027-01-08'
+          union all select 2, 10, 'A', 'D1', 1, 0, 2, timestamp '2026-01-06', timestamp '1900-01-01', timestamp '1900-01-01', timestamp '2026-01-06', timestamp '2026-01-06 12:00:00', 'I', date '2026-01-07'
+          union all select 2, 10, 'A', 'D1', 1, 0, 1, timestamp '2026-01-06', timestamp '2027-01-07', timestamp '1900-01-01', timestamp '2026-01-06', timestamp '2027-01-07 12:00:00', 'U', date '2027-01-08'
+          union all select 3, 10, 'A', 'D1', 1, 0, 5, timestamp '1900-01-01', timestamp '1900-01-01', timestamp '1900-01-01', timestamp '2026-02-01', timestamp '2026-01-06 12:00:00', 'I', date '2026-01-07'
+          union all select 3, 10, 'A', 'D1', 1, 0, 2, timestamp '2062-01-07', timestamp '1900-01-01', timestamp '1900-01-01', timestamp '2026-02-01', timestamp '2027-01-07 12:00:00', 'U', date '2027-01-08'
+      - input: ref('stg_ax__places')
+        rows:
+          - {place_id: D1, location_id: S001, is_for_sale: true}
+      - input: ref('movement_types')
+        rows:
+          - {code: 3, movement_type: purchase}
+      - input: ref('stock_statuses')
+        rows:
+          - {side: receipt, code: 1, status: purchased, is_physical: true}
+          - {side: receipt, code: 2, status: received, is_physical: true}
+          - {side: receipt, code: 5, status: ordered, is_physical: false}
+      - input: ref('stg_ax__services')
+        rows: []
+    expect:
+      rows:
+        - {transaction_id: 1, status: received, stock_day: 2024-03-01, known_from: 2024-03-02}
+        - {transaction_id: 1, status: purchased, stock_day: 2024-03-01, known_from: 2027-01-08}
+        - {transaction_id: 2, status: received, stock_day: 2026-01-06, known_from: 2026-01-07}
+        - {transaction_id: 2, status: purchased, stock_day: 2026-01-06, known_from: 2027-01-08}
+        - {transaction_id: 3, status: ordered, stock_day: null, known_from: 2026-01-07}
+        - {transaction_id: 3, status: received, stock_day: 2027-01-07, known_from: 2027-01-08}
+
   - name: a_receipt_is_known_from_the_next_landing_at_five
     model: stg_ax__till_lines
     description: >

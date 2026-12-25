@@ -305,6 +305,30 @@ def _close_inventory(journal: Journal, night: date) -> str:
     return f"the inventory close touched {count[0][0]} movements and changed no quantity"
 
 
+def _lose_clock(journal: Journal, night: date) -> str:
+    """The battery of a till is empty, and it dates its receipts back to the first day of 2000."""
+    journal.execute(
+        """
+        create or replace temp table wrong as
+        select RECID, STORE
+        from j_RETAILTRANSACTIONSALESTRANS
+        where
+            night = $night and op = 'I' and TRANSDATE = $day
+            and STORE = (
+                select min(STORE) from j_RETAILTRANSACTIONSALESTRANS
+                where night = $night and op = 'I' and TRANSDATE = $day
+            )
+        """,
+        {"night": night, "day": night - timedelta(days=1)},
+    )
+    journal.execute(
+        "update j_RETAILTRANSACTIONSALESTRANS as r set TRANSDATE = timestamp '2000-01-01'"
+        " from wrong as w where w.RECID = r.RECID"
+    )
+    ((lines, store),) = journal.execute("select count(*), min(STORE) from wrong").fetchall()
+    return f"store {store} dated its {lines} receipt lines of yesterday 2000-01-01"
+
+
 def _process_assortments(journal: Journal, night: date) -> str:
     """AX deletes the lines of its assortments to write them anew. The landing comes in between."""
     journal.execute(
@@ -347,6 +371,7 @@ FAULTS = {
     "half-assortment": Fault(
         "AX is writing its assortments anew while they are read", _process_assortments
     ),
+    "lost-clock": Fault("the tills of a store date their receipts 2000-01-01", _lose_clock),
     "lost-changes": Fault(
         "SQL Server has dropped the history of changes since the last landing",
         _nothing_in_ax("the changes since the last landing are gone"),

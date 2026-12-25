@@ -68,6 +68,15 @@ NO_SALES = """
     from j_RETAILTRANSACTIONSALESTRANS where RECID % 7 = 0;
 """
 
+OTHER_CLOCKS = """
+    -- For a while one of the tills in a store had lost its clock.
+    update j_RETAILTRANSACTIONSALESTRANS set TRANSDATE = timestamp '2000-01-01'
+    where
+        RECID % 5 = 0
+        and TRANSDATE between timestamp '2025-12-01' and timestamp '2025-12-31'
+        and CREATEDDATETIME < TRANSDATE + interval 1 day;
+"""
+
 STATEMENTS = """
     -- A day whose statement was calculated a second time, for receipts that came late.
     insert into j_RETAILSTATEMENTTABLE by name
@@ -166,6 +175,7 @@ EVERYDAY = (
     SERVICES,
     DRAFTS,
     NO_SALES,
+    OTHER_CLOCKS,
     STATEMENTS,
     ASSORTMENTS,
     OFFERS,

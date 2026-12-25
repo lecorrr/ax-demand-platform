@@ -144,12 +144,19 @@ def test_an_old_date_changes_the_stock_of_then_and_no_snapshot(ordinary: Chain) 
     assert {settled[key] for key in settled_anew} == {ordinary.platform.night}
 
 
-@pytest.mark.parametrize("fault", ["inventory-close", "lost-changes"])
-def test_what_changes_no_quantity_changes_no_number(ordinary: Chain, fault: str) -> None:
+@pytest.mark.parametrize(
+    ("fault", "warnings"),
+    [("inventory-close", []), ("lost-changes", []), ("lost-clock", ["days_are_believable"])],
+)
+def test_what_changes_no_quantity_changes_no_number(
+    ordinary: Chain, fault: str, warnings: list[str]
+) -> None:
     untouched = ordinary.copy_to(ordinary.platform.settings.data_dir.with_name("untouched"))
     ordinary.next_night(fault)
     untouched.next_night()
-    assert ordinary.build() == []
+    findings = ordinary.build()
+    assert [finding.check for finding in findings] == warnings
+    assert not any(finding.is_critical for finding in findings)
     untouched.build()
     for table in ("fct_stock_daily", "fct_sales_daily", "demand_features", "demand_targets"):
         query = f"select * from {table} order by all"

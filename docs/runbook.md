@@ -75,6 +75,21 @@ stays in the book, and the next build that finds it again opens a new incident t
 - **Fix**: a row that is there now comes with the next landing. A deleted item has to be restored in
   AX, since its history still refers to it.
 
+### impossible-date
+
+*Warning*, and *critical* from 500 rows. A receipt, a statement or a movement came in the last two weeks
+with a day that cannot be true: after the landing that saw it, or more than half a year before.
+
+- **It means** that a till has lost its clock (2000-01-01), or that somebody mistyped a date. These rows
+  count on the day before they were first known, which for a till is the right day. Hundreds of them at
+  once are something else: old documents that somebody brought into AX, and they would count as
+  yesterday's.
+- **Check** `stated_on` and `counted_on` in the sample, and in AX who posted it.
+- **Fix** the till's clock today. A document with a wrong date is reversed in AX and posted again. When
+  the dates are right and the documents old, raise `longest_believable_delay_days` in
+  `warehouse/dbt_project.yml` above their age and build again: the whole past is made anew with it.
+- **It worked** when no new rows come. Those that are there are named for two weeks.
+
 ### fractional-quantity
 
 *Critical.* A quantity is not a whole number.

@@ -214,13 +214,54 @@ group by {{ key }}, version, {{ content | join(', ') }}
 #}
 {% macro ledger_first_known() -%}
   case
-      when {{ ax_date('DATEINVENT') }} is not null then {{ add_days(ax_date('DATEINVENT'), 1) }}
-      when {{ ax_date('DATEPHYSICAL') }} is null then {{ first_night_after('MODIFIEDDATETIME') }}
-      when {{ ax_date('DATEFINANCIAL') }} > {{ ax_date('DATEPHYSICAL') }}
-          then {{ add_days(ax_date('DATEPHYSICAL'), 1) }}
+      when {{ possible_day('DATEINVENT') }} is not null then {{ add_days(possible_day('DATEINVENT'), 1) }}
+      when {{ possible_day('DATEPHYSICAL') }} is null then {{ first_night_after('MODIFIEDDATETIME') }}
+      when {{ ax_date('DATEFINANCIAL') }} > {{ possible_day('DATEPHYSICAL') }}
+          then {{ add_days(possible_day('DATEPHYSICAL'), 1) }}
       else least(
           {{ first_night_after('MODIFIEDDATETIME') }},
-          {{ add_days(ax_date('DATEPHYSICAL'), 1 + var('longest_posting_delay_days')) }}
+          {{ add_days(possible_day('DATEPHYSICAL'), 1 + var('longest_posting_delay_days')) }}
       )
   end
 {%- endmacro %}
+
+
+{# The day in a column, or null when it is older than anything in AX can be. #}
+{% macro possible_day(column) -%}
+  case when {{ column }} >= date '{{ var("first_possible_day") }}' then cast({{ column }} as date) end
+{%- endmacro %}
+
+
+{#
+  The versions in `relation` with the day that each says it happened on, `stated_on`, and the day it
+  counts on, `believed_day`. A till that has lost its clock says 2000 and a slip of the finger says
+  2062, and one such row would stretch the calendar by decades. So the stated day counts only if
+  - it is not after the landing that saw it, and
+  - it is not older than `longest_believable_delay_days`, or the first landing found it already there.
+  Any other row counts on the day before it was first known, and `days_are_believable` names it.
+
+  A day is judged on the night it was first stated. An invoice that is posted a year later is a new
+  version of the row, and moves no goods.
+#}
+{% macro with_believed_days(relation, stated_on) %}
+select
+    *,
+    case
+        when stated_on is null then {{ add_days('known_from', -1) }}
+        when stated_on > day_seen then {{ add_days('day_known', -1) }}
+        when stated_on >= {{ add_days('day_seen', -1 * var('longest_believable_delay_days')) }}
+            then stated_on
+        when was_there and stated_on >= date '{{ var("first_possible_day") }}' then stated_on
+        when day_known >= date '{{ var("first_possible_day") }}' then {{ add_days('day_known', -1) }}
+        else {{ add_days('day_seen', -1) }}
+    end as believed_day
+from (
+    select
+        *,
+        min(first_seen) over same_day as day_seen,
+        min(known_from) over same_day as day_known,
+        min(case when is_recorded then 1 else 0 end) over same_day = 0 as was_there
+    from (select *, {{ stated_on }} as stated_on from {{ relation }}) as stated
+    window same_day as (partition by rec_id, stated_on)
+) as seen
+{% endmacro %}

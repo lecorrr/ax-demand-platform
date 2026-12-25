@@ -1,18 +1,30 @@
 -- A store's statement for a day. Posting it copies the day's till sales into the inventory ledger.
-select
-    {{ code('versions.STATEMENTID') }} as statement_id,
-    locations.location_id,
-    cast(versions.STATEMENTDATE as date) as business_day,
-    {{ ax_date('versions.POSTEDDATE') }} as posted_on,
-    versions.known_from,
-    versions.known_to,
-    versions.is_recorded
-from (
+with versions as (
+
     {{ row_versions(
         'RETAILSTATEMENTTABLE',
         ['STATEMENTID', 'STOREID', 'STATEMENTDATE', 'POSTEDDATE'],
         first_known=first_night_after('MODIFIEDDATETIME')
     ) }}
-) as versions
+
+),
+
+statements as (
+
+    {{ with_believed_days('versions', 'cast(STATEMENTDATE as date)') }}
+
+)
+
+select
+    statements.rec_id as statement_rec_id,
+    {{ code('statements.STATEMENTID') }} as statement_id,
+    locations.location_id,
+    statements.believed_day as business_day,
+    statements.stated_on,
+    {{ ax_date('statements.POSTEDDATE') }} as posted_on,
+    statements.known_from,
+    statements.known_to,
+    statements.is_recorded
+from statements
 left join {{ ref('stg_ax__locations') }} as locations
-    on {{ code('versions.STOREID') }} = locations.store_number
+    on {{ code('statements.STOREID') }} = locations.store_number

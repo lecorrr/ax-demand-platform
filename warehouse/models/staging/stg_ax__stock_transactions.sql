@@ -1,5 +1,5 @@
 -- The inventory ledger: goods that moved, and goods that are expected or promised.
-with transactions as (
+with versions as (
 
     {{ row_versions(
         'INVENTTRANS',
@@ -8,6 +8,15 @@ with transactions as (
             'DATEPHYSICAL', 'DATEFINANCIAL', 'DATEINVENT', 'DATEEXPECTED'
         ],
         first_known=ledger_first_known()
+    ) }}
+
+),
+
+transactions as (
+
+    -- Goods can be registered in the store before their papers are posted: they are there from then.
+    {{ with_believed_days(
+        'versions', 'coalesce(' ~ ax_date('DATEINVENT') ~ ', ' ~ ax_date('DATEPHYSICAL') ~ ')'
     ) }}
 
 ),
@@ -39,9 +48,8 @@ select
     {{ pieces('transactions.QTY') }} as units,
     statuses.status,
     coalesce(statuses.is_physical, false) as is_physical,
-    -- Goods can be registered in the store before their papers are posted: they are there from then.
-    coalesce({{ ax_date('transactions.DATEINVENT') }}, {{ ax_date('transactions.DATEPHYSICAL') }})
-        as stock_day,
+    case when statuses.is_physical then transactions.believed_day end as stock_day,
+    transactions.stated_on,
     {{ ax_date('transactions.DATEEXPECTED') }} as expected_on,
     transactions.known_from,
     transactions.known_to
