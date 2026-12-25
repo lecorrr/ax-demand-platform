@@ -87,6 +87,19 @@ promoted as (
     where nights.purpose = 'snapshot'
     group by 1, 2
 
+),
+
+list_prices as (
+
+    -- An old agreement that nobody closed is still valid. Of several prices AX takes the lowest.
+    select nights.as_of, prices.item_id, min(prices.list_price_uah) as list_price_uah
+    from {{ ref('int_nights') }} as nights
+    inner join {{ ref('stg_ax__prices') }} as prices
+        on {{ known_on('nights.as_of', 'prices') }}
+        and nights.as_of between prices.valid_from and prices.valid_to
+    where nights.purpose = 'snapshot'
+    group by 1, 2
+
 )
 
 select
@@ -109,7 +122,7 @@ select
     {% endfor %}
     {{ pieces('coalesce(promoted.promotion_days_4w, 0)') }} as promotion_days_4w,
     {{ pieces('coalesce(series_windows.stock_units, 0)') }} as stock_units,
-    prices.list_price_uah
+    list_prices.list_price_uah
 from listed
 inner join {{ ref('dim_item') }} as items
     on listed.item_id = items.item_id
@@ -123,7 +136,6 @@ left join item_windows
 left join promoted
     on listed.as_of = promoted.as_of
     and listed.item_id = promoted.item_id
-left join {{ ref('stg_ax__prices') }} as prices
-    on listed.item_id = prices.item_id
-    and {{ known_on('listed.as_of', 'prices') }}
-    and listed.as_of between prices.valid_from and prices.valid_to
+left join list_prices
+    on listed.as_of = list_prices.as_of
+    and listed.item_id = list_prices.item_id

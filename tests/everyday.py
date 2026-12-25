@@ -81,8 +81,20 @@ OFFERS = """
     from j_RETAILPERIODICDISCOUNTLINE;
 """
 
+PRICES = """
+    -- A dearer price from long ago that nobody has closed.
+    insert into j_PRICEDISCTABLE by name
+    select * replace (
+        RECID + 1000000 as RECID,
+        AMOUNT * 10 as AMOUNT,
+        timestamp '1900-01-01' as FROMDATE,
+        timestamp '1900-01-01' as TODATE
+    )
+    from j_PRICEDISCTABLE where RECID % 2 = 0;
+"""
+
 
 def add_everyday_rows(world: World) -> None:
     with world.open_journal(to_change=True) as journal:
-        for rows in (SERIAL_NUMBERS, SERVICES, DRAFTS, STATEMENTS, OFFERS):
+        for rows in (SERIAL_NUMBERS, SERVICES, DRAFTS, STATEMENTS, OFFERS, PRICES):
             journal.execute(rows)
