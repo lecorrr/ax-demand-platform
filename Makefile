@@ -66,7 +66,7 @@ mutants:
 	uv run python -c "import json; s = json.load(open('mutants/mutmut-cicd-stats.json')); n = s['killed'] / s['total']; print(f'{n:.0%} of {s[\"total\"]} mutants killed'); raise SystemExit(n < 0.95)"
 
 demo:
-	uv run axd sim build --size demo
+	uv run axd sim build --size demo --anew
 	uv run axd night
 	uv run axd sim play --nights 7
 	uv run axd status

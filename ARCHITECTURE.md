@@ -231,6 +231,6 @@ Left out on purpose:
 
 ## Size
 
-About 6,100 lines of Python and 800 of SQL in `src`, 3,000 lines of dbt, 4,600 lines of tests, and no file
+About 6,100 lines of Python and 800 of SQL in `src`, 3,100 lines of dbt, 4,700 lines of tests, and no file
 of code longer than 400. The invented chain, which a company with a real AX would not need, is a third of
 `src`: 1,900 lines of Python, and 600 of SQL that turn its days into rows of AX.

@@ -99,7 +99,7 @@ Without Docker AX is answered out of a file, row for row as SQL Server would:
 
 ```bash
 uv sync --locked
-make demo     # two minutes on four cores
+make demo     # two minutes on four cores, and from the beginning each time
 make web      # Dagster on http://127.0.0.1:3000
 ```
 

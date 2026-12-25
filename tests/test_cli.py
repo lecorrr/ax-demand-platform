@@ -14,7 +14,7 @@ from typing import Any
 
 import httpx
 import pytest
-from support import HISTORY_DAYS, Chain, service
+from support import HISTORY_DAYS, Chain, project_file, service
 
 from axdemand import cli
 from axdemand.contracts import COMPANY
@@ -72,6 +72,26 @@ def test_a_chain_is_built_landed_and_looked_at(axd: Axd, tmp_path: Path) -> None
     )
     assert axd("sim", "build", "--size", "tiny", "--anew")[0] == 0
     assert "AX landed            never" in axd("status")[1]
+
+
+def test_a_demo_that_was_cut_off_can_be_started_again(axd: Axd, chain: Chain) -> None:
+    makefile = project_file("Makefile").read_text(encoding="utf-8")
+    demo = re.findall(r"^demo:\n\tuv run axd (.+)$", makefile, re.MULTILINE)
+    chain.land()
+    assert axd(*demo[0].replace("--size demo", "--size tiny").split())[0] == 0
+    assert "AX landed            never" in axd("status")[1]
+
+
+def test_what_a_real_installation_has_landed_is_not_deleted_for_a_demo(
+    axd: Axd, chain: Chain, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chain.land()
+    for name, value in {"AX": "sqlserver", "AX_PASSWORD": "a-secret", "CLOCK": "system"}.items():
+        monkeypatch.setenv(f"AXD_{name}", value)
+    code, said = axd("sim", "build", "--size", "tiny", "--anew")
+    assert (code, said) == (1, "axd: only what was made from an invented chain is ever deleted\n")
+    assert axd("verify")[0] == 0
+    assert chain.platform.lake.nights("ax") == [chain.platform.night]
 
 
 def test_a_landed_file_that_was_changed_is_found(axd: Axd, chain: Chain, tmp_path: Path) -> None:
