@@ -9,9 +9,9 @@ unit_tests:
     given:
       - input: ref('stg_ax__till_lines')
         rows:
-          - {location_id: S1, business_day: 2026-01-01, is_sale: true, known_from: 2026-01-04}
-          - {location_id: S1, business_day: 2026-01-01, is_sale: true, known_from: 2026-01-05}
-          - {location_id: S1, business_day: 2026-01-05, is_sale: false, known_from: 2026-01-06}
+          - {location_id: S1, business_day: 2026-01-01, is_sale: true, known_from: 2026-01-04, is_recorded: false}
+          - {location_id: S1, business_day: 2026-01-01, is_sale: true, known_from: 2026-01-05, is_recorded: false}
+          - {location_id: S1, business_day: 2026-01-05, is_sale: false, known_from: 2026-01-06, is_recorded: true}
       - input: ref('stg_ax__statements')
         rows:
           - {location_id: S1, business_day: 2026-01-01, posted_on: 2026-01-09, known_from: 2026-01-09, is_recorded: false}
@@ -25,6 +25,31 @@ unit_tests:
         - {location_id: S1, business_day: 2026-01-02, reported_on: 2026-01-03}
         - {location_id: S1, business_day: 2026-01-03, reported_on: 2026-01-06}
         - {location_id: S1, business_day: 2026-01-04, reported_on: 2026-01-07}
+
+  - name: what_comes_later_does_not_change_when_a_store_reported
+    model: int_reported_store_days
+    description: >
+      The first landing, on the 10th, found a posted statement for each of three days and no receipt.
+      On the 20th the statement of the 1st is posted anew, a receipt of the 2nd comes in, and a second
+      statement for the 3rd is made. The 4th was heard of on the 20th only.
+    given:
+      - input: ref('stg_ax__till_lines')
+        rows:
+          - {location_id: S1, business_day: 2026-01-02, is_sale: true, known_from: 2026-01-20, is_recorded: true}
+          - {location_id: S1, business_day: 2026-01-04, is_sale: true, known_from: 2026-01-20, is_recorded: true}
+      - input: ref('stg_ax__statements')
+        rows:
+          - {location_id: S1, business_day: 2026-01-01, posted_on: 2026-01-08, known_from: 2026-01-09, is_recorded: false}
+          - {location_id: S1, business_day: 2026-01-01, posted_on: 2026-01-19, known_from: 2026-01-20, is_recorded: true}
+          - {location_id: S1, business_day: 2026-01-02, posted_on: 2026-01-08, known_from: 2026-01-09, is_recorded: false}
+          - {location_id: S1, business_day: 2026-01-03, posted_on: 2026-01-08, known_from: 2026-01-09, is_recorded: false}
+          - {location_id: S1, business_day: 2026-01-03, posted_on: null, known_from: 2026-01-20, is_recorded: true}
+    expect:
+      rows:
+        - {location_id: S1, business_day: 2026-01-01, reported_on: 2026-01-02}
+        - {location_id: S1, business_day: 2026-01-02, reported_on: 2026-01-03}
+        - {location_id: S1, business_day: 2026-01-03, reported_on: 2026-01-04}
+        - {location_id: S1, business_day: 2026-01-04, reported_on: 2026-01-20}
 
   - name: a_day_has_a_version_for_every_night_that_learnt_something_of_it
     model: int_stock_day_versions

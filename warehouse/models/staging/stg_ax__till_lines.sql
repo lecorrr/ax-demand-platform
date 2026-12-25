@@ -31,7 +31,8 @@ select
     coalesce(statuses.is_sale, true) as is_sale,
     nullif({{ code('lines.STATEMENTID') }}, '') as statement_id,
     lines.known_from,
-    lines.known_to
+    lines.known_to,
+    lines.is_recorded
 from lines
 left join {{ ref('stg_ax__locations') }} as locations
     on {{ code('lines.STORE') }} = locations.store_number
