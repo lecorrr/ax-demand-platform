@@ -1,6 +1,7 @@
 """The command line, `axd`. It reads arguments and prints; the work is done elsewhere."""
 
 import argparse
+import getpass
 import logging
 import os
 import sys
@@ -10,7 +11,9 @@ from importlib.metadata import version
 from typing import TYPE_CHECKING
 
 from axdemand.config import load_settings
+from axdemand.datasets import check_published
 from axdemand.errors import AxDemandError
+from axdemand.landing import check_lake
 from axdemand.nights import ONE_DAY
 from axdemand.platform import Platform
 from axdemand.quality import Incident
@@ -164,6 +167,22 @@ def _last(dates: list[date]) -> str:
     return dates[-1].isoformat() if dates else "never"
 
 
+def verify(platform: Platform, _: Arguments) -> int:
+    for source in ("ax", "carrier"):
+        print(f"{source}: {check_lake(platform.lake, source)} landed nights are as they were")
+    for dataset in (platform.dataset, platform.forecasts):
+        print(f"{dataset.name}: {check_published(dataset)} published files are as they were")
+    return 0
+
+
+def explain(platform: Platform, arguments: Arguments) -> int:
+    from axdemand.explain import explain_day
+
+    for line in explain_day(platform.warehouse, arguments.location, arguments.item, arguments.day):
+        print(line)
+    return 0
+
+
 # Incidents and the model -----------------------------------------------------------------------
 
 
@@ -177,6 +196,50 @@ def _one_line(incident: Incident) -> str:
     since = f"since {incident.first_night}"
     end = "" if incident.is_open else f", resolved {incident.resolved_night}"
     return f"#{incident.id} {kind} {incident.check} ({incident.owner}), {since}{end}"
+
+
+def incidents_list(platform: Platform, arguments: Arguments) -> int:
+    found = platform.incidents.all() if arguments.all else platform.incidents.open()
+    for incident in found:
+        print(_one_line(incident))
+    if not found:
+        print("no incidents" if arguments.all else "no open incidents")
+    return 0
+
+
+def incidents_show(platform: Platform, arguments: Arguments) -> int:
+    incident, events = platform.incidents.get(arguments.number)
+    print(_one_line(incident))
+    if incident.returned_after is not None:
+        print(f"the same check failed in #{incident.returned_after} not long before")
+    print(incident.message)
+    for row in incident.sample:
+        print("  " + ", ".join(f"{name}={value}" for name, value in row.items()))
+    for event in events:
+        print(f"{event.night} {event.kind} by {event.who}: {event.note}")
+    return 0
+
+
+def incidents_acknowledge(platform: Platform, arguments: Arguments) -> int:
+    platform.incidents.acknowledge(arguments.number, platform.night, arguments.who, arguments.note)
+    return 0
+
+
+def incidents_resolve(platform: Platform, arguments: Arguments) -> int:
+    platform.incidents.resolve(arguments.number, platform.night, arguments.who, arguments.note)
+    return 0
+
+
+def model_choose(platform: Platform, arguments: Arguments) -> int:
+    platform.registry.choose(arguments.version, arguments.who)
+    print(f"forecasts are made by {_forecaster(platform)}, until `axd model auto`")
+    return 0
+
+
+def model_auto(platform: Platform, _: Arguments) -> int:
+    platform.registry.ask_backtest_again()
+    print("the next training decides again what makes the forecasts")
+    return 0
 
 
 def _forecaster(platform: Platform) -> str:
@@ -199,6 +262,21 @@ def _parser() -> argparse.ArgumentParser:
         "--job", choices=["nightly", "monday", "landing", "publish"], help="another job"
     )
     _add(commands, "status", status, "how far everything is, and what is wrong")
+    _add(commands, "verify", verify, "read every landed and published file again")
+    one = _add(commands, "explain", explain, "what makes up one day of one item in one store")
+    one.add_argument("location")
+    one.add_argument("item")
+    one.add_argument("day", type=date.fromisoformat)
+    _add_incidents(commands.add_parser("incidents", help="troubles with the data"))
+    group = commands.add_parser("model", help="which model makes the forecast")
+    parts = group.add_subparsers(required=True, metavar="action")
+    one = _add(parts, "use", model_choose, "go back to a version, and stay with it")
+    one.add_argument("version", type=int)
+    one.add_argument("--who", default=getpass.getuser())
+    one = _add(parts, "rule", model_choose, "use the planner's rule alone, and stay with it")
+    one.add_argument("--who", default=getpass.getuser())
+    one.set_defaults(version=None)
+    _add(parts, "auto", model_auto, "let the backtest decide again")
     return parser
 
 
@@ -230,6 +308,21 @@ def _add_sim(parser: argparse.ArgumentParser) -> None:
     one.add_argument("--host", default="127.0.0.1")
     one.add_argument("--port", type=int, default=8765)
     _add(parts, "judge", sim_judge, "compare the warehouse with what truly happened")
+
+
+def _add_incidents(parser: argparse.ArgumentParser) -> None:
+    parts = parser.add_subparsers(required=True, metavar="action")
+    one = _add(parts, "list", incidents_list, "the open ones")
+    one.add_argument("--all", action="store_true", help="and the resolved ones")
+    _add(parts, "show", incidents_show, "one with its history").add_argument("number", type=int)
+    for name, command, about in (
+        ("acknowledge", incidents_acknowledge, "say that somebody looks into it"),
+        ("resolve", incidents_resolve, "close it by hand, with the reason"),
+    ):
+        one = _add(parts, name, command, about)
+        one.add_argument("number", type=int)
+        one.add_argument("--note", required=True)
+        one.add_argument("--who", default=getpass.getuser())
 
 
 def _positive(text: str) -> int:

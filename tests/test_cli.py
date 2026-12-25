@@ -15,6 +15,7 @@ from axdemand import cli
 from axdemand.contracts import COMPANY
 from axdemand.sources.ax import SqlServerAx, SqlServerDatabase
 from axdemand.sources.carrier import CarrierClient
+from axdemand.warehouse import Finding
 
 Axd = Callable[..., tuple[int, str]]
 LONG_AGO = datetime(2000, 1, 1, tzinfo=UTC)
@@ -53,6 +54,9 @@ def test_a_chain_is_built_landed_and_looked_at(axd: Axd, tmp_path: Path) -> None
     code, said = axd("status")
     assert (code, "AX landed            2026-03-03" in said) == (0, True)
     assert "next forecast by     the planner's rule alone" in said
+    assert axd("incidents", "list") == (0, "no open incidents\n")
+    code, said = axd("verify")
+    assert (code, "ax: 2 landed nights are as they were" in said) == (0, True)
     code, said = axd("sim", "build", "--size", "tiny")
     assert code == 1
     assert "holds lake of another chain" in said
@@ -65,12 +69,70 @@ def test_a_chain_is_built_landed_and_looked_at(axd: Axd, tmp_path: Path) -> None
     assert "AX landed            never" in axd("status")[1]
 
 
-def test_what_was_built_can_be_judged(axd: Axd, built: Chain, tmp_path: Path) -> None:
+def test_a_landed_file_that_was_changed_is_found(axd: Axd, chain: Chain, tmp_path: Path) -> None:
+    chain.land()
+    assert axd("verify")[0] == 0
+    file = tmp_path / "data" / "lake" / "ax" / "night=2026-03-02" / "INVENTSUM.parquet"
+    file.write_bytes(file.read_bytes() + b" ")
+    code, said = axd("verify")
+    assert (code, "INVENTSUM" in said) == (1, True)
+
+
+def test_a_night_with_wrong_data_fails_and_says_why(axd: Axd, chain: Chain, tmp_path: Path) -> None:
+    chain.land()
+    chain.next_night("unknown-code")
+    another = Finding("old_rule", True, False, "logistics", "carrier-down", 1, "it is late", [])
+    chain.platform.incidents.record(chain.platform.night, [another])
+    code, said = axd("night", "--job", "monday")
+    assert code == 1
+    assert "warehouse: axdemand.platform.ChecksFailed: critical checks failed: ledger_codes" in said
+    # What is wrong stands under the incident it is about.
+    assert (
+        """
+#1 CRITICAL old_rule (logistics), since 2026-03-03
+  it is late
+#2 CRITICAL ledger_codes_are_known (demand_data), since 2026-03-03
+  1 row breaks this rule
+"""
+        in said
+    )
+    log = re.search(r"all that dbt said: (.*)", said)
+    assert log is not None
+    assert "ledger_codes_are_known" in Path(log[1]).read_text()
+    assert not chain.platform.dataset.dates(), "nothing is published from data known to be wrong"
+    code, said = axd("incidents", "show", "2")
+    assert code == 0
+    assert re.search(r"^1 row breaks this rule\n  .*movement_code=2", said, re.MULTILINE)
+    assert "2026-03-03 opened by pipeline: 1 row breaks this rule" in said
+    assert axd(
+        "incidents", "acknowledge", "2", "--note", "asked the AX team", "--who", "olena"
+    ) == (0, "")
+    assert "acknowledged by olena: asked the AX team" in axd("incidents", "show", "2")[1]
+    assert axd("incidents", "resolve", "2", "--note", "code added", "--who", "olena") == (0, "")
+    assert "ledger_codes_are_known" not in axd("incidents", "list")[1]
+    assert "resolved 2026-03-03" in axd("incidents", "list", "--all")[1]
+
+
+def test_what_was_built_can_be_explained_and_judged(axd: Axd, built: Chain, tmp_path: Path) -> None:
     built.copy_to(tmp_path / "data").platform.publish_dataset()
+    code, said = axd("explain", "S001", "AUD-00011", "2026-03-10")
+    assert (code, said.startswith("AUD-00011 in S001 on 2026-03-10: ")) == (0, True)
+    assert axd("explain", "S001", "NO-SUCH", "2026-03-10")[0] == 1
     code, said = axd("sim", "judge")
     assert code == 0
     assert "stock: 5,241 of 5,241 item-days older than a week are right" in said
     assert "sales: 0 of 1,139 units older than a week are on a wrong day" in said
+
+
+def test_the_model_in_use_can_be_changed_by_hand(axd: Axd, chain: Chain) -> None:
+    chosen = "the planner's rule alone, chosen by planner"
+    code, said = axd("model", "rule", "--who", "planner")
+    assert (code, said) == (0, f"forecasts are made by {chosen}, until `axd model auto`\n")
+    assert f"next forecast by     {chosen}\n" in axd("status")[1]
+    code, said = axd("model", "use", "3")
+    assert (code, said) == (1, "axd: there is no version 3 of demand-forecast\n")
+    assert axd("model", "auto")[0] == 0
+    assert "next forecast by     the planner's rule alone\n" in axd("status")[1]
 
 
 @pytest.mark.parametrize(
@@ -79,6 +141,8 @@ def test_what_was_built_can_be_judged(axd: Axd, built: Chain, tmp_path: Path) ->
         [],
         ["sim", "advance", "--fault", "flood"],
         ["sim", "play", "--nights", "0"],
+        ["explain", "S001", "AUD-00011", "yesterday"],
+        ["incidents", "resolve", "1"],
     ],
 )
 def test_a_command_that_makes_no_sense_is_refused(axd: Axd, arguments: list[str]) -> None:

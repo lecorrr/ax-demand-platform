@@ -285,4 +285,4 @@ class ChecksFailed(QualityError):
 
     def __init__(self, failed: list[Finding]) -> None:
         named = ", ".join(finding.check for finding in failed)
-        super().__init__(f"critical checks failed: {named}")
+        super().__init__(f"critical checks failed: {named}. See `axd incidents list`.")

@@ -14,4 +14,4 @@ every posted statement.
 **Consequences.** Yesterday is complete as soon as the tills have reported, and a statement that is
 held up does not look like a day without sales. A statement that is posted twice shows as a difference
 and does not double the sales. Whoever compares the restored stock with AX on screen must add the
-statements that are not posted.
+statements that are not posted; `axd explain` does that.
