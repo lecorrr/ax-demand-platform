@@ -1,6 +1,7 @@
 """Published files: complete, never changed, and refused when they would tell another story."""
 
 import shutil
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -158,6 +159,17 @@ def test_a_file_that_was_changed_is_not_read(small: Small) -> None:
         small.published.read(MONDAY, "demand_targets")
     with pytest.raises(DatasetError, match=r"demand_targets\.parquet is not the file that was"):
         check_published(small.published)
+
+
+def test_an_earlier_version_is_checked_as_long_as_it_is_there(small: Small) -> None:
+    """Somebody may still read it. That is why it stays when a new version begins."""
+    small.publish()
+    file = small.published.folder_of(MONDAY) / "demand_features.parquet"
+    second = replace(small.published, version=2)
+    assert check_published(second) == 2
+    file.write_bytes(file.read_bytes() + b" ")
+    with pytest.raises(DatasetError, match=r"v1/.* is not the file that was published"):
+        check_published(second)
 
 
 def test_what_was_never_published_is_named(small: Small) -> None:

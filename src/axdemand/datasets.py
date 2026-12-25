@@ -10,7 +10,7 @@ every snapshot is compared with what was published before, and a difference refu
 import hashlib
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
 
@@ -251,10 +251,12 @@ def _require_unchanged(connection: duckdb.DuckDBPyConnection, published: Publish
 
 
 def check_published(dataset: PublishedDataset) -> int:
-    """Read every published file of a dataset again. Returns how many there are."""
+    """Read every published file of a dataset again, of its earlier versions too, and count them."""
     count = 0
-    for as_of in dataset.dates():
-        for table in dataset.manifest(as_of).tables:
-            dataset.read(as_of, table)
-            count += 1
+    for number in range(1, dataset.version + 1):
+        version = replace(dataset, version=number)
+        for as_of in version.dates():
+            for table in version.manifest(as_of).tables:
+                version.read(as_of, table)
+                count += 1
     return count
