@@ -78,6 +78,7 @@ containers = ["axdemand"]
 exhaustive = true
 layers = [
     "simulator",
+    "sources",
     "contracts | folders | nights",
     "errors",
 ]

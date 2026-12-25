@@ -11,6 +11,7 @@ from support import SEED, digests
 
 from axdemand.errors import SimulationError
 from axdemand.simulator.chain import Size
+from axdemand.simulator.faults import begin_next_night
 from axdemand.simulator.world import World, build_world
 
 MONDAY = date(2026, 3, 2)
@@ -84,6 +85,15 @@ def test_the_balance_of_the_invented_ax_is_the_sum_of_its_ledger(tiny_world: Wor
 def test_a_chain_that_makes_no_sense_is_refused(size: Sequence[Any], message: str) -> None:
     with pytest.raises(SimulationError, match=message):
         Size(*size)
+
+
+def test_its_nights_end(tiny_world: World, tmp_path: Path) -> None:
+    folder = tmp_path / "sim"
+    folder.mkdir()
+    world = World(folder)
+    world.save_state(tiny_world.state().model_copy(update={"night": date(2026, 3, 30)}))
+    with pytest.raises(SimulationError, match="the invented chain ends on 2026-03-30"):
+        begin_next_night(world)
 
 
 def test_a_folder_without_a_chain_says_what_to_do(tmp_path: Path) -> None:

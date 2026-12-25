@@ -1,7 +1,7 @@
 """A chain saved in a folder: its journal of AX changes, the truth, and what time it is there."""
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import duckdb
@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from axdemand.errors import SimulationError
 from axdemand.folders import write_whole
+from axdemand.nights import landing_moment
 from axdemand.simulator.ax_rows import write_journal
 from axdemand.simulator.chain import Chain, Size, build_chain
 from axdemand.simulator.days import ChainPlayer, Truth
@@ -73,6 +74,23 @@ class World:
     def open_journal(self, *, to_change: bool = False) -> duckdb.DuckDBPyConnection:
         self.state()
         return duckdb.connect(str(self.journal), read_only=not to_change)
+
+    def next_night(self) -> date:
+        """The night after the present one; raises when the chain's days are over."""
+        state = self.state()
+        if state.night >= state.ends:
+            raise SimulationError(f"the invented chain ends on {state.ends}; build a new one")
+        return state.night + timedelta(days=1)
+
+
+class SimulatedClock:
+    """The chain's own time: it is always 05:00 of the last night that has begun."""
+
+    def __init__(self, world: World) -> None:
+        self._world = world
+
+    def now(self) -> datetime:
+        return landing_moment(self._world.state().night)
 
 
 def build_world(folder: Path, size: str, seed: int) -> World:
