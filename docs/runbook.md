@@ -201,7 +201,9 @@ that is not in the list.
   changes for the days its change tracking is set to, and the next landing takes them all.
 - **Check** the message. *Cannot connect* is the network, the server or the password. *AX is not as
   contracts/ax.toml says* names the table or column that has changed in AX. *Change tracking is off*
-  is a setting of the database, see `ax-assumptions.md`. *Not a readable manifest* and *exists already*
+  is a setting of the database, see `ax-assumptions.md`. *Modified by a DDL statement* and *query timeout
+  expired* are maintenance in AX at the same time, usually of an index: try again when it is over, and
+  have the two at different hours. *Not a readable manifest* and *exists already*
   mean that the folder of the last night is damaged: delete it, and what it held is read again.
 - **Fix** it and run `axd night`. Dagster has tried three times by itself, over eight minutes.
 - **If it takes longer than the retention**, the next landing reads the tables whole and says so

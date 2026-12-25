@@ -6,6 +6,7 @@ one night is read in one snapshot transaction, so the ledger and the balance bes
 the same moment. AX keeps all companies in the same tables; only the rows of one are read.
 """
 
+import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -18,7 +19,10 @@ from pydantic import BaseModel, ConfigDict
 from axdemand.contracts import Column, Table
 from axdemand.errors import ContractError, SourceError
 
+log = logging.getLogger(__name__)
+
 BATCH_ROWS = 100_000
+LOGIN_TIMEOUT_S = 30
 
 
 class Position(BaseModel):
@@ -117,16 +121,18 @@ class SqlServerAx:
         """A connection that is closed whatever happens; every statement on it has a timeout."""
         try:
             connection = mssql_python.connect(
-                self._database.connection_string, timeout=self._timeout_s
+                self._database.connection_string, timeout=LOGIN_TIMEOUT_S
             )
         except mssql_python.Error as error:
             raise SourceError(f"cannot connect to the AX database: {error}") from error
+        # The timeout above ends with the login. This one is for each statement.
+        connection.timeout = self._timeout_s
         try:
             yield connection
         except mssql_python.Error as error:
             raise SourceError(f"reading AX failed: {error}") from error
         finally:
-            connection.close()
+            _close(connection)
 
     def check(self, tables: list[Table]) -> None:
         with self.connect() as connection:
@@ -240,6 +246,14 @@ class SqlServerSnapshot:
         )
 
 
+def _close(connection: Any) -> None:
+    """What was read is read, and what went wrong before is worth more than a trouble in here."""
+    try:
+        connection.close()
+    except mssql_python.Error as error:
+        log.warning("the connection to AX could not be closed: %s", error)
+
+
 def _history(cursor: Any) -> str:
     """The recovery fork of the database: SQL Server starts a new one with every restore."""
     cursor.execute(
@@ -264,7 +278,7 @@ def _as_schema(batch: pa.RecordBatch, schema: pa.Schema) -> pa.RecordBatch:
 
 def _differences(table: Table, found: dict[str, str] | None, *, is_tracked: bool) -> list[str]:
     if found is None:
-        return [f"{table.name} is missing"]
+        return [f"{table.name} is missing, or this login may not read it"]
     problems = []
     for column in table.columns:
         kind = found.get(column.name)

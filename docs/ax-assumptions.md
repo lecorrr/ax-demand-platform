@@ -28,11 +28,16 @@ grant view change tracking on dbo.INVENTTRANS to axd_reader;
 - **Change tracking** adds a small write to every change of the tracked tables. It is much lighter
   than change data capture and does not keep the values, only which row changed. Seven days of
   retention are a long weekend plus time to repair.
+- **Maintenance** in AX has to be over before the landing begins, or to begin after it. SQL Server keeps
+  old versions of rows and none of a table's description, so a rebuilt index, `update statistics` or an
+  altered table ends every snapshot that has yet to read that table. An index that is rebuilt offline
+  holds its table all the while. The statistics that SQL Server renews by itself do no harm.
 - **The login** can read these tables and nothing else. Its first act each night is to compare the
   database with the contract, so a missing grant or a renamed column stops the landing by name.
 - When AX synchronises its tables after a change of the model, it can create a table anew, and then
-  tracking on it is off. The landing says so. Switching it on again is enough: the next landing sees
-  that changes are missing and reads the table whole.
+  tracking on it is off and the login may not read it. The landing says so. Switching both on again is
+  enough: the next landing sees that changes are missing and reads the table whole. So it does after a
+  `truncate`.
 - Reading from a readable secondary replica instead of the primary has not been tried.
 
 ## Where the assumptions come from

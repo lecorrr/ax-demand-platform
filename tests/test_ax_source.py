@@ -5,10 +5,13 @@ about the real thing.
 """
 
 import os
+import threading
+import time
 from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any
 
+import mssql_python
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
@@ -60,8 +63,10 @@ def _on_sql_server(world: World) -> Ax:
     return Ax(_reader(), world, stand_in)
 
 
-def _reader(password: str = READER_PASSWORD, company: str = COMPANY) -> SqlServerAx:
-    return SqlServerAx(replace(_admin(), user=READER, password=password), company)
+def _reader(
+    password: str = READER_PASSWORD, company: str = COMPANY, timeout_s: int = 60
+) -> SqlServerAx:
+    return SqlServerAx(replace(_admin(), user=READER, password=password), company, timeout_s)
 
 
 def _administer(database: str, *statements: str) -> None:
@@ -208,7 +213,8 @@ def test_everything_that_differs_from_the_contract_is_named(served: Ax) -> None:
     assert str(caught.value) == (
         "AX is not as contracts/ax.toml says: INVENTTRANS.QTYSETTLED is missing;"
         " INVENTTABLE.RECID is bigint, not numeric(32,16);"
-        " INVENTTABLE has no change tracking; ECORESPRODUCT is missing"
+        " INVENTTABLE has no change tracking; ECORESPRODUCT is missing, or this login may"
+        " not read it"
     )
 
 
@@ -251,6 +257,35 @@ def test_the_platform_reads_ax_with_a_login_that_cannot_change_it(served: Ax) ->
 
 
 @pytest.mark.sqlserver
+def test_a_table_that_somebody_holds_is_not_waited_for_without_end(served: Ax) -> None:
+    """An index that is rebuilt offline is held to the end, and so is a change nobody commits."""
+    with SqlServerAx(_admin(), COMPANY).connect() as somebody:
+        somebody.cursor().execute("alter table dbo.INVENTTABLE add COLOUR int null")
+        # Without a limit the reading goes on when this lets go.
+        letting_go = threading.Timer(10, somebody.rollback)
+        letting_go.start()
+        with (
+            pytest.raises(SourceError, match=r"reading AX failed: .*[Tt]imeout expired"),
+            _reader(timeout_s=1).snapshot() as snapshot,
+        ):
+            snapshot.rows(ax_tables()["INVENTTABLE"]).read_all()
+        letting_go.cancel()
+        somebody.rollback()
+
+
+@pytest.mark.sqlserver
+def test_the_limit_is_for_an_answer_and_not_for_reading_all_of_it(served: Ax) -> None:
+    """A large table is read for longer than any statement may keep us waiting."""
+    table = ax_tables()["INVENTTRANS"]
+    with served.source.snapshot() as snapshot:
+        everything = snapshot.rows(table).read_all().num_rows
+    with _reader(timeout_s=1).snapshot() as snapshot:
+        begun = snapshot.rows(table)
+        time.sleep(3)
+        assert begun.read_all().num_rows == everything
+
+
+@pytest.mark.sqlserver
 def test_a_wrong_password_is_an_error_that_does_not_repeat_it(served: Ax) -> None:
     source = _reader(password="not-the-password")
     with pytest.raises(SourceError, match="cannot connect to the AX database") as caught:
@@ -279,6 +314,41 @@ def test_a_database_restored_from_a_backup_has_another_history(served: Ax) -> No
     with served.source.snapshot() as snapshot:
         assert snapshot.position.version > landed.version
         assert snapshot.position.history != landed.history
+
+
+class Lost:
+    """A connection whose other end is gone: neither what is asked nor closing it can work."""
+
+    def __init__(self, *, while_reading: bool) -> None:
+        self._while_reading = while_reading
+
+    def cursor(self) -> None:
+        if self._while_reading:
+            raise mssql_python.OperationalError("the link is gone", "while reading")
+
+    def close(self) -> None:
+        raise mssql_python.OperationalError("the link is gone", "while closing")
+
+
+def test_a_connection_that_cannot_be_closed_does_not_hide_what_went_wrong(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = SqlServerAx(SqlServerDatabase("server", 1433, "AX", "user", "secret"), COMPANY)
+    monkeypatch.setattr(mssql_python, "connect", lambda *_, **__: Lost(while_reading=True))
+    with (
+        pytest.raises(SourceError, match=r"reading AX failed: .*while reading"),
+        source.connect() as connection,
+    ):
+        connection.cursor()
+
+
+def test_what_was_read_counts_although_the_connection_cannot_be_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = SqlServerAx(SqlServerDatabase("server", 1433, "AX", "user", "secret"), COMPANY)
+    monkeypatch.setattr(mssql_python, "connect", lambda *_, **__: Lost(while_reading=False))
+    with source.connect() as connection:
+        connection.cursor()
 
 
 @given(st.text(st.characters(exclude_categories=["Cs", "Cc"]), min_size=1, max_size=40))
