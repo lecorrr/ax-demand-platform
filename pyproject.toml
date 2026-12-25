@@ -42,6 +42,7 @@ dev = [
     { include-group = "bigquery" },
     "hypothesis>=6.177.1,<7",
     "import-linter>=2.18,<3",
+    "mutmut>=3,<4",
     "mypy>=2.5,<3",
     "pytest>=9.2,<10",
     "pytest-cov>=7,<8",
@@ -164,9 +165,26 @@ markers = [
     "mlflow: needs an MLflow server in AXD_TEST_MLFLOW",
 ]
 
+# `make mutants`: do the tests of the core notice when a line of it is wrong?
+[tool.mutmut]
+source_paths = ["src/"]
+only_mutate = [
+    "src/axdemand/nights.py", "src/axdemand/folders.py", "src/axdemand/landing.py",
+    "src/axdemand/quality/__init__.py", "src/axdemand/sources/carrier.py",
+]
+also_copy = ["warehouse/"]
+pytest_add_cli_args_test_selection = [
+    "tests/test_nights.py", "tests/test_folders.py", "tests/test_landing.py",
+    "tests/test_incidents.py", "tests/test_carrier.py",
+]
+mutate_only_covered_lines = true
+# SQL says the same in capitals, and no test should depend on the words of a log line.
+disable_mutation_types = ["string.lower", "string.upper"]
+do_not_mutate_patterns = ['^\s*log\.']
+
 [tool.coverage.run]
 branch = true
 source = ["src"]
 
 [tool.coverage.report]
-fail_under = 80
+fail_under = 85

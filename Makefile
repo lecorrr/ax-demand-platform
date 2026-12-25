@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install format check check-all long test services demo drill web catalogue up down
+.PHONY: help install format check check-all long test mutants services demo drill web catalogue up down
 
 # A global PYTHONPATH, such as the one a sourced ROS 2 setup sets, would put its packages and
 # pytest plugins ahead of the virtual environment's.
@@ -23,6 +23,7 @@ help:
 	@echo "check-all  what CI runs: check with nothing skipped (needs make services)"
 	@echo "long       names the files of code that are longer than 500 lines; there should be none"
 	@echo "test       tests only"
+	@echo "mutants    does a test notice when a line of the core is wrong (eight minutes)"
 	@echo "demo       12 stores and 4 years without Docker: the first Monday, a week, and how good it was"
 	@echo "drill      breaks four things on purpose and checks that they recover (three minutes)"
 	@echo "web        Dagster's pages on http://127.0.0.1:3000 (after make demo)"
@@ -57,6 +58,12 @@ check-all:
 
 test:
 	uv run pytest -n auto
+
+# The floor only moves up.
+mutants:
+	uv run mutmut run
+	uv run mutmut export-cicd-stats
+	uv run python -c "import json; s = json.load(open('mutants/mutmut-cicd-stats.json')); n = s['killed'] / s['total']; print(f'{n:.0%} of {s[\"total\"]} mutants killed'); raise SystemExit(n < 0.95)"
 
 demo:
 	uv run axd sim build --size demo
