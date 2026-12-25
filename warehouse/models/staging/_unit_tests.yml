@@ -51,6 +51,48 @@ unit_tests:
         - {transaction_id: 4, lot_id: 20, units: 1, movement_type: sales order, is_sale: false}
         - {transaction_id: 5, lot_id: 30, units: -1, movement_type: null, is_sale: false}
 
+  - name: a_receipt_is_known_from_the_next_landing_at_five
+    model: stg_ax__till_lines
+    description: >
+      Before the first landing the moment a receipt reached AX says when it was known. These moments
+      are at five o'clock in Kyiv and a minute before: in winter, in summer, and on the nights the
+      clocks change. tests/test_nights.py holds the same examples against the rule in Python.
+    given:
+      - input: source('ax', 'landed_tables')
+        format: sql
+        rows: |
+          select 'RETAILTRANSACTIONSALESTRANS' as table_name, 'full' as mode, date '2026-11-02' as _night
+      - input: source('ax', 'RETAILTRANSACTIONSALESTRANS')
+        format: sql
+        rows: |
+          select
+              receipts.*, 'ua-101' as STORE, 'A' as ITEMID, -1 as QTY, -100 as NETAMOUNT,
+              timestamp '2026-01-14' as TRANSDATE, 0 as TRANSACTIONSTATUS, '' as STATEMENTID,
+              'F' as _op, date '2026-11-02' as _night
+          from (
+              select 1 as RECID, timestamp '2026-01-15 02:59:00' as CREATEDDATETIME
+              union all select 2, timestamp '2026-01-15 03:00:00'
+              union all select 3, timestamp '2026-03-29 01:59:00'
+              union all select 4, timestamp '2026-03-29 02:00:00'
+              union all select 5, timestamp '2026-07-15 01:59:00'
+              union all select 6, timestamp '2026-07-15 02:00:00'
+              union all select 7, timestamp '2026-10-25 02:59:00'
+              union all select 8, timestamp '2026-10-25 03:00:00'
+          ) as receipts
+      - input: ref('stg_ax__places')
+        rows:
+          - {place_id: D1, location_id: S001, store_number: UA-101, bin: ""}
+    expect:
+      rows:
+        - {till_line_id: 1, location_id: S001, known_from: 2026-01-15}
+        - {till_line_id: 2, location_id: S001, known_from: 2026-01-16}
+        - {till_line_id: 3, location_id: S001, known_from: 2026-03-29}
+        - {till_line_id: 4, location_id: S001, known_from: 2026-03-30}
+        - {till_line_id: 5, location_id: S001, known_from: 2026-07-15}
+        - {till_line_id: 6, location_id: S001, known_from: 2026-07-16}
+        - {till_line_id: 7, location_id: S001, known_from: 2026-10-25}
+        - {till_line_id: 8, location_id: S001, known_from: 2026-10-26}
+
   - name: changes_and_deletions_end_a_version
     model: stg_ax__statements
     description: >

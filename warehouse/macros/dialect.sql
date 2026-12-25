@@ -13,6 +13,13 @@
   nullif(cast({{ column }} as date), date '1900-01-01')
 {%- endmacro %}
 
+{# The calendar day in Kyiv of a moment that AX keeps in UTC. #}
+{% macro kyiv_day(moment) %}{{ return(adapter.dispatch('kyiv_day', 'axdemand')(moment)) }}{% endmacro %}
+
+{% macro default__kyiv_day(moment) -%}
+  cast(timezone('Europe/Kyiv', timezone('UTC', {{ moment }})) as date)
+{%- endmacro %}
+
 {# The first landing, at 05:00 in Kyiv, that sees a change made at this moment. #}
 {% macro first_night_after(moment) %}{{ return(adapter.dispatch('first_night_after', 'axdemand')(moment)) }}{% endmacro %}
 

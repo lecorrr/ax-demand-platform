@@ -1,7 +1,8 @@
 """What a night is: the landing at 05:00 in Kyiv, and which changes it is the first to see.
 
 AX keeps the time of a change in UTC and the business day of a document in local time. This module
-is the only one that converts between them.
+is the only one in Python that converts between them; the macro `first_night_after` in the dbt
+project does the same in SQL.
 """
 
 from collections.abc import Iterator

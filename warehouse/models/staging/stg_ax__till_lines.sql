@@ -1,0 +1,25 @@
+-- Till receipt lines. A line is known from the night after the tills sent it; the statement that
+-- posts it later changes nothing about the sale.
+select
+    versions.rec_id as till_line_id,
+    places.location_id,
+    {{ code('ITEMID') }} as item_id,
+    cast(TRANSDATE as date) as business_day,
+    -- AX writes a sale as a negative quantity and a return as a positive one.
+    {{ pieces('greatest(-QTY, 0)') }} as units_sold,
+    {{ pieces('greatest(QTY, 0)') }} as units_returned,
+    {{ money('-NETAMOUNT') }} as net_amount_uah,
+    TRANSACTIONSTATUS = 1 as is_voided,
+    nullif(STATEMENTID, '') as statement_id,
+    known_from,
+    known_to
+from (
+    {{ row_versions(
+        'RETAILTRANSACTIONSALESTRANS',
+        ['STORE', 'ITEMID', 'QTY', 'NETAMOUNT', 'TRANSDATE', 'TRANSACTIONSTATUS', 'STATEMENTID'],
+        first_known=first_night_after('CREATEDDATETIME')
+    ) }}
+) as versions
+left join {{ ref('stg_ax__places') }} as places
+    on {{ code('versions.STORE') }} = places.store_number
+    and places.bin = ''

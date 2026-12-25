@@ -9,8 +9,14 @@ models:
     description: List prices with their periods.
   - name: stg_ax__promotions
     description: Planned and past price cuts, with the nights each was known.
+  - name: stg_ax__till_lines
+    description: Till receipt lines, voided ones marked.
   - name: stg_ax__statements
     description: Store statements and the day each was posted.
+  - name: stg_ax__sales_orders
+    description: Sales orders, and the statement behind the ones made out of till receipts.
+  - name: stg_ax__web_order_lines
+    description: Lines of web orders, without the orders AX makes out of till receipts.
   - name: stg_ax__stock_transactions
     description: The inventory ledger in words, with the nights each version was known.
   - name: stg_ax__stock_balances
