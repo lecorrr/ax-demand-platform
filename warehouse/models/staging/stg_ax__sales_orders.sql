@@ -12,8 +12,8 @@ retail_halves as (
 )
 
 select
-    orders.SALESID as sales_order_id,
-    nullif(retail_halves.STATEMENTID, '') as statement_id
+    {{ code('orders.SALESID') }} as sales_order_id,
+    nullif({{ code('retail_halves.STATEMENTID') }}, '') as statement_id
 from orders
 left join retail_halves
     on orders.rec_id = retail_halves.SALESTABLE

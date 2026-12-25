@@ -93,8 +93,21 @@ PRICES = """
     from j_PRICEDISCTABLE where RECID % 2 = 0;
 """
 
+OTHER_CASE = """
+    -- To AX web-1 and WEB-1 are one number, and what is typed or imported comes in any case.
+    update j_SALESLINE set SALESID = lower(SALESID) || ' ', INVENTTRANSID = lower(INVENTTRANSID)
+    where RECID % 3 = 0;
+    update j_RETAILSALESTABLE set STATEMENTID = lower(STATEMENTID) where RECID % 3 = 1;
+    update j_RETAILTRANSACTIONSALESTRANS set STATEMENTID = lower(STATEMENTID) || ' '
+    where STATEMENTID <> '' and RECID % 3 = 0;
+    update j_RETAILPERIODICDISCOUNTLINE set OFFERID = lower(OFFERID) where RECID % 2 = 0;
+    update j_INVENTTRANSORIGIN set REFERENCEID = lower(REFERENCEID) where RECID % 3 = 0;
+    update j_INVENTTRANS set INVENTDIMID = lower(INVENTDIMID) || ' ' where RECID % 5 = 0;
+    update shipment set purchase_id = lower(purchase_id) || ' ';
+"""
+
 
 def add_everyday_rows(world: World) -> None:
     with world.open_journal(to_change=True) as journal:
-        for rows in (SERIAL_NUMBERS, SERVICES, DRAFTS, STATEMENTS, OFFERS, PRICES):
+        for rows in (SERIAL_NUMBERS, SERVICES, DRAFTS, STATEMENTS, OFFERS, PRICES, OTHER_CASE):
             journal.execute(rows)

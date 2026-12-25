@@ -1,6 +1,6 @@
 -- A store's statement for a day. Posting it copies the day's till sales into the inventory ledger.
 select
-    versions.STATEMENTID as statement_id,
+    {{ code('versions.STATEMENTID') }} as statement_id,
     locations.location_id,
     cast(versions.STATEMENTDATE as date) as business_day,
     {{ ax_date('versions.POSTEDDATE') }} as posted_on,

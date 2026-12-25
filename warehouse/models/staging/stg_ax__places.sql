@@ -2,7 +2,7 @@
 -- it. A location has many of these numbers, since AX makes one for every serial number, colour and
 -- batch as well. It never changes a combination, so there are no versions here.
 select
-    dimensions.INVENTDIMID as place_id,
+    {{ code('dimensions.INVENTDIMID') }} as place_id,
     locations.location_id,
     {{ code('dimensions.WMSLOCATIONID') }} as bin,
     coalesce(locations.location_kind in ('store', 'warehouse'), false)

@@ -17,9 +17,9 @@ web_lines as (
 
     select
         lines.rec_id,
-        lines.SALESID,
+        orders.sales_order_id,
         lines.ITEMID,
-        lines.INVENTDIMID,
+        {{ code('lines.INVENTDIMID') }} as place_id,
         {{ code('lines.INVENTTRANSID') }} as lot_id,
         lines.LINEAMOUNT,
         lines.SALESSTATUS,
@@ -33,7 +33,7 @@ web_lines as (
         lines.is_recorded
     from lines
     inner join {{ ref('stg_ax__sales_orders') }} as orders
-        on lines.SALESID = orders.sales_order_id
+        on {{ code('lines.SALESID') }} = orders.sales_order_id
     where orders.statement_id is null and {{ is_goods('lines.ITEMID') }}
 
 ),
@@ -90,9 +90,9 @@ versions as (
 
     select
         rec_id,
-        SALESID,
+        sales_order_id,
         ITEMID,
-        INVENTDIMID,
+        place_id,
         LINEAMOUNT,
         CREATEDDATETIME,
         MODIFIEDDATETIME,
@@ -108,7 +108,7 @@ versions as (
 
 select
     versions.rec_id as order_line_id,
-    versions.SALESID as sales_order_id,
+    versions.sales_order_id,
     places.location_id,
     {{ code('versions.ITEMID') }} as item_id,
     greatest(versions.quantity, 0) as units,
@@ -125,4 +125,4 @@ select
     versions.known_to
 from versions
 left join {{ ref('stg_ax__places') }} as places
-    on versions.INVENTDIMID = places.place_id
+    on versions.place_id = places.place_id

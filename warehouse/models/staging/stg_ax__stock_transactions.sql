@@ -21,12 +21,12 @@ origins as (
 select
     transactions.rec_id as transaction_id,
     {{ code('transactions.ITEMID') }} as item_id,
-    transactions.INVENTDIMID as place_id,
+    {{ code('transactions.INVENTDIMID') }} as place_id,
     places.location_id,
     coalesce(places.is_for_sale, false) as is_for_sale,
     types.movement_type,
     origins.REFERENCECATEGORY as movement_code,
-    origins.REFERENCEID as document_id,
+    {{ code('origins.REFERENCEID') }} as document_id,
     {{ code('origins.INVENTTRANSID') }} as lot_id,
     -- Goods that left on a sales order. What is posted on the same lot later belongs to that sale,
     -- so the reversal of a posting made twice does not look like goods a customer brought back. The
@@ -49,7 +49,7 @@ from transactions
 left join origins
     on transactions.INVENTTRANSORIGIN = origins.rec_id
 left join {{ ref('stg_ax__places') }} as places
-    on transactions.INVENTDIMID = places.place_id
+    on {{ code('transactions.INVENTDIMID') }} = places.place_id
 left join {{ ref('movement_types') }} as types
     on origins.REFERENCECATEGORY = types.code
 left join {{ ref('stock_statuses') }} as statuses

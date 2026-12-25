@@ -24,7 +24,7 @@ members as (
 )
 
 select
-    offers.OFFERID as offer_id,
+    {{ code('offers.OFFERID') }} as offer_id,
     offers.NAME as offer_name,
     items.item_id,
     {{ money('lines.DISCOUNTPERCENTORVALUE') }} as discount_percent,
@@ -34,7 +34,7 @@ select
     least(offers.known_to, lines.known_to, members.known_to) as known_to
 from offers
 inner join lines
-    on offers.OFFERID = lines.OFFERID
+    on {{ code('offers.OFFERID') }} = {{ code('lines.OFFERID') }}
     and {{ known_together('offers', 'lines') }}
 inner join members
     on lines.RETAILGROUPMEMBERLINE = members.rec_id

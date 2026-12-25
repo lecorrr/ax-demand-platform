@@ -3,7 +3,7 @@ with updates as (
 
     select
         shipment_id,
-        purchase_order,
+        {{ code('purchase_order') }} as purchase_order,
         {{ code('item_code') }} as item_id,
         units,
         status,

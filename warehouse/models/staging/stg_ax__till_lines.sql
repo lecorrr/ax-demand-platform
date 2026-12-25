@@ -10,7 +10,7 @@ select
     {{ pieces('greatest(QTY, 0)') }} as units_returned,
     {{ money('-NETAMOUNT') }} as net_amount_uah,
     TRANSACTIONSTATUS = 1 as is_voided,
-    nullif(STATEMENTID, '') as statement_id,
+    nullif({{ code('versions.STATEMENTID') }}, '') as statement_id,
     known_from,
     known_to
 from (
