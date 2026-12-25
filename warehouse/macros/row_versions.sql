@@ -108,6 +108,18 @@ where images_after = 1
 {% endmacro %}
 
 
+{#
+  The last version of every row, deleted ones included. For rows that never change but may be deleted
+  with their order, while older versions of what refers to them still need them.
+#}
+{% macro last_versions(table, columns) %}
+select *
+from ({{ row_versions(table, columns) }}) as versions
+where true
+qualify row_number() over (partition by rec_id order by known_to desc) = 1
+{% endmacro %}
+
+
 {# The date that stands for "still". A null would need a case of its own in every comparison. #}
 {% macro forever() -%}
   date '9999-12-31'
@@ -123,4 +135,26 @@ where images_after = 1
 {# The condition that two versions were known at the same time on at least one night. #}
 {% macro known_together(one, other) -%}
   {{ one }}.known_from < {{ other }}.known_to and {{ other }}.known_from < {{ one }}.known_to
+{%- endmacro %}
+
+
+{#
+  From which night a ledger row is taken as known when the first landing found it already there. The
+  ledger keeps only the moment of a row's last change, so older dates have to speak for it:
+  - goods registered on a day were known the night after, whenever their papers were posted
+  - an invoice posted after the goods came is the last change, and says nothing about the receipt,
+    which is then taken as posted on its own day
+  - otherwise the last change is the posting, up to the delay in `longest_posting_delay_days`
+#}
+{% macro ledger_first_known() -%}
+  case
+      when {{ ax_date('DATEINVENT') }} is not null then {{ add_days(ax_date('DATEINVENT'), 1) }}
+      when {{ ax_date('DATEPHYSICAL') }} is null then {{ first_night_after('MODIFIEDDATETIME') }}
+      when {{ ax_date('DATEFINANCIAL') }} > {{ ax_date('DATEPHYSICAL') }}
+          then {{ add_days(ax_date('DATEPHYSICAL'), 1) }}
+      else least(
+          {{ first_night_after('MODIFIEDDATETIME') }},
+          {{ add_days(ax_date('DATEPHYSICAL'), 1 + var('longest_posting_delay_days')) }}
+      )
+  end
 {%- endmacro %}

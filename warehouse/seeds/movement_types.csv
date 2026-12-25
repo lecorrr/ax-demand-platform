@@ -1,0 +1,8 @@
+code,movement_type,ax_name,source
+0,sales order,Sales,learn.microsoft.com InventTransType enumeration
+3,purchase,Purch,learn.microsoft.com InventTransType enumeration
+4,adjustment,InventTransaction,a query for AX 2012 published by its users; to be checked on the installation
+13,count,InventCounting,learn.microsoft.com InventTransType enumeration
+15,quarantine,QuarantineOrder,learn.microsoft.com InventTransType enumeration
+21,transfer shipment,TransferOrderShip,learn.microsoft.com InventTransType enumeration
+22,transfer receipt,TransferOrderReceive,learn.microsoft.com InventTransType enumeration

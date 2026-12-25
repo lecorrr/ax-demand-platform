@@ -1,6 +1,56 @@
 # How versions are made out of landed rows, on a handful that can be checked by eye. The rows are
 # given in SQL because the sources are files, which have no column types for dbt to look up.
 unit_tests:
+  - name: what_is_posted_on_a_sale_later_belongs_to_the_sale
+    model: stg_ax__stock_transactions
+    description: >
+      Lot 10 is a sale that was posted twice and reversed. Lot 20 is something a customer brought
+      back. Lot 30 has a kind of movement that nobody has explained yet.
+    given:
+      - input: source('ax', 'landed_tables')
+        format: sql
+        rows: |
+          select 'INVENTTRANS' as table_name, 'full' as mode, date '2026-01-05' as _night
+          union all select 'INVENTTRANSORIGIN', 'full', date '2026-01-05'
+          union all select 'INVENTTRANS', 'changes', date '2026-01-07'
+          union all select 'INVENTTRANSORIGIN', 'changes', date '2026-01-07'
+      - input: source('ax', 'INVENTTRANSORIGIN')
+        format: sql
+        rows: |
+          select 10 as RECID, 0 as REFERENCECATEGORY, 'SO-1' as REFERENCEID, 'F' as _op, date '2026-01-05' as _night
+          union all select 20, 0, 'SO-2', 'F', date '2026-01-05'
+          union all select 30, 99, 'X-1', 'F', date '2026-01-05'
+      - input: source('ax', 'INVENTTRANS')
+        format: sql
+        rows: |
+          select
+              1 as RECID, 10 as INVENTTRANSORIGIN, 'A' as ITEMID, 'D1' as INVENTDIMID, -1 as QTY,
+              1 as STATUSISSUE, 0 as STATUSRECEIPT, timestamp '2026-01-03' as DATEPHYSICAL,
+              timestamp '2026-01-03' as DATEFINANCIAL, timestamp '1900-01-01' as DATEINVENT,
+              timestamp '2026-01-03' as DATEEXPECTED, timestamp '2026-01-04 01:00:00' as MODIFIEDDATETIME,
+              'F' as _op, date '2026-01-05' as _night
+          union all select 2, 10, 'A', 'D1', -1, 1, 0, timestamp '2026-01-03', timestamp '2026-01-03', timestamp '1900-01-01', timestamp '2026-01-03', timestamp '2026-01-04 01:00:00', 'F', date '2026-01-05'
+          union all select 3, 10, 'A', 'D1', 1, 0, 1, timestamp '2026-01-03', timestamp '2026-01-03', timestamp '1900-01-01', timestamp '2026-01-03', timestamp '2026-01-06 12:00:00', 'I', date '2026-01-07'
+          union all select 4, 20, 'A', 'D1', 1, 0, 1, timestamp '2026-01-03', timestamp '2026-01-03', timestamp '1900-01-01', timestamp '2026-01-03', timestamp '2026-01-04 01:00:00', 'F', date '2026-01-05'
+          union all select 5, 30, 'A', 'D1', -1, 1, 0, timestamp '2026-01-03', timestamp '2026-01-03', timestamp '1900-01-01', timestamp '2026-01-03', timestamp '2026-01-04 01:00:00', 'F', date '2026-01-05'
+      - input: ref('stg_ax__places')
+        rows:
+          - {place_id: D1, location_id: S001, is_for_sale: true}
+      - input: ref('movement_types')
+        rows:
+          - {code: 0, movement_type: sales order}
+      - input: ref('stock_statuses')
+        rows:
+          - {side: issue, code: 1, status: sold, is_physical: true}
+          - {side: receipt, code: 1, status: purchased, is_physical: true}
+    expect:
+      rows:
+        - {transaction_id: 1, lot_id: 10, units: -1, movement_type: sales order, is_sale: true}
+        - {transaction_id: 2, lot_id: 10, units: -1, movement_type: sales order, is_sale: true}
+        - {transaction_id: 3, lot_id: 10, units: 1, movement_type: sales order, is_sale: true}
+        - {transaction_id: 4, lot_id: 20, units: 1, movement_type: sales order, is_sale: false}
+        - {transaction_id: 5, lot_id: 30, units: -1, movement_type: null, is_sale: false}
+
   - name: changes_and_deletions_end_a_version
     model: stg_ax__statements
     description: >

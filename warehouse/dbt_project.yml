@@ -15,6 +15,9 @@ flags:
 vars:
   # Stock in these bins is in the store but not for sale.
   bins_not_for_sale: ["RETURN"]
+  # A ledger row found by the first landing was posted at its last change, but no later than this
+  # many days after its date: AX's inventory close touches old rows too.
+  longest_posting_delay_days: 14
 
 models:
   axdemand:
@@ -22,3 +25,10 @@ models:
       +materialized: table
       +group: demand_data
       +access: protected
+
+data_tests:
+  axdemand:
+    +store_failures: true
+    +schema: checks
+    # Enough to see what is wrong.
+    +limit: 500

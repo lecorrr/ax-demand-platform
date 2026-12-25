@@ -11,5 +11,9 @@ models:
     description: Planned and past price cuts, with the nights each was known.
   - name: stg_ax__statements
     description: Store statements and the day each was posted.
+  - name: stg_ax__stock_transactions
+    description: The inventory ledger in words, with the nights each version was known.
+  - name: stg_ax__stock_balances
+    description: AX's own on-hand balance as last landed. Only checks read it.
   - name: stg_carrier__shipments
     description: What the carrier last said about each shipment to the warehouse.

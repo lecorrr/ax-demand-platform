@@ -20,6 +20,12 @@
   cast(timezone('Europe/Kyiv', timezone('UTC', {{ moment }})) - interval 5 hour as date) + 1
 {%- endmacro %}
 
+{% macro add_days(day, number) %}{{ return(adapter.dispatch('add_days', 'axdemand')(day, number)) }}{% endmacro %}
+
+{% macro default__add_days(day, number) -%}
+  ({{ day }} + cast({{ number }} as integer))
+{%- endmacro %}
+
 {#
   AX keeps pieces and money in numeric(32,16). Pieces are whole, money has two decimals, and a rate
   has four. The types are written in a way both engines read. The rounding is written out, so that no

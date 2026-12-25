@@ -1,0 +1,14 @@
+side,code,status,is_physical
+issue,1,sold,true
+issue,2,deducted,true
+issue,3,picked,true
+issue,4,reserved physical,false
+issue,5,reserved ordered,false
+issue,6,on order,false
+issue,7,quotation,false
+receipt,1,purchased,true
+receipt,2,received,true
+receipt,3,registered,true
+receipt,4,arrived,false
+receipt,5,ordered,false
+receipt,6,quotation,false
