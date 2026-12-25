@@ -7,6 +7,10 @@ axdemand:
       path: "{{ env_var('AXD_DATA_DIR', '../data') }}/warehouse.duckdb"
       schema: main
       threads: 4
+      # DuckDB lets nobody write while somebody reads, be it `axd explain` or a shell. dbt tries six times,
+      # the last after half a minute.
+      retries:
+        connect_attempts: 6
       settings:
         preserve_insertion_order: false
     bigquery:

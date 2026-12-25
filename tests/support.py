@@ -1,8 +1,11 @@
-"""What several tests need: a small chain, and a way through its nights."""
+"""What several tests need: a small chain, a way through its nights, and a way to die."""
 
 import json
 import os
 import shutil
+import subprocess
+import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -93,6 +96,23 @@ class Chain:
             connection.register("truth", duckdb.read_parquet(truth, connection=connection))
             return connection.execute(query).fetchall()
 
+    def start(self, *arguments: str) -> "subprocess.Popen[str]":
+        """An `axd` command in a process of its own, which leads a group of all that it starts."""
+        settings = self.platform.settings
+        environment = {
+            **os.environ,
+            "AXD_DATA_DIR": str(settings.data_dir),
+            "AXD_DAYS_BEFORE_FIRST_SNAPSHOT": str(settings.days_before_first_snapshot),
+        }
+        return subprocess.Popen(  # noqa: S603  # our own arguments, no shell
+            [sys.executable, "-m", "axdemand.cli", *arguments],
+            env=environment,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            start_new_session=True,
+        )
+
 
 def digests(world: World) -> dict[str, Any]:
     """The rows of each table of the journal and of the truth: how many, and one number for all."""
@@ -105,6 +125,27 @@ def digests(world: World) -> dict[str, Any]:
             ).fetchall()[0]
             for (name,) in [*sorted(names), ("truth",)]
         }
+
+
+class Killed(BaseException):
+    """The process is gone. Not an Exception, so no handler takes it for a failed call."""
+
+
+class KilledAfter:
+    """A port whose n-th call still happens, and after that nothing does."""
+
+    def __init__(self, port: object, calls: int) -> None:
+        self._port, self._left = port, calls
+
+    def __getattr__(self, name: str) -> Callable[..., Any]:
+        def call(*args: Any, **kwargs: Any) -> Any:
+            answer = getattr(self._port, name)(*args, **kwargs)
+            self._left -= 1
+            if self._left == 0:
+                raise Killed
+            return answer
+
+        return call
 
 
 def service(variable: str, what: str) -> str:
