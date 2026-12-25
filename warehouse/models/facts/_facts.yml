@@ -79,3 +79,43 @@ models:
       - name: statement_posted_on
         description: When the statement was posted and the day's sales reached the inventory ledger.
         data_type: date
+
+  - name: fct_stock_movement
+    description: >
+      Every movement that changed how much there is to sell: tills, web orders, transfers, purchases,
+      counts, adjustments. As known last night.
+    config:
+      group: demand_data
+      contract: {enforced: true}
+      meta:
+        fact: stock movements
+        grain: [movement_id]
+        measures: [units]
+    data_tests:
+      - one_row_per:
+          arguments: {columns: [movement_id]}
+    columns:
+      - name: movement_id
+        description: Where the movement comes from and its RECID there.
+        data_type: string
+        data_tests: [not_null]
+      - name: movement_type
+        description: till sale, web order, web order cancelled, or the ledger's own kind.
+        data_type: string
+        data_tests: [not_null]
+      - name: document_id
+        description: The AX document behind it; empty for a till sale whose statement is not posted.
+        data_type: string
+      - *location_id
+      - *item_id
+      - name: stock_day
+        description: The business day on which the stock changed.
+        data_type: date
+        data_tests: [not_null]
+      - name: units
+        description: Units in, or out when negative.
+        data_type: bigint
+        data_tests: [not_null]
+      - name: first_known_on
+        description: The first night that knew the movement as it is now. Later than the day after when papers were late.
+        data_type: date

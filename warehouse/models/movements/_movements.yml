@@ -1,6 +1,10 @@
 models:
   - name: int_sale_versions
     description: What customers bought and brought back, line by line, as each night knew it.
+  - name: int_movement_versions
+    description: Everything that changed how much there is to sell, as each night knew it.
+  - name: int_stock_against_ax
+    description: What is left of every item in every place, beside the balance AX keeps.
   - name: int_reported_store_days
     description: The first night a store's tills were heard from for a business day.
   - name: int_nights
