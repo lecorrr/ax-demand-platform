@@ -10,11 +10,24 @@ with landed as (
 
 ),
 
+found as (
+
+    -- The first landing, or in a chain that had not opened yet the night that first knew of a store.
+    select greatest(landed.first_night, min(openings.known_from)) as night
+    from landed
+    cross join {{ ref('int_openings') }} as openings
+    group by landed.first_night
+
+),
+
 history as (
 
-    select min(opened_on) as first_business_day
-    from {{ ref('int_openings') }} as openings
-    where {{ is_current('openings') }}
+    -- As it was known then. Every published snapshot is counted from this day, and what comes to light
+    -- later must not move it.
+    select min(openings.opened_on) as first_business_day
+    from found
+    inner join {{ ref('int_openings') }} as openings
+        on {{ known_on('found.night', 'openings') }}
 
 ),
 
