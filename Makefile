@@ -8,7 +8,7 @@ unexport PYTHONPATH
 help:
 	@echo "install    install dependencies from uv.lock"
 	@echo "format     format and auto-fix lint findings"
-	@echo "check      format, lint, types, tests and coverage"
+	@echo "check      format, lint, import rules, types, tests and coverage"
 	@echo "long       names the files of code that are longer than 500 lines; there should be none"
 	@echo "test       tests only"
 
@@ -23,6 +23,7 @@ check:
 	uv run ruff format --check .
 	uv run ruff check .
 	$(MAKE) long
+	uv run lint-imports
 	uv run mypy
 	uv run pytest -n auto --cov --cov-report=term:skip-covered
 
