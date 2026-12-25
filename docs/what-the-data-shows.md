@@ -22,6 +22,9 @@ For planners, buyers and whoever decides with these numbers. No knowledge of tab
 - **Why.** That sales fell in a week with a new price does not say that the price did it.
 - **What a new item will do.** For its first weeks the forecast takes what its category does. Trust it
   less than the others.
+- **What a new store will do, in its first days.** They decide the forecast of everything it carries. After
+  two ordinary days that is a fair guess, but an opening sale makes it too high until some weeks without
+  one have passed.
 - **Anything about a store whose tills are silent.** Those days are marked as not reported. They are not
   zero.
 
