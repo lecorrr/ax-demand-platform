@@ -11,6 +11,7 @@ dependencies = [
     "dbt-duckdb>=1.12,<1.13",
     "duckdb>=2.0.1,<2.1",
     "httpx>=0.28,<1",
+    "lightgbm>=4.7,<5",
     "mssql-python>=1.19.0,<2",
     "numpy>=2.5,<3",
     "pyarrow>=26.0.1,<28",
@@ -70,7 +71,7 @@ explicit_package_bases = true
 
 # These publish no type information. What comes out of them gets a type where it is first used.
 [[tool.mypy.overrides]]
-module = ["pyarrow.*"]
+module = ["pyarrow.*", "lightgbm.*"]
 ignore_missing_imports = true
 
 [tool.importlinter]
@@ -106,7 +107,7 @@ forbidden_modules = ["axdemand.config", "pydantic_settings"]
 [[tool.importlinter.contracts]]
 name = "What is learnt and judged knows neither the server the data came from nor where runs are kept"
 type = "forbidden"
-source_modules = ["axdemand.ml.design"]
+source_modules = ["axdemand.ml.design", "axdemand.ml.model"]
 forbidden_modules = ["mssql_python", "httpx"]
 
 [tool.pytest.ini_options]

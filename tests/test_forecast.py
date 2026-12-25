@@ -1,8 +1,9 @@
-"""The planner's rule, by numbers one can check by hand."""
+"""The planner's rule by numbers one can check by hand, and the model on a known answer."""
 
 from collections.abc import Iterable, Sequence
 from datetime import date, timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -10,9 +11,11 @@ import pyarrow as pa
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
+from known_answer import LAST_SNAPSHOT, tables_with
 
-from axdemand.errors import ForecastError
-from axdemand.ml.design import Tables, design
+from axdemand.errors import ForecastError, TooLittleHistory
+from axdemand.ml.design import Rows, Tables, design, snapshots, with_outcomes
+from axdemand.ml.model import PromotionModel
 
 MONDAY = date(2026, 3, 2)
 SERIES = {"location_id": "S1", "item_id": "A", "category_id": "TV"}
@@ -200,3 +203,109 @@ def test_a_promotion_is_as_strong_as_its_discount_and_its_days() -> None:
 def test_no_date_or_a_week_beyond_the_year_is_refused(dates: list[date], weeks: list[int]) -> None:
     with pytest.raises(ForecastError, match="needs snapshots, and weeks ahead from 1 to 52"):
         design(dataset([series()]), dates, weeks)
+
+
+def outcome(week: int, **changes: Any) -> dict[str, Any]:
+    known = {"listed_days": 7, "available_days": 7, "unreported_days": 0, "weekly_units_sold": 5}
+    start = MONDAY + timedelta(weeks=week - 1)
+    place = {"location_id": "S1", "item_id": "A", "week_start": start}
+    return {**place, **known, "settled_on": start + timedelta(days=7)} | changes
+
+
+def test_a_week_counts_by_the_days_on_which_the_item_could_be_bought() -> None:
+    targets = pa.Table.from_pylist(
+        [
+            outcome(1),
+            outcome(2, available_days=3, weekly_units_sold=3),
+            outcome(3, available_days=0, weekly_units_sold=0),
+            outcome(4, unreported_days=1),
+            outcome(5, listed_days=6),
+            outcome(6, settled_on=date(2026, 5, 1)),
+        ]
+    )
+    rows = design(dataset([series()]), [MONDAY], range(1, 9))
+    found = with_outcomes(rows, targets)
+    assert found.column("horizon_week").tolist() == [1, 2, 6]
+    assert found.column("units_if_available").tolist() == [5, 7, 5]
+    known = with_outcomes(rows, targets, known_by=date(2026, 4, 30))
+    assert known.column("horizon_week").tolist() == [1, 2], "week 6 was settled on May 1"
+
+
+# The model on a known answer -------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def doubled() -> Tables:
+    return tables_with(uplift=1.0)
+
+
+@pytest.fixture(scope="module")
+def known(doubled: Tables) -> Rows:
+    before = [day for day in snapshots(doubled) if day < LAST_SNAPSHOT]
+    promoted = design(doubled, before, only_promoted=True)
+    return with_outcomes(promoted, doubled["demand_targets"], known_by=LAST_SNAPSHOT)
+
+
+@pytest.fixture(scope="module")
+def model(known: Rows) -> PromotionModel:
+    return PromotionModel.train(known, seed=1, threads=1)
+
+
+def test_weeks_without_a_promotion_are_the_rule(doubled: Tables, model: PromotionModel) -> None:
+    rows = design(doubled, [LAST_SNAPSHOT])
+    units, promoted = model.forecast(rows), rows.is_promoted
+    assert promoted.any()
+    assert np.array_equal(units[~promoted], rows.rule_units[~promoted])
+    assert (units[promoted] > 1.3 * rows.rule_units[promoted]).all()
+
+
+def test_a_new_category_gets_a_number_as_well(model: PromotionModel) -> None:
+    tables = dataset([series()], promotions=[(1, 7, 20)])
+    units = model.forecast(design(tables, [MONDAY], [1]))
+    assert np.isfinite(units).all()
+
+
+def test_training_can_be_repeated(known: Rows, model: PromotionModel) -> None:
+    again = PromotionModel.train(known, seed=1, threads=1)
+    assert again.booster.model_to_string() == model.booster.model_to_string()
+    other = PromotionModel.train(known, seed=2, threads=1)
+    assert other.booster.model_to_string() != model.booster.model_to_string()
+
+
+def test_too_few_promotions_teach_nothing(known: Rows) -> None:
+    few = Rows(known.table.slice(0, 499))
+    with pytest.raises(TooLittleHistory, match="499 promotion weeks are too few"):
+        PromotionModel.train(few, seed=1, threads=1)
+
+
+def test_a_saved_model_forecasts_the_same(
+    doubled: Tables, model: PromotionModel, tmp_path: Path
+) -> None:
+    model.save(tmp_path)
+    assert {path.name for path in tmp_path.iterdir()} == {"model.txt", "model.json"}
+    rows = design(doubled, [LAST_SNAPSHOT])
+    loaded = PromotionModel.load(tmp_path)
+    assert np.array_equal(loaded.forecast(rows), model.forecast(rows))
+    assert loaded.importance() == model.importance()
+
+
+@pytest.mark.parametrize(
+    ("file", "text", "message"),
+    [
+        ("model.txt", "tree", "not a saved model"),
+        ("model.json", "{}", "not a saved model"),
+        ("model.json", '{"features": ["price"], "categories": []}', "trained on other features"),
+    ],
+)
+def test_a_model_this_code_cannot_use_is_refused(
+    model: PromotionModel, tmp_path: Path, file: str, text: str, message: str
+) -> None:
+    model.save(tmp_path)
+    (tmp_path / file).write_text(text)
+    with pytest.raises(ForecastError, match=message):
+        PromotionModel.load(tmp_path)
+
+
+def test_a_model_that_is_not_there_is_an_error(tmp_path: Path) -> None:
+    with pytest.raises(ForecastError, match="not a saved model"):
+        PromotionModel.load(tmp_path / "nowhere")

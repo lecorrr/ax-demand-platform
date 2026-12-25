@@ -55,3 +55,7 @@ class SimulationError(AxDemandError):
 
 class ForecastError(AxDemandError):
     """A model or a forecast cannot be made or read."""
+
+
+class TooLittleHistory(ForecastError):
+    """There are not enough past promotions to learn from. A young chain has this for months."""

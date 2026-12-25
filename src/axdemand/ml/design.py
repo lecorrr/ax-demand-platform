@@ -1,6 +1,6 @@
 """From the published tables to the rows a forecast works on."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
 from importlib.resources import files
@@ -17,12 +17,21 @@ Floats = NDArray[np.float64]
 
 HORIZON_WEEKS = 52
 TABLES = ("demand_features", "demand_targets", "demand_season", "promotion_plan")
+FEATURES = (
+    "promotion_days", "promotion_strength", "horizon_week", "list_price_uah", "season_index",
+)  # fmt: skip
+
 Tables = dict[str, pa.Table]
 
 
 def read_dataset(dataset: PublishedDataset, as_of: date) -> Tables:
     """The published dataset of one date, each file checked against its manifest."""
     return {name: dataset.read(as_of, name) for name in TABLES}
+
+
+def snapshots(tables: Tables) -> list[date]:
+    """The dates there are features for, oldest first."""
+    return sorted(tables["demand_features"]["as_of"].unique().to_pylist())
 
 
 @dataclass(frozen=True)
@@ -53,6 +62,13 @@ class Rows:
         """Whether a promotion was planned for the week when the forecast was made."""
         return self.column("promotion_days") > 0
 
+    def matrix(self, categories: Sequence[str]) -> Floats:
+        """What the model sees: the features, and the category as its place in the given list."""
+        places = {category: place for place, category in enumerate(categories)}
+        category = [places.get(name, np.nan) for name in self.table["category_id"].to_pylist()]
+        columns = [self.column(name) for name in FEATURES]
+        return np.column_stack([*columns, np.asarray(category, dtype=np.float64)])
+
 
 def design(
     tables: Tables,
@@ -76,3 +92,28 @@ def design(
     if not np.isfinite(rows.rule_units).all():
         raise ForecastError("the planner's rule has no number for some rows")
     return rows
+
+
+def with_outcomes(rows: Rows, targets: pa.Table, known_by: date | None = None) -> Rows:
+    """The rows whose week is over and could be bought on at least one day, with what was sold.
+
+    `known_by` takes only weeks that were settled on that night, for a backtest that lives then.
+    """
+    with duckdb.connect() as connection:
+        connection.register("design_rows", rows.table)
+        connection.register("demand_targets", targets)
+        table = connection.sql(
+            """
+            select
+                r.*, t.weekly_units_sold, t.available_days,
+                t.weekly_units_sold / t.available_days * 7 as units_if_available
+            from design_rows as r
+            inner join demand_targets as t using (location_id, item_id, week_start)
+            where
+                t.listed_days = 7 and t.available_days > 0 and t.unreported_days = 0
+                and ($known_by is null or t.settled_on <= $known_by)
+            order by r.as_of, r.location_id, r.item_id, r.horizon_week
+            """,
+            params={"known_by": known_by},
+        ).to_arrow_table()
+    return Rows(table)
