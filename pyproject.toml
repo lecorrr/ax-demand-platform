@@ -7,6 +7,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.13,<3.14"
 dependencies = [
+    "pyarrow>=26.0.1,<28",
 ]
 
 [dependency-groups]
@@ -56,6 +57,11 @@ files = ["src", "tests"]
 mypy_path = "src:tests"
 explicit_package_bases = true
 
+# These publish no type information. What comes out of them gets a type where it is first used.
+[[tool.mypy.overrides]]
+module = ["pyarrow.*"]
+ignore_missing_imports = true
+
 [tool.importlinter]
 root_package = "axdemand"
 include_external_packages = true
@@ -67,7 +73,7 @@ type = "layers"
 containers = ["axdemand"]
 exhaustive = true
 layers = [
-    "folders | nights",
+    "contracts | folders | nights",
     "errors",
 ]
 

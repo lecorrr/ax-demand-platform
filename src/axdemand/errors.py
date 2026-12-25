@@ -5,5 +5,9 @@ class AxDemandError(Exception):
     """Something the person running the platform can act on."""
 
 
+class ContractError(AxDemandError):
+    """A source does not have the tables, columns or types the platform expects."""
+
+
 class FolderError(AxDemandError):
     """A landed or published folder cannot be written."""

@@ -1,0 +1,103 @@
+# What the platform reads from Dynamics AX 2012 R3: the tables, their columns and types.
+#
+# This file is the one place that says so, and everything else takes it from here.
+#
+# load = "full"     the whole table every night: small tables, and balances that have no history
+# load = "changes"  the rows changed since the last landing, through SQL Server change tracking
+#
+# Every table also has RECID, RECVERSION, PARTITION and, unless it is shared by the companies,
+# DATAAREAID. Quantities and money are numeric(32,16) in AX and stay that way in the lake.
+
+[INVENTTABLE]
+load = "full"
+about = "Items."
+columns = { ITEMID = "text:20", NAMEALIAS = "text:20", ITEMBUYERGROUPID = "text:10", ITEMTYPE = "int", PRODUCT = "bigint" }
+
+[INVENTDIM]
+load = "full"
+about = "Combinations of inventory dimensions. Stock is kept per combination, not per store."
+columns = { INVENTDIMID = "text:20", INVENTSITEID = "text:10", INVENTLOCATIONID = "text:10", WMSLOCATIONID = "text:10" }
+
+[INVENTLOCATION]
+load = "full"
+about = "Warehouses. A store's stock is in a warehouse of its own."
+columns = { INVENTLOCATIONID = "text:10", NAME = "text:60", INVENTSITEID = "text:10", INVENTLOCATIONTYPE = "int" }
+
+[RETAILCHANNELTABLE]
+load = "full"
+shared = true
+about = "Sales channels: stores and the web store, and the warehouse each one sells from. A store's tills know it by STORENUMBER."
+columns = { STORENUMBER = "text:10", INVENTLOCATION = "text:10", CHANNELTYPE = "int", OMOPERATINGUNITID = "bigint" }
+
+[RETAILASSORTMENTLOOKUP]
+load = "full"
+shared = true
+about = "Which product belongs to which assortment, from when to when."
+columns = { ASSORTMENTID = "bigint", PRODUCTID = "bigint", LINETYPE = "int", VALIDFROM = "datetime", VALIDTO = "datetime" }
+
+[RETAILASSORTMENTLOOKUPCHANNELGROUP]
+load = "full"
+shared = true
+about = "Which store carries which assortment."
+columns = { ASSORTMENTID = "bigint", OMOPERATINGUNITID = "bigint" }
+
+[PRICEDISCTABLE]
+load = "full"
+about = "Trade agreements. Sales prices are the rows with RELATION 4."
+columns = { RELATION = "int", ITEMCODE = "int", ITEMRELATION = "text:20", ACCOUNTCODE = "int", AMOUNT = "numeric", CURRENCY = "text:3", FROMDATE = "datetime", TODATE = "datetime" }
+
+[RETAILPERIODICDISCOUNT]
+load = "full"
+about = "Promotions, planned and past."
+columns = { OFFERID = "text:20", NAME = "text:60", STATUS = "int", PERIODICDISCOUNTTYPE = "int", VALIDFROM = "datetime", VALIDTO = "datetime", CREATEDDATETIME = "datetime" }
+
+[RETAILPERIODICDISCOUNTLINE]
+load = "full"
+about = "The lines of a promotion and their discount in percent."
+columns = { OFFERID = "text:20", LINENUM = "numeric", RETAILGROUPMEMBERLINE = "bigint", DISCOUNTPERCENTORVALUE = "numeric" }
+
+[RETAILGROUPMEMBERLINE]
+load = "full"
+shared = true
+about = "The product a promotion line is about."
+columns = { PRODUCT = "bigint", VARIANT = "bigint", CATEGORY = "bigint" }
+
+[INVENTSUM]
+load = "full"
+about = "AX's own on-hand balance. It has no history: the platform compares its restored stock to it."
+columns = { ITEMID = "text:20", INVENTDIMID = "text:20", POSTEDQTY = "numeric", RECEIVED = "numeric", DEDUCTED = "numeric", REGISTERED = "numeric", PICKED = "numeric", PHYSICALINVENT = "numeric", RESERVPHYSICAL = "numeric", CLOSED = "int" }
+
+[INVENTTRANSORIGIN]
+load = "changes"
+about = "What an inventory transaction comes from: a sales order, a transfer, a count. It has no MODIFIEDDATETIME."
+columns = { INVENTTRANSID = "text:20", ITEMID = "text:20", REFERENCECATEGORY = "int", REFERENCEID = "text:20" }
+
+[INVENTTRANS]
+load = "changes"
+about = "The inventory ledger. Rows change as goods move from ordered to received or sold, and are deleted with a cancelled order."
+columns = { INVENTTRANSORIGIN = "bigint", ITEMID = "text:20", INVENTDIMID = "text:20", QTY = "numeric", STATUSISSUE = "int", STATUSRECEIPT = "int", DATEPHYSICAL = "datetime", DATEFINANCIAL = "datetime", DATEINVENT = "datetime", DATEEXPECTED = "datetime", MODIFIEDDATETIME = "datetime" }
+
+[RETAILTRANSACTIONSALESTRANS]
+load = "changes"
+about = "Till receipt lines. A sale has a negative QTY. STATEMENTID is empty until the store's statement is posted."
+columns = { TRANSACTIONID = "text:44", LINENUM = "numeric", CHANNEL = "bigint", STORE = "text:10", TERMINALID = "text:10", ITEMID = "text:20", QTY = "numeric", PRICE = "numeric", NETAMOUNT = "numeric", DISCAMOUNT = "numeric", TRANSDATE = "datetime", TRANSTIME = "int", TRANSACTIONSTATUS = "int", STATEMENTID = "text:20", CREATEDDATETIME = "datetime", MODIFIEDDATETIME = "datetime" }
+
+[RETAILSTATEMENTTABLE]
+load = "changes"
+about = "A store's statement for a day. POSTEDDATE is empty until it is posted, which is when its sales reach the ledger."
+columns = { STATEMENTID = "text:20", STOREID = "text:10", STATEMENTDATE = "datetime", POSTEDDATE = "datetime", MODIFIEDDATETIME = "datetime" }
+
+[SALESTABLE]
+load = "changes"
+about = "Sales orders: orders from the web shop, and the orders AX makes when a store's statement is posted."
+columns = { SALESID = "text:20", SALESTYPE = "int", SALESSTATUS = "int", CREATEDDATETIME = "datetime", MODIFIEDDATETIME = "datetime" }
+
+[SALESLINE]
+load = "changes"
+about = "Sales order lines."
+columns = { SALESID = "text:20", LINENUM = "numeric", ITEMID = "text:20", INVENTDIMID = "text:20", INVENTTRANSID = "text:20", QTYORDERED = "numeric", SALESPRICE = "numeric", LINEAMOUNT = "numeric", SALESSTATUS = "int", CREATEDDATETIME = "datetime", MODIFIEDDATETIME = "datetime" }
+
+[RETAILSALESTABLE]
+load = "changes"
+about = "The retail half of a sales order. STATEMENTID marks an order that repeats till receipts."
+columns = { SALESTABLE = "bigint", STATEMENTID = "text:20" }
