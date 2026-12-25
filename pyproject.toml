@@ -29,7 +29,12 @@ dependencies = [
 axd = "axdemand.cli:main"
 
 [dependency-groups]
+# Dagster's web pages: `axd web`. The image has them, the job itself does without.
+web = [
+    "dagster-webserver>=1.13.34,<1.14",
+]
 dev = [
+    { include-group = "web" },
     "hypothesis>=6.177.1,<7",
     "import-linter>=2.18,<3",
     "mypy>=2.5,<3",

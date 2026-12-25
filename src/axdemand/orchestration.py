@@ -7,12 +7,13 @@ and it can be landed on that night only: AX says what is there now and not what 
 import contextlib
 import json
 import os
+import signal
 import sys
 from collections.abc import Generator, Iterator
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 import dagster as dg
 from dagster_dbt import DbtCliResource, dbt_assets
@@ -308,7 +309,7 @@ def _published_assets(platform: Platform) -> list[dg.AssetsDefinition]:
 # Dagster's own home, and running it ------------------------------------------------------------
 
 HOME_SETTINGS = """\
-# Written by axd. The runs are kept here.
+# Written by axd. The runs of the command line and of the web server are kept here.
 telemetry:
   enabled: false
 """
@@ -323,6 +324,18 @@ def prepare_home(platform: Platform) -> Path:
         settings.write_text(HOME_SETTINGS, encoding="utf-8")
     os.environ["DAGSTER_HOME"] = str(home)
     return home
+
+
+def serve(platform: Platform, host: str, port: int) -> NoReturn:
+    """Become Dagster: its web pages, and the daemon that starts what is scheduled."""
+    build_definitions(platform)  # what is wrong is said here in one line, and there in a hundred
+    prepare_home(platform)
+    dagster = os.fspath(Path(sys.executable).with_name("dagster"))
+    # What a script starts in the background ignores interrupts, and Dagster would then ignore the
+    # request to stop as well.
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    where = ["--host", host, "--port", str(port)]
+    os.execv(dagster, [dagster, "dev", "-m", __name__, *where])  # noqa: S606  # no shell wanted
 
 
 @dataclass(frozen=True)

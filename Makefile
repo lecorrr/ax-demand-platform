@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install format check check-all long test services demo catalogue
+.PHONY: help install format check check-all long test services demo web catalogue
 
 # A global PYTHONPATH, such as the one a sourced ROS 2 setup sets, would put its packages and
 # pytest plugins ahead of the virtual environment's.
@@ -21,6 +21,7 @@ help:
 	@echo "long       names the files of code that are longer than 500 lines; there should be none"
 	@echo "test       tests only"
 	@echo "demo       12 stores and 4 years without Docker: the first Monday, a week, and how good it was"
+	@echo "web        Dagster's pages on http://127.0.0.1:3000 (after make demo)"
 	@echo "catalogue  write docs/catalogue.md and the dataset's contract from the models"
 
 install:
@@ -58,6 +59,9 @@ demo:
 	uv run axd sim play --nights 7
 	uv run axd status
 	uv run axd sim judge
+
+web:
+	uv run axd web
 
 catalogue:
 	uv run axd catalogue write

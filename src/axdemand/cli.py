@@ -140,6 +140,12 @@ def _failed(platform: Platform, run: "Run") -> int:
     return 1
 
 
+def web(platform: Platform, arguments: Arguments) -> int:
+    from axdemand.orchestration import serve
+
+    serve(platform, arguments.host, arguments.port)
+
+
 def status(platform: Platform, _: Arguments) -> int:
     night = platform.night
     rows = {
@@ -281,6 +287,9 @@ def _parser() -> argparse.ArgumentParser:
     one.add_argument(
         "--job", choices=["nightly", "monday", "landing", "publish"], help="another job"
     )
+    one = _add(commands, "web", web, "Dagster's pages and its schedules, until Ctrl+C")
+    one.add_argument("--host", default="127.0.0.1")
+    one.add_argument("--port", type=int, default=3000)
     _add(commands, "status", status, "how far everything is, and what is wrong")
     _add(commands, "verify", verify, "read every landed and published file again")
     one = _add(commands, "explain", explain, "what makes up one day of one item in one store")
