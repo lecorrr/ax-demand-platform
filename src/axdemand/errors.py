@@ -51,3 +51,7 @@ class DatasetError(AxDemandError):
 
 class SimulationError(AxDemandError):
     """The invented chain is not in the state a command needs."""
+
+
+class ForecastError(AxDemandError):
+    """A model or a forecast cannot be made or read."""

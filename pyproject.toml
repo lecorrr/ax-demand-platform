@@ -86,7 +86,7 @@ exhaustive = true
 layers = [
     "platform",
     "simulator",
-    "quality | landing | explain",
+    "ml | quality | landing | explain",
     "datasets",
     "catalogue | warehouse",
     "sources",
@@ -98,10 +98,16 @@ layers = [
 name = "Settings are read where the parts are put together, and passed on as values"
 type = "forbidden"
 source_modules = [
-    "axdemand.simulator", "axdemand.quality", "axdemand.landing", "axdemand.explain",
+    "axdemand.simulator", "axdemand.ml", "axdemand.quality", "axdemand.landing", "axdemand.explain",
     "axdemand.datasets", "axdemand.catalogue", "axdemand.warehouse", "axdemand.sources",
 ]
 forbidden_modules = ["axdemand.config", "pydantic_settings"]
+
+[[tool.importlinter.contracts]]
+name = "What is learnt and judged knows neither the server the data came from nor where runs are kept"
+type = "forbidden"
+source_modules = ["axdemand.ml.design"]
+forbidden_modules = ["mssql_python", "httpx"]
 
 [tool.pytest.ini_options]
 addopts = [

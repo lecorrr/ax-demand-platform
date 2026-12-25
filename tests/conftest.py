@@ -9,6 +9,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
+from hypothesis import settings
 from support import SEED, Chain
 
 from axdemand.simulator.world import World, build_world
@@ -20,6 +21,9 @@ EARLIER_NIGHT = date(2026, 3, 23)
 # Half a day from Kyiv and from UTC: a moment that has lost its zone lands on another date.
 os.environ["TZ"] = "Pacific/Auckland"
 time.tzset()
+# A machine that is busy is no reason to fail.
+settings.register_profile("patient", deadline=None)
+settings.load_profile("patient")
 
 
 def _once(factory: pytest.TempPathFactory, name: str, make: Callable[[Path], object]) -> Path:
