@@ -294,7 +294,7 @@ def write_catalogue(
             raise CatalogueError(
                 "this would break whoever reads the dataset: " + "; ".join(broken)
                 + ". Keep the columns, or publish a new version with `axd catalogue write"
-                " --new-version`."
+                " --new-version` (docs/changing-models.md)."
             )  # fmt: skip
         version = agreed.version + int(new_version)
     files.contract.parent.mkdir(parents=True, exist_ok=True)

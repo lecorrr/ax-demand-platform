@@ -246,7 +246,7 @@ def _require_unchanged(connection: duckdb.DuckDBPyConnection, published: Publish
         raise DatasetError(
             f"{len(changed)} published snapshots would change: {', '.join(changed[:5])}. A model"
             " trained on them could not be explained any more. Find out why; if a definition was"
-            " changed on purpose, publish a new version."
+            " changed on purpose, publish a new version (docs/changing-models.md)."
         )
 
 

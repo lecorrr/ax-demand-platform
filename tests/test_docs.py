@@ -4,11 +4,15 @@ import re
 import shlex
 from pathlib import Path
 
+import duckdb
 import pytest
+from known_answer import LAST_SNAPSHOT, tables_with
 from support import Chain, project_file
 
 from axdemand.cli import _parser
 from axdemand.config import PREFIX, Settings
+from axdemand.datasets import Provenance, PublishedDataset
+from axdemand.nights import landing_moment
 from axdemand.quality.steps import STEPS
 
 PAGES = sorted([*project_file().glob("*.md"), *project_file("docs").rglob("*.md")])
@@ -132,3 +136,16 @@ def test_the_mlflow_server_is_not_older_than_its_client() -> None:
     (server,) = re.findall(r"mlflow/mlflow:v(\d+)\.(\d+)", text_of("compose.yaml"))
     (client,) = re.findall(r'name = "mlflow-skinny"\nversion = "(\d+)\.(\d+)', text_of("uv.lock"))
     assert tuple(map(int, server)) >= tuple(map(int, client))
+
+
+def test_the_example_for_data_science_runs(tmp_path: Path) -> None:
+    """On a published dataset, and with no week of a series twice."""
+    dataset = PublishedDataset(tmp_path, "forecast_dataset", 1)
+    dataset.publish(LAST_SNAPSHOT, tables_with(1.0), Provenance(landing_moment(LAST_SNAPSHOT), {}))
+    (example,) = re.findall(r"```sql\n(.*?)```", text_of("docs", "forecast-dataset.md"), re.DOTALL)
+    with duckdb.connect() as connection:
+        connection.execute(f"set file_search_path = '{dataset.folder_of(LAST_SNAPSHOT)}'")
+        rows = connection.sql(example)
+        keys = rows.aggregate("count(*), count(distinct (as_of, location_id, item_id, week_start))")
+        ((count, distinct),) = keys.fetchall()
+    assert (count > 1000, distinct) == (True, count)

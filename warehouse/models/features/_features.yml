@@ -1,5 +1,5 @@
 # What data science reads. These columns are a promise: adding one is free, and anything else needs a
-# new version of the dataset.
+# new version of the dataset (docs/changing-models.md).
 anchors:
   - &as_of
     name: as_of
