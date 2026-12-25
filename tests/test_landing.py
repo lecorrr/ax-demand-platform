@@ -1,5 +1,6 @@
 """Landing: a night appears whole or not at all, and the next one goes on where it stopped."""
 
+import shutil
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -224,7 +225,77 @@ def test_every_damaged_file_is_found(chain: Chain) -> None:
     gone.unlink()
     changed.write_bytes(changed.read_bytes()[:-1] + b"x")
     named = r"night=2026-03-02/INVENTDIM\.parquet, night=2026-03-02/INVENTTRANS\.parquet$"
-    with pytest.raises(LandingError, match=f"ax: damaged files: {named}"):
+    with pytest.raises(LandingError, match=f"ax: missing or damaged: {named}"):
+        check_lake(lake, "ax")
+
+
+def test_a_disk_that_lost_everything_is_said_in_one_line(chain: Chain) -> None:
+    lake, folder = chain.platform.lake, chain.platform.lake.folder("ax", land(chain).night)
+    for file in folder.glob("*.parquet"):
+        file.unlink()
+    with pytest.raises(LandingError, match=r"missing or damaged: .*\.parquet and \d+ more$"):
+        check_lake(lake, "ax")
+
+
+@pytest.mark.parametrize("left", ["", "{}"], ids=["none", "empty"])
+def test_a_night_without_its_manifest_is_named(chain: Chain, left: str) -> None:
+    """dbt reads every folder of the lake, whether or not the platform calls it a night."""
+    lake, manifest = chain.platform.lake, land(chain)
+    path = lake.folder("ax", manifest.night) / "manifest.json"
+    path.unlink()
+    if left:
+        path.write_text(left, encoding="utf-8")
+    with pytest.raises(LandingError, match=r"missing or damaged: night=2026-03-02/manifest\.json$"):
+        check_lake(lake, "ax")
+
+
+@pytest.mark.parametrize(
+    ("name", "said"),
+    [
+        ("night=2026-03-02.bak", r"night=2026-03-02\.bak is no night, and would be read as one$"),
+        ("night=2026-03-01", r"missing or damaged: night=2026-03-01/manifest\.json$"),
+    ],
+)
+def test_a_copy_of_a_night_is_not_taken_for_another(chain: Chain, name: str, said: str) -> None:
+    """Every row of it would be there twice."""
+    lake, manifest = chain.platform.lake, land(chain)
+    shutil.copytree(lake.folder("ax", manifest.night), lake.root / "ax" / name)
+    with pytest.raises(LandingError, match=said):
+        check_lake(lake, "ax")
+
+
+def test_after_a_night_that_is_gone_everything_is_read_whole(chain: Chain) -> None:
+    """The nights after it went on from where it stopped, so what it brought is in none of them."""
+    platform = chain.platform
+    chain.land()
+    for _ in range(3):
+        chain.next_night()
+    for source in ("ax", "carrier"):
+        shutil.rmtree(platform.lake.folder(source, date(2026, 3, 4)))
+        gone = f"{source}: night=2026-03-04 is gone, and the nights after it went on from there"
+        with pytest.raises(LandingError, match=gone):
+            check_lake(platform.lake, source)
+    chain.next_night()
+    ax, carrier = (platform.lake.manifest(name, platform.night) for name in ("ax", "carrier"))
+    why = "night 2026-03-04 is gone from the lake"
+    assert {(table.mode, table.reason) for table in ax.tables.values()} == {
+        ("full", why),
+        ("full", None),
+        ("changes", None),  # what is always read whole, and the list
+    }
+    assert (carrier.tables["shipments"].mode, carrier.tables["shipments"].reason) == ("full", why)
+    assert ax.tables["INVENTTRANS"].reason == why
+    assert (check_lake(platform.lake, "ax"), check_lake(platform.lake, "carrier")) == (4, 4)
+    chain.next_night()
+    trans = platform.lake.manifest("ax", platform.night).tables["INVENTTRANS"]
+    assert (trans.mode, trans.reason) == ("changes", None), "the night after is an ordinary one"
+
+
+def test_the_first_night_cannot_be_taken_away_either(chain: Chain) -> None:
+    lake, first = chain.platform.lake, land(chain)
+    chain.next_night()
+    shutil.rmtree(lake.folder("ax", first.night))
+    with pytest.raises(LandingError, match=r"ax: night=2026-03-02 is gone"):
         check_lake(lake, "ax")
 
 

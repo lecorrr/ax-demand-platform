@@ -42,7 +42,8 @@ that has to be repaired.
 | Carrier's API | four tries, then a warning; the night goes on with the shipments known before | 20 s for a page | two hours are asked for again each night anyway; a shipment counts once | the same |
 | Warehouse file | dbt waits half a minute for whoever reads it, then a critical incident | the next night waits an hour for the lock | a build starts from the lake and not from what is there | the mark of a finished build is missing; nothing is published until a night has made it whole |
 | MLflow | the dataset is published, training is missed with a warning, no forecast is made, since nobody knows which model is in use | 30 s for a request, four tries | a repeated training finds its run by what it was made from | the next training completes the run: one run, one version |
-| Published folder | | | a date that is published stays as it is | an unfinished folder has another name and is cleared away |
+| Lake | every file is compared with its hash before a build, and every night has to be there: a critical incident, and nothing is built from what is left | reading a year of it again takes seconds | a copy of a night beside it is noticed: its rows would count twice | an unfinished folder has another name and is cleared away |
+| Published folder | | | a date that is published stays as it is | the same |
 | Disk | a build that has no room for its tables beside the old ones does not begin, and there is an incident while there is still room for one. If something else fills the disk meanwhile, Dagster stops with an error and nothing is written down | | | the next night goes on from the folders that are whole |
 
 Two nights at once: the second waits for the first at every step. What is landed or published by then
@@ -133,8 +134,15 @@ The warehouse is made anew from the lake every time. It can be deleted, and noth
 
 A night is a folder of Parquet files with a manifest: rows, columns, hashes, up to which version of the
 database AX was read, and which history of the database that version belongs to. The next night asks for
-the changes since then. When SQL Server no longer has them, or the database was restored from a backup,
-the table is read whole and the manifest says why.
+the changes since then. When SQL Server no longer has them, the database was restored from a backup, or
+a night is gone from the lake, the table is read whole and the manifest says why.
+
+### What to back up
+
+`data/lake` is the one thing that nobody can make again: AX does not say what it knew last month. Its
+folders never change, so `rsync --archive --ignore-existing data/lake/ BACKUP/` after a night copies only
+that night, and never takes a damaged file over a good one. The same goes for `data/published`.
+`incidents.db` and `mlflow/` are a history that would be missed. All the rest is made anew.
 
 ### What a sale is
 

@@ -23,6 +23,7 @@ class Missed:
 
 LAND_AX = Step("AX is landed", "ax-not-landed")
 LAND_CARRIER = Step("the carrier's shipments are landed", "carrier-down", owner="logistics")
+CHECK_LAKE = Step("the lake is as it was landed", "lake-damaged")
 BUILD = Step("the warehouse is built", "warehouse-not-built")
 PUBLISH = Step("the dataset is published", "dataset-not-published", is_about_data=False)
 TRAIN = Step("a model is trained", "model-not-trained", "data_science", is_about_data=False)
@@ -30,4 +31,4 @@ FORECAST = Step(
     "the forecast is published", "forecast-not-published", "data_science", is_about_data=False
 )
 
-STEPS = (LAND_AX, LAND_CARRIER, BUILD, PUBLISH, TRAIN, FORECAST)
+STEPS = (LAND_AX, LAND_CARRIER, CHECK_LAKE, BUILD, PUBLISH, TRAIN, FORECAST)

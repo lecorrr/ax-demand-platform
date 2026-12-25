@@ -213,6 +213,7 @@ def _build(
     platform: Platform, context: dg.AssetExecutionContext, dbt: DbtCliResource
 ) -> Iterator[Any]:
     """Make all tables, then check them, and fail if anything critical was found."""
+    platform.check_lake()
     with platform.step(BUILD):
         night = platform.last_landed()
         platform.warehouse.begin_build()

@@ -201,7 +201,8 @@ that is not in the list.
   changes for the days its change tracking is set to, and the next landing takes them all.
 - **Check** the message. *Cannot connect* is the network, the server or the password. *AX is not as
   contracts/ax.toml says* names the table or column that has changed in AX. *Change tracking is off*
-  is a setting of the database, see `ax-assumptions.md`.
+  is a setting of the database, see `ax-assumptions.md`. *Not a readable manifest* and *exists already*
+  mean that the folder of the last night is damaged: delete it, and what it held is read again.
 - **Fix** it and run `axd night`. Dagster has tried three times by itself, over eight minutes.
 - **If it takes longer than the retention**, the next landing reads the tables whole and says so
   in the manifest. That is slower and just as right, except that deletions carry the date of that
@@ -215,6 +216,25 @@ that is not in the list.
   the night goes on.
 - **Fix**: nothing for a day. After that, ask the carrier. The next landing brings what changed
   meanwhile.
+
+### lake-damaged
+
+*Critical.* A landed file is missing or is not what was written, or a whole night is gone.
+
+- **It means** that the disk has failed or that somebody has worked in `data/lake`. Such a file can often
+  still be read and gives other numbers, so nothing was built from it. The warehouse is that of the night
+  before.
+- **Check** `axd verify` for every file it is about. If the disk is failing, copy `data/` to another one
+  before anything else.
+- **Fix** it from the backup: delete the folder of that night and copy it from there. A landed folder never
+  changes, so any copy of it will do. A folder that is only called like a night, such as a copy somebody
+  made beside it, has to go elsewhere: its rows would be there twice.
+- **Without a backup**, delete the folder of the damaged night, and that of last night too, and run `axd
+  night`. Because a night is gone, everything is read whole from AX again. Stock and sales are then right,
+  but what was known between the lost night and today is known from today only. If that changes a
+  published snapshot, the next Monday refuses to publish, and the dataset goes on as a new version
+  (`changing-models.md`).
+- **It worked** when the next build closes the incident.
 
 ### warehouse-not-built
 

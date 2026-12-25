@@ -66,6 +66,7 @@ class Chain:
     def build(self) -> list[Finding]:
         """Build the warehouse, record what the checks found, and return what did not pass."""
         warehouse = self.platform.warehouse
+        self.platform.check_lake()
         warehouse.begin_build()
         found, is_stopped = self._run_dbt(MAKE_TABLES)
         if not is_stopped:
