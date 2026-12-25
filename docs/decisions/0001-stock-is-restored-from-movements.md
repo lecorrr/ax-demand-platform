@@ -15,4 +15,4 @@ heard of yet. A difference is critical and nothing is published.
 dated back changes the days it belongs to. The ledger has to be complete, so an unknown kind of
 movement counts as moved goods and opens an incident, instead of being left out in silence. Where AX
 itself is wrong, because something was stolen and nobody has counted yet, the restored stock is wrong
-in the same way.
+in the same way: see `what-the-data-shows.md`.
