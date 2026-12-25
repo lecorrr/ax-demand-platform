@@ -8,6 +8,7 @@
 #
 # Every table also has RECID, RECVERSION, PARTITION and, unless it is shared by the companies,
 # DATAAREAID. Quantities and money are numeric(32,16) in AX and stay that way in the lake.
+# What was assumed about AX, and how to check it on a real installation: docs/ax-assumptions.md.
 
 [INVENTTABLE]
 load = "full"

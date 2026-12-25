@@ -18,6 +18,6 @@ Change data capture would also keep the values between two landings. It writes a
 needs SQL Server Agent, and nobody has asked what a row was at noon.
 
 **Consequences.** The database administrator has to switch on two settings and grant one login the
-right to read. The ledger and the balance that checks it
+right to read (`ax-assumptions.md` has the statements). The ledger and the balance that checks it
 belong to the same moment, so the check has no tolerance. What changed twice between two landings is
 seen once.
