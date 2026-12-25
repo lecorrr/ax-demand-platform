@@ -10,6 +10,7 @@ from support import Chain
 
 from axdemand.errors import WarehouseError
 from axdemand.simulator import judge
+from axdemand.warehouse import findings
 
 EARLIER, LAST = date(2026, 3, 23), date(2026, 3, 30)
 SNAPSHOT_TABLES = ("demand_features", "demand_season", "promotion_plan")
@@ -238,3 +239,59 @@ def test_reading_a_warehouse_that_is_not_there_says_what_to_do(chain: Chain) -> 
         chain.platform.warehouse.read(),
     ):
         pytest.fail("there is nothing to read")
+
+
+# What a dbt run says ---------------------------------------------------------------------------
+
+
+def results(chain: Chain, **statuses: str) -> dict[str, object]:
+    """A dbt run in which these nodes ended like this."""
+    manifest = chain.platform.warehouse.manifest
+    names = {
+        node["name"]: key
+        for part in ("nodes", "unit_tests")
+        for key, node in manifest[part].items()
+    }
+    return {
+        "results": [
+            {
+                "unique_id": names[name],
+                "status": status,
+                "failures": None,
+                "message": "" if status in {"success", "pass"} else "Catalog Error: no such column",
+            }
+            for name, status in statuses.items()
+        ]
+    }
+
+
+def test_what_dbt_skipped_neither_opens_nor_ends_an_incident(built: Chain) -> None:
+    skipped = results(built, fct_stock_daily="skipped", stock_is_not_negative="skipped")
+    assert findings(built.platform.warehouse, skipped) == []
+
+
+def test_the_order_in_which_dbt_finishes_changes_nothing(built: Chain) -> None:
+    """Or the same trouble would give its incidents other numbers every time."""
+    names = ["stock_is_not_negative", "fct_stock_daily", "fct_stockout"]
+    there, back = (
+        findings(built.platform.warehouse, results(built, **dict.fromkeys(order, "error")))
+        for order in (names, names[::-1])
+    )
+    assert there == back
+
+
+def test_a_unit_test_that_fails_is_critical_like_the_model_it_stops(built: Chain) -> None:
+    """dbt skips the model and what hangs on it, so the tables there are yesterday's."""
+    broken = results(built, a_stockout_is_one_row_per_unbroken_run="fail", fct_stockout="skipped")
+    (finding,) = findings(built.platform.warehouse, broken)
+    assert (finding.check, finding.is_critical, finding.passed) == (
+        "a_stockout_is_one_row_per_unbroken_run",
+        True,
+        False,
+    )
+
+
+def test_a_warning_that_cannot_be_worked_out_is_critical(built: Chain) -> None:
+    (finding,) = findings(built.platform.warehouse, results(built, stock_is_not_negative="error"))
+    assert not finding.passed
+    assert finding.is_critical, "nobody knows whether the stock is negative"

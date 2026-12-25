@@ -1,19 +1,23 @@
-"""The warehouse: the dbt project and the DuckDB file it fills."""
+"""The warehouse: the dbt project, the DuckDB file it fills, and what a dbt run says of itself."""
 
 import json
 import os
 import subprocess
 import sys
+import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
+from typing import Any
 
 import duckdb
 
 from axdemand.errors import WarehouseError
 
 DBT_TIMEOUT_S = 3600
+SAMPLE_ROWS = 5
 
 
 @dataclass(frozen=True)
@@ -68,6 +72,27 @@ class Warehouse:
             last_lines = "\n".join(done.stdout.strip().splitlines()[-30:])
             raise WarehouseError(f"dbt {arguments[0]} failed:\n{last_lines}\n{done.stderr}")
 
+    def manifest_path(self) -> Path:
+        """dbt's description of the project, parsed again when a file of the project is newer."""
+        path = self.target / "manifest.json"
+        if not path.is_file() or path.stat().st_mtime < self._last_change():
+            self.target.mkdir(parents=True, exist_ok=True)
+            # Beside it first, so that nobody who starts at the same time reads half of it.
+            with tempfile.TemporaryDirectory(dir=self.target) as folder:
+                self.dbt("parse", "--target-path", folder)
+                Path(folder, path.name).replace(path)
+        return path
+
+    def _last_change(self) -> float:
+        folders = ("models", "macros", "tests", "seeds")
+        files = [file for name in folders for file in (self.dbt_dir / name).rglob("*")]
+        return max(file.stat().st_mtime for file in [*files, self.dbt_dir / "dbt_project.yml"])
+
+    @cached_property
+    def manifest(self) -> dict[str, Any]:
+        found: dict[str, Any] = json.loads(self.manifest_path().read_text(encoding="utf-8"))
+        return found
+
     @contextmanager
     def read(self) -> Iterator[duckdb.DuckDBPyConnection]:
         """A connection that cannot change anything."""
@@ -83,3 +108,100 @@ class Warehouse:
             raise WarehouseError(f"reading the warehouse failed: {error}") from error
         finally:
             connection.close()
+
+
+@dataclass(frozen=True)
+class Finding:
+    """What one check, or one model that could not be built, says after a dbt run."""
+
+    check: str
+    is_critical: bool
+    passed: bool
+    owner: str
+    runbook: str
+    failures: int
+    message: str
+    sample: list[dict[str, str]]
+
+
+def findings(warehouse: Warehouse, run_results: dict[str, Any]) -> list[Finding]:
+    """What every check and every model that ran has to say. Skipped ones have nothing.
+
+    dbt finishes them in any order. Here they come in that of their names, so that the same trouble
+    gives the same incidents the same numbers.
+    """
+    nodes = {**warehouse.manifest["nodes"], **warehouse.manifest["unit_tests"]}
+    found = []
+    for result in run_results["results"]:
+        node = nodes.get(result["unique_id"])
+        if node is None or result["status"] == "skipped":
+            continue
+        if node["resource_type"] == "test":
+            found.append(_check_finding(warehouse, node, result))
+        else:
+            found.append(_code_finding(warehouse, node, result))
+    return sorted(found, key=lambda finding: finding.check)
+
+
+def _code_finding(warehouse: Warehouse, node: dict[str, Any], result: dict[str, Any]) -> Finding:
+    """A model that was built, or a unit test that passed, or not.
+
+    What went well is a finding too: it ends the incident of the night on which it did not. After a
+    unit test that fails dbt skips the model, so the tables of the night before are still there.
+    """
+    passed = result["status"] not in {"error", "fail"}
+    is_test = node["resource_type"] == "unit_test"
+    return Finding(
+        check=node["name"] if is_test else f"{node['name']} is built",
+        is_critical=True,
+        passed=passed,
+        owner=_owner(warehouse, node),
+        runbook="model-failed",
+        failures=0 if passed else 1,
+        message="" if passed else str(result["message"]).strip(),
+        sample=[],
+    )
+
+
+def _check_finding(warehouse: Warehouse, node: dict[str, Any], result: dict[str, Any]) -> Finding:
+    passed = result["status"] == "pass"
+    failures = int(result["failures"] or 0)
+    message = "1 row breaks this rule" if failures == 1 else f"{failures} rows break this rule"
+    if result["status"] == "error":
+        message = str(result["message"]).strip()
+    return Finding(
+        check=node["name"],
+        # A check that could not be worked out is worse than one that only warns.
+        is_critical=node["config"]["severity"].lower() == "error" or result["status"] == "error",
+        passed=passed,
+        owner=_owner(warehouse, node),
+        runbook=node["config"].get("meta", {}).get("runbook", "model-rule-broken"),
+        failures=failures,
+        message="" if passed else message,
+        sample=[] if passed or not failures else _sample(warehouse, node["relation_name"]),
+    )
+
+
+def _owner(warehouse: Warehouse, node: dict[str, Any]) -> str:
+    """The group of the node, or of the first model a check reads."""
+    if node["config"].get("group"):
+        return str(node["config"]["group"])
+    nodes = warehouse.manifest["nodes"]
+    # A seed depends on nothing and says so by leaving the list out.
+    parents = [nodes[name] for name in node["depends_on"].get("nodes", ()) if name in nodes]
+    groups = [parent["config"].get("group") for parent in parents]
+    return next((str(group) for group in groups if group), "demand_data")
+
+
+def _sample(warehouse: Warehouse, relation: str | None) -> list[dict[str, str]]:
+    """The first rows a failed check stored, as text."""
+    if relation is None:
+        return []
+    with warehouse.read() as connection:
+        # The name comes from dbt's own manifest.
+        rows = connection.execute(f"select * from {relation} limit {SAMPLE_ROWS}")  # noqa: S608
+        names = [column[0] for column in rows.description or []]
+        return [
+            {name: str(value) for name, value in zip(names, row, strict=True)}
+            for row in rows.fetchall()
+        ]
