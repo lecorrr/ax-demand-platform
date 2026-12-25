@@ -9,7 +9,7 @@ it. The rows come from a simulator with customers, deliveries, promotions, thiev
 The invention is good for one thing: the truth is known, so it can be measured how far the numbers are
 from it.
 
-It is being built.
+It is being built. [ARCHITECTURE.md](ARCHITECTURE.md) says what it must never do.
 
 ## Checks
 
