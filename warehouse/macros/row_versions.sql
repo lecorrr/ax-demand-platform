@@ -125,6 +125,24 @@ qualify
 
 
 {#
+  Of versions that no other follows at once, what was known last: `gone_on` is the first night without
+  it, and `back_on` the night it was there again.
+#}
+{% macro gone(relation, key) %}
+select *
+from (
+    select
+        *,
+        known_to as gone_on,
+        coalesce(lead(known_from) over (partition by {{ key }} order by known_from), {{ forever() }})
+            as back_on
+    from {{ relation }}
+) as followed
+where gone_on < back_on
+{% endmacro %}
+
+
+{#
   Joins versions that follow each other and say the same: an order that is collected, or a receipt
   whose statement is posted, moved no goods. `last_known` is a column of the newest of them.
 #}

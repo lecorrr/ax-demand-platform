@@ -565,6 +565,68 @@ unit_tests:
         - {sales_order_id: SO-1, statement_id: ST-1, type_code: 3}
         - {sales_order_id: RET-1, statement_id: null, type_code: 4}
 
+  - name: a_price_cut_that_is_gone_has_ended_and_keeps_its_past
+    model: stg_ax__promotions
+    description: >
+      Four offers from the 1st to the 20th are there on the 5th. By the 12th A is deleted and B switched
+      off. C is given a better price, which holds for all its days. D, planned for the 15th, is given up
+      before it began.
+    given:
+      - input: source('ax', 'landed_tables')
+        format: sql
+        rows: |
+          select name as table_name, 'full' as mode, _night
+          from (
+              select 'RETAILPERIODICDISCOUNT' as name
+              union all select 'RETAILPERIODICDISCOUNTLINE'
+              union all select 'RETAILGROUPMEMBERLINE'
+          ) as names
+          cross join (select date '2026-01-05' as _night union all select date '2026-01-12') as nights
+      - input: source('ax', 'RETAILPERIODICDISCOUNT')
+        format: sql
+        rows: |
+          select
+              RECID, OFFERID, 'Winter' as NAME, STATUS, 2 as PERIODICDISCOUNTTYPE, VALIDFROM,
+              timestamp '2026-01-20' as VALIDTO, timestamp '2025-12-20 10:00:00' as CREATEDDATETIME, 'F' as _op, _night
+          from (
+              select 1 as RECID, 'A' as OFFERID, 1 as STATUS, timestamp '2026-01-01' as VALIDFROM, date '2026-01-05' as _night
+              union all select 2, 'B', 1, timestamp '2026-01-01', date '2026-01-05'
+              union all select 2, 'B', 0, timestamp '2026-01-01', date '2026-01-12'
+              union all select 3, 'C', 1, timestamp '2026-01-01', date '2026-01-05'
+              union all select 3, 'C', 1, timestamp '2026-01-01', date '2026-01-12'
+              union all select 4, 'D', 1, timestamp '2026-01-15', date '2026-01-05'
+          ) as landed
+      - input: source('ax', 'RETAILPERIODICDISCOUNTLINE')
+        format: sql
+        rows: |
+          select RECID, OFFERID, 10 + RECID as RETAILGROUPMEMBERLINE, DISCOUNTPERCENTORVALUE, 'F' as _op, _night
+          from (
+              select 1 as RECID, 'A' as OFFERID, 10 as DISCOUNTPERCENTORVALUE, date '2026-01-05' as _night
+              union all select 2, 'B', 10, date '2026-01-05'
+              union all select 2, 'B', 10, date '2026-01-12'
+              union all select 3, 'C', 10, date '2026-01-05'
+              union all select 3, 'C', 30, date '2026-01-12'
+              union all select 4, 'D', 10, date '2026-01-05'
+          ) as landed
+      - input: source('ax', 'RETAILGROUPMEMBERLINE')
+        format: sql
+        rows: |
+          select numbers.RECID, 500 as PRODUCT, 'F' as _op, nights._night
+          from (select 11 as RECID union all select 12 union all select 13 union all select 14) as numbers
+          cross join (select date '2026-01-05' as _night union all select date '2026-01-12') as nights
+      - input: ref('stg_ax__items')
+        rows:
+          - {item_id: X, product_id: 500, known_from: 1900-01-01, known_to: 9999-12-31}
+    expect:
+      rows:
+        - {offer_id: A, item_id: X, discount_percent: 10, first_day: 2026-01-01, last_day: 2026-01-20, known_from: 2025-12-21, known_to: 2026-01-12}
+        - {offer_id: A, item_id: X, discount_percent: 10, first_day: 2026-01-01, last_day: 2026-01-11, known_from: 2026-01-12, known_to: 9999-12-31}
+        - {offer_id: B, item_id: X, discount_percent: 10, first_day: 2026-01-01, last_day: 2026-01-20, known_from: 2025-12-21, known_to: 2026-01-12}
+        - {offer_id: B, item_id: X, discount_percent: 10, first_day: 2026-01-01, last_day: 2026-01-11, known_from: 2026-01-12, known_to: 9999-12-31}
+        - {offer_id: C, item_id: X, discount_percent: 10, first_day: 2026-01-01, last_day: 2026-01-20, known_from: 2025-12-21, known_to: 2026-01-12}
+        - {offer_id: C, item_id: X, discount_percent: 30, first_day: 2026-01-01, last_day: 2026-01-20, known_from: 2026-01-12, known_to: 9999-12-31}
+        - {offer_id: D, item_id: X, discount_percent: 10, first_day: 2026-01-15, last_day: 2026-01-20, known_from: 2025-12-21, known_to: 2026-01-12}
+
   - name: a_listing_begins_when_the_store_took_it_on
     model: stg_ax__listings
     description: >

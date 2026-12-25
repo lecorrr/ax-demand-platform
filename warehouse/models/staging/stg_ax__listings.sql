@@ -59,12 +59,9 @@ known as (
 
 ),
 
-followed as (
+given_up as (
 
-    select
-        *,
-        lead(known_from) over (partition by line_id, carried_id order by known_from) as next_known_from
-    from known
+    {{ gone('known', 'line_id, carried_id') }}
 
 )
 
@@ -85,8 +82,7 @@ select
     item_id,
     is_exclusion,
     listed_from,
-    least(listed_to, {{ add_days('known_to', -1) }}) as listed_to,
-    known_to as known_from,
-    {{ forever() }} as known_to
-from followed
-where known_to < {{ forever() }} and next_known_from is distinct from known_to
+    least(listed_to, {{ add_days('gone_on', -1) }}) as listed_to,
+    gone_on as known_from,
+    back_on as known_to
+from given_up
