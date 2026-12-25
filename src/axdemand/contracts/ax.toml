@@ -16,8 +16,8 @@ about = "Items."
 columns = { ITEMID = "text:20", NAMEALIAS = "text:20", ITEMBUYERGROUPID = "text:10", ITEMTYPE = "int", PRODUCT = "bigint" }
 
 [INVENTDIM]
-load = "full"
-about = "Combinations of inventory dimensions. Stock is kept per combination, not per store."
+load = "changes"
+about = "Combinations of inventory dimensions: a row for every place, serial number, batch and colour. Stock is kept per combination, not per store."
 columns = { INVENTDIMID = "text:20", INVENTSITEID = "text:10", INVENTLOCATIONID = "text:10", WMSLOCATIONID = "text:10" }
 
 [INVENTLOCATION]
