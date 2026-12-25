@@ -10,6 +10,8 @@ class Step:
     name: str
     runbook: str
     owner: str = "demand_data"
+    # Whether the data itself is in doubt while the step fails, so that nothing is published.
+    is_about_data: bool = True
 
 
 @dataclass(frozen=True)
@@ -22,3 +24,6 @@ class Missed:
 LAND_AX = Step("AX is landed", "ax-not-landed")
 LAND_CARRIER = Step("the carrier's shipments are landed", "carrier-down", owner="logistics")
 BUILD = Step("the warehouse is built", "warehouse-not-built")
+PUBLISH = Step("the dataset is published", "dataset-not-published", is_about_data=False)
+
+STEPS = (LAND_AX, LAND_CARRIER, BUILD, PUBLISH)

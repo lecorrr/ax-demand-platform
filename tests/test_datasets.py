@@ -6,6 +6,7 @@ from pathlib import Path
 import duckdb
 import pyarrow as pa
 import pytest
+from support import Chain
 
 from axdemand.catalogue import DatasetContract
 from axdemand.datasets import (
@@ -17,7 +18,7 @@ from axdemand.datasets import (
 )
 from axdemand.errors import DatasetError
 from axdemand.nights import landing_moment
-from axdemand.warehouse import Warehouse
+from axdemand.warehouse import Finding, Warehouse
 
 MONDAY = date(2026, 3, 2)
 CONTRACT = DatasetContract(
@@ -175,3 +176,29 @@ def test_the_same_rows_have_the_same_digest_wherever_they_are_published(tmp_path
         for name in ("one", "two")
     }
     assert len(digests) == 1
+
+
+def test_nothing_is_published_from_a_build_that_did_not_come_to_its_end(chain: Chain) -> None:
+    """Some of its tables may be of tonight, and others of the night before."""
+    platform = chain.platform
+    platform.warehouse.begin_build()
+    platform.warehouse.end_build(platform.night)
+    assert platform.warehouse.built_on == platform.night
+    platform.require_sound_data()
+    platform.warehouse.begin_build()
+    assert platform.warehouse.built_on is None
+    with pytest.raises(DatasetError, match="was not built to its end: build it again"):
+        platform.publish_dataset()
+    assert "the dataset is published" in chain.open_incidents()
+
+
+def test_nothing_is_published_while_the_data_is_known_to_be_wrong(chain: Chain) -> None:
+    chain.platform.warehouse.begin_build()
+    chain.platform.warehouse.end_build(chain.platform.night)
+    finding = Finding(
+        "restored_stock_matches_ax", True, False, "demand_data", "stock-differs-from-ax", 3, "", []
+    )
+    chain.platform.incidents.record(chain.platform.night, [finding])
+    with pytest.raises(DatasetError, match="while critical incidents are open: #1 restored_stock"):
+        chain.platform.publish_dataset()
+    assert "the dataset is published" in chain.open_incidents()

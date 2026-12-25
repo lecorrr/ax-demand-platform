@@ -45,6 +45,9 @@ class Settings(BaseSettings):
     # Empty: the invented carrier answers inside the process.
     carrier_url: str = ""
 
+    # Which commit this is, for the record of published files. The image is built with it.
+    commit: str = ""
+
     # The first features are made when this many days of history are behind them.
     days_before_first_snapshot: int = Field(default=364, ge=28)
 

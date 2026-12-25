@@ -7,20 +7,32 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date
 from functools import cached_property
+from importlib.metadata import version
+from pathlib import Path
 from typing import Any
 
 from pydantic import SecretStr
 
+from axdemand.catalogue import DatasetContract
 from axdemand.config import Settings
 from axdemand.contracts import ax_tables
+from axdemand.datasets import (
+    DATASET,
+    Provenance,
+    PublishedDataset,
+    PublishedManifest,
+    publish_forecast_dataset,
+)
 from axdemand.errors import (
+    DatasetError,
+    LandingError,
     SourceError,
     WrongNight,
 )
 from axdemand.landing import Lake, Manifest, land_ax, land_carrier
 from axdemand.nights import Clock, SystemClock, tonight
-from axdemand.quality import Incidents
-from axdemand.quality.steps import LAND_AX, LAND_CARRIER, Missed, Step
+from axdemand.quality import Incidents, steps
+from axdemand.quality.steps import LAND_AX, LAND_CARRIER, PUBLISH, Missed, Step
 from axdemand.simulator.carrier_api import CarrierStandIn
 from axdemand.simulator.replay import ReplayAx
 from axdemand.simulator.world import SimulatedClock, World
@@ -43,12 +55,17 @@ class Platform:
         self.warehouse = Warehouse(settings.dbt_dir, data, settings.days_before_first_snapshot)
         self.incidents = Incidents(data / "incidents.db")
 
-    # What time it is --------------------------------------------------------------------------
+    # What time it is, and what the code is ----------------------------------------------------
 
     @property
     def night(self) -> date:
         """The night a landing now belongs to."""
         return tonight(self.clock.now())
+
+    @property
+    def code(self) -> str:
+        """Version and commit of this code."""
+        return f"{version('ax-demand-platform')}+{self.settings.commit or 'unknown'}"
 
     # The sources ------------------------------------------------------------------------------
 
@@ -101,13 +118,71 @@ class Platform:
         except spared as error:
             return Missed(str(error))
 
+    def last_landed(self) -> date:
+        """The night the warehouse is made of."""
+        last = self.lake.last("ax")
+        if last is None:
+            raise LandingError("nothing of AX has been landed yet")
+        return last.night
+
     def record_checks(self, night: date, run_results: dict[str, Any]) -> list[Finding]:
         """Take what a dbt run found into the incident book. Returns the failed critical checks."""
         found = findings(self.warehouse, run_results)
         self.incidents.record(night, found)
         return [finding for finding in found if finding.is_critical and not finding.passed]
 
+    def publish_dataset(self) -> PublishedManifest:
+        """Publish the newest snapshot for data science, unless the data is known to be wrong.
+
+        No build may start meanwhile: what was found sound would no longer be what is read.
+        """
+        with self.step(PUBLISH), self.warehouse.lock():
+            self.require_sound_data()
+            provenance = Provenance(self.clock.now(), self._made_from())
+            return publish_forecast_dataset(
+                self.warehouse, self.contract, self.published, provenance
+            )
+
+    # What is published ------------------------------------------------------------------------
+
+    @property
+    def published(self) -> Path:
+        return self.settings.data_dir / "published"
+
+    @cached_property
+    def contract(self) -> DatasetContract:
+        path = self.settings.dbt_dir / "contracts" / "forecast_dataset.json"
+        return DatasetContract.load(path)
+
+    @property
+    def dataset(self) -> PublishedDataset:
+        return PublishedDataset(self.published, DATASET, self.contract.version)
+
+    def _made_from(self) -> dict[str, str]:
+        """How far each source was read, and with which code."""
+        made_from = {"code": self.code}
+        for source in ("ax", "carrier"):
+            last = self.lake.last(source)
+            if last is not None:
+                version_read = f", version {last.position.version}" if last.position else ""
+                made_from[source] = f"night {last.night}{version_read}"
+        return made_from
+
     # Incidents --------------------------------------------------------------------------------
+
+    def require_sound_data(self) -> None:
+        """Raise DatasetError unless the warehouse is whole and nothing critical is known of it."""
+        if self.warehouse.built_on is None:
+            raise DatasetError("the warehouse was not built to its end: build it again")
+        later = {step.name for step in steps.STEPS if not step.is_about_data}
+        blocking = [
+            incident
+            for incident in self.incidents.open()
+            if incident.is_critical and incident.check not in later
+        ]
+        if blocking:
+            named = "; ".join(f"#{incident.id} {incident.check}" for incident in blocking)
+            raise DatasetError(f"nothing is published while critical incidents are open: {named}")
 
     @contextmanager
     def step(self, step: Step, spared: tuple[type[Exception], ...] = ()) -> Iterator[None]:
