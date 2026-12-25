@@ -23,7 +23,7 @@ The dataset for data science is at version 1 of its contract (`warehouse/contrac
 
 ## dim_item
 
-Items as they are now.
+Items as AX last told of them, those it has deleted included.
 
 - One row is: item_id
 - Owner: Demand data (data engineering), demand-data@example.com

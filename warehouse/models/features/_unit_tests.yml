@@ -25,6 +25,32 @@ unit_tests:
         - {as_of: 2026-03-09, item_id: A, week_start: 2026-03-09, promotion_days: 4, planned_discount_percent: 25}
         - {as_of: 2026-03-09, item_id: C, week_start: 2027-03-01, promotion_days: 3, planned_discount_percent: 30}
 
+  - name: what_a_category_sold_stays_sold
+    model: demand_season
+    description: >
+      B moved from TVS to AUDIO on the 5th, and all its past with it. C was deleted in AX on the 5th and
+      still counts in the category it was sold in.
+    given:
+      - input: ref('int_known_days')
+        rows:
+          - {as_of: 2026-03-02, item_id: A, business_day: 2026-02-24, units_sold: 1, available_days: 1, is_listed: true}
+          - {as_of: 2026-03-02, item_id: B, business_day: 2026-02-24, units_sold: 10, available_days: 1, is_listed: true}
+          - {as_of: 2026-03-02, item_id: C, business_day: 2026-02-24, units_sold: 100, available_days: 1, is_listed: true}
+          - {as_of: 2026-03-09, item_id: A, business_day: 2026-02-24, units_sold: 1, available_days: 1, is_listed: true}
+          - {as_of: 2026-03-09, item_id: B, business_day: 2026-02-24, units_sold: 10, available_days: 1, is_listed: true}
+          - {as_of: 2026-03-09, item_id: C, business_day: 2026-02-24, units_sold: 100, available_days: 1, is_listed: true}
+      - input: ref('stg_ax__items')
+        rows:
+          - {item_id: A, category_id: TVS, known_from: 1900-01-01, known_to: 9999-12-31, remembered_to: 9999-12-31}
+          - {item_id: B, category_id: TVS, known_from: 1900-01-01, known_to: 2026-03-05, remembered_to: 2026-03-05}
+          - {item_id: B, category_id: AUDIO, known_from: 2026-03-05, known_to: 9999-12-31, remembered_to: 9999-12-31}
+          - {item_id: C, category_id: TVS, known_from: 1900-01-01, known_to: 2026-03-05, remembered_to: 9999-12-31}
+    expect:
+      rows:
+        - {as_of: 2026-03-02, category_id: TVS, week_start: 2026-02-23, category_units_sold: 111, category_available_days: 3}
+        - {as_of: 2026-03-09, category_id: TVS, week_start: 2026-02-23, category_units_sold: 101, category_available_days: 2}
+        - {as_of: 2026-03-09, category_id: AUDIO, week_start: 2026-02-23, category_units_sold: 10, category_available_days: 1}
+
   - name: days_on_which_everybody_shops_are_in_their_weeks
     model: calendar_weeks
     description: The list ends on Thursday the 31st, so the last week is not whole and not there.

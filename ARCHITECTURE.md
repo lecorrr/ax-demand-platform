@@ -169,7 +169,7 @@ Everything is read for one company of AX (`AXD_AX_COMPANY`).
 | `fct_arrival` | one expected or received line of a purchase order | logistics |
 | `fct_promotion_day` | an item on a day it is on promotion, planned days included | commerce |
 
-`dim_item` and `dim_location` say what an item and a place are now. What data science gets is
+`dim_item` and `dim_location` say what an item and a place are, as AX last told. What data science gets is
 `demand_features`, `demand_targets`, `demand_season` and `promotion_plan`;
 [docs/forecast-dataset.md](docs/forecast-dataset.md) is the agreement about them.
 

@@ -1,4 +1,4 @@
--- Items as they are now, and from when to when any store has carried them.
+-- Items as AX last told of them, and from when to when any store has carried them.
 with listed as (
 
     select item_id, min(listed_from) as launched_on, max(listed_to) as withdrawn_on
@@ -18,4 +18,4 @@ select
 from {{ ref('stg_ax__items') }} as items
 left join listed
     on items.item_id = listed.item_id
-where {{ is_current('items') }}
+where items.remembered_to = {{ forever() }}

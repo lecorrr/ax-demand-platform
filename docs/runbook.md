@@ -81,11 +81,12 @@ under a night that had not seen them. It can stay like that.
 
 *Critical.* A movement or a sale names a store or an item that is not in the master data.
 
-- **It means** that a table was landed incompletely, or that the item was deleted in AX.
+- **It means** that a table was landed incompletely, or that the store or the item had been deleted in AX
+  before the first landing. One that is deleted later is remembered.
 - **Check** whether `RETAILCHANNELTABLE`, `INVENTDIM` or `INVENTTABLE` has the row in AX now, and
   `axd verify` for a damaged file in the lake.
-- **Fix**: a row that is there now comes with the next landing. A deleted item has to be restored in
-  AX, since its history still refers to it.
+- **Fix**: a row that is there now comes with the next landing. What was deleted earlier has to be
+  restored in AX, since its history still refers to it.
 
 ### impossible-date
 

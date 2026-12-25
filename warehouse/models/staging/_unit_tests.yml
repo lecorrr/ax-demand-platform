@@ -6,12 +6,13 @@ unit_tests:
     description: >
       AX makes a combination of dimensions for every serial number, colour and batch it meets. D1 to D3
       are one shelf. The second store keeps everything in bins, D6 is in quarantine, and D7 is the
-      combination that names nothing, which every AX has.
+      combination that names nothing, which every AX has. D8 was cleaned up once nothing in AX needed it.
     given:
       - input: source('ax', 'landed_tables')
         format: sql
         rows: |
           select 'INVENTDIM' as table_name, 'full' as mode, date '2026-01-05' as _night
+          union all select 'INVENTDIM', 'changes', date '2026-01-06'
       - input: source('ax', 'INVENTDIM')
         format: sql
         rows: |
@@ -24,6 +25,8 @@ unit_tests:
           union all select 'D5', 'S002', 'return', 5, 'F', date '2026-01-05'
           union all select 'D6', 'Q001', '', 6, 'F', date '2026-01-05'
           union all select 'D7', '', '', 7, 'F', date '2026-01-05'
+          union all select 'D8', 'S001', '', 8, 'F', date '2026-01-05'
+          union all select null, null, null, 8, 'D', date '2026-01-06'
       - input: ref('stg_ax__locations')
         rows:
           - {location_id: S001, location_kind: store}
@@ -38,6 +41,36 @@ unit_tests:
         - {place_id: D5, location_id: S002, bin: RETURN, is_for_sale: false}
         - {place_id: D6, location_id: Q001, bin: "", is_for_sale: false}
         - {place_id: D7, location_id: null, bin: "", is_for_sale: false}
+        - {place_id: D8, location_id: S001, bin: "", is_for_sale: true}
+
+  - name: an_item_that_ax_deletes_is_remembered_as_it_was
+    model: stg_ax__items
+    description: >
+      By the 12th A belongs to another category, B is deleted and C has become a service, which is no
+      goods any more.
+    given:
+      - input: source('ax', 'landed_tables')
+        format: sql
+        rows: |
+          select 'INVENTTABLE' as table_name, 'full' as mode, date '2026-01-05' as _night
+          union all select 'INVENTTABLE', 'full', date '2026-01-12'
+      - input: source('ax', 'INVENTTABLE')
+        format: sql
+        rows: |
+          select RECID, ITEMID, ITEMID as NAMEALIAS, ITEMBUYERGROUPID, ITEMTYPE, RECID as PRODUCT, 'F' as _op, _night
+          from (
+              select 1 as RECID, 'A' as ITEMID, 'TVS' as ITEMBUYERGROUPID, 0 as ITEMTYPE, date '2026-01-05' as _night
+              union all select 1, 'A', 'AUDIO', 0, date '2026-01-12'
+              union all select 2, 'B', 'TVS', 0, date '2026-01-05'
+              union all select 3, 'C', 'TVS', 0, date '2026-01-05'
+              union all select 3, 'C', 'TVS', 2, date '2026-01-12'
+          ) as landed
+    expect:
+      rows:
+        - {item_id: A, category_id: TVS, known_from: 1900-01-01, known_to: 2026-01-12, remembered_to: 2026-01-12}
+        - {item_id: A, category_id: AUDIO, known_from: 2026-01-12, known_to: 9999-12-31, remembered_to: 9999-12-31}
+        - {item_id: B, category_id: TVS, known_from: 1900-01-01, known_to: 2026-01-12, remembered_to: 9999-12-31}
+        - {item_id: C, category_id: TVS, known_from: 1900-01-01, known_to: 2026-01-12, remembered_to: 2026-01-12}
 
   - name: a_store_is_a_warehouse_that_a_channel_with_tills_sells_from
     model: stg_ax__locations

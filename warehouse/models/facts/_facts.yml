@@ -270,7 +270,7 @@ models:
         data_type: numeric(18, 2)
 
   - name: dim_item
-    description: Items as they are now.
+    description: Items as AX last told of them, those it has deleted included.
     config:
       group: demand_data
       contract: {enforced: true}

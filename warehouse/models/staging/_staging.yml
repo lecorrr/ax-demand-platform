@@ -1,6 +1,8 @@
 models:
   - name: stg_ax__items
-    description: Goods and the buyer group each belongs to, with the nights each version was known.
+    description: >
+      Goods and the buyer group each belongs to, with the nights each version was known. An item that
+      AX has deleted is remembered as it last was.
   - name: stg_ax__services
     description: Items that are services. No line of them is in any other model.
   - name: stg_ax__locations

@@ -9,6 +9,7 @@ select
 from {{ ref('int_known_days') }} as known
 inner join {{ ref('stg_ax__items') }} as items
     on known.item_id = items.item_id
-    and {{ known_on('known.as_of', 'items') }}
+    and items.known_from <= known.as_of
+    and known.as_of < items.remembered_to
 where known.is_listed
 group by 1, 2, 3
