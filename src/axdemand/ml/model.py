@@ -1,6 +1,7 @@
 """The model: LightGBM learns how much more is sold in a promotion week than the rule says."""
 
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -80,9 +81,14 @@ class PromotionModel:
         return {name: float(gain) / total for name, gain in zip(names, gains, strict=True)}
 
     def save(self, folder: Path) -> None:
-        """Two text files: what LightGBM needs, and the categories. Nothing that runs on loading."""
+        """Two text files: what LightGBM needs, and the categories. Nothing that runs on loading.
+
+        LightGBM adds how many threads it had. That changes nothing in the model, and is left out:
+        the same training gives the same files on every machine.
+        """
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / "model.txt").write_text(self.booster.model_to_string(), encoding="utf-8")
+        model = re.sub(r"(?m)^\[num_threads: \d+\]\n", "", self.booster.model_to_string())
+        (folder / "model.txt").write_text(model, encoding="utf-8")
         text = json.dumps({"categories": self.categories, "features": FEATURES}, indent=2)
         (folder / "model.json").write_text(text + "\n", encoding="utf-8")
 

@@ -357,6 +357,16 @@ def test_training_can_be_repeated(known: Rows, model: PromotionModel) -> None:
     assert other.booster.model_to_string() != model.booster.model_to_string()
 
 
+def test_the_same_training_gives_the_same_files_on_a_larger_machine(
+    known: Rows, model: PromotionModel, tmp_path: Path
+) -> None:
+    """The registry knows a repeated training by them. More threads must not make a new version."""
+    model.save(tmp_path / "one")
+    PromotionModel.train(known, seed=1, threads=2).save(tmp_path / "two")
+    for path in (tmp_path / "one").iterdir():
+        assert path.read_bytes() == (tmp_path / "two" / path.name).read_bytes()
+
+
 def test_too_few_promotions_teach_nothing(known: Rows) -> None:
     few = Rows(known.table.slice(0, 499))
     with pytest.raises(TooLittleHistory, match="499 promotion weeks are too few"):
