@@ -32,6 +32,26 @@ updates:
       actions:
         patterns: ["*"]
 
+  # The Dockerfile's base images, pinned by digest: a rebuilt image of the same tag comes through.
+  # Python's version is the project's, so the image does not move it alone. uv is named in the
+  # pipeline too, so it moves by hand in both.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "05:00"
+      timezone: Europe/Kyiv
+    cooldown:
+      default-days: 7
+    groups:
+      base-images:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: astral-sh/uv
+
   # SQL Server and MLflow.
   - package-ecosystem: docker-compose
     directory: /

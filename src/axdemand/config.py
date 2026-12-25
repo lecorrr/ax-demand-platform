@@ -10,7 +10,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from axdemand.errors import ConfigError
 
-# The checkout.
+# The checkout, or the folder the container image keeps the dbt project in.
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 ENV_FILE = PROJECT_ROOT / ".env"
 PREFIX = "AXD_"

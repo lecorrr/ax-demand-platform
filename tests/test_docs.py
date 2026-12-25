@@ -131,11 +131,27 @@ def test_every_setting_is_in_the_example_and_nothing_else() -> None:
     assert set(example) == SETTINGS | in_docker
 
 
+def test_the_image_and_the_pipeline_use_the_same_versions() -> None:
+    dockerfile, pipeline = text_of("Dockerfile"), text_of(".github", "workflows", "ci.yml")
+    (uv,) = re.findall(r"astral-sh/uv:([\d.]+)@", dockerfile)
+    assert re.findall(r'UV_VERSION: "([\d.]+)"', pipeline) == [uv]
+    assert set(re.findall(r"FROM python:([\d.]+)-", dockerfile)) == {
+        text_of(".python-version").strip()
+    }
+
+
 def test_the_mlflow_server_is_not_older_than_its_client() -> None:
     """It may not know yet what a newer client asks for."""
     (server,) = re.findall(r"mlflow/mlflow:v(\d+)\.(\d+)", text_of("compose.yaml"))
     (client,) = re.findall(r'name = "mlflow-skinny"\nversion = "(\d+)\.(\d+)', text_of("uv.lock"))
     assert tuple(map(int, server)) >= tuple(map(int, client))
+
+
+def test_every_image_is_pinned_by_its_digest() -> None:
+    images = re.findall(r"^\s*image: (?!ax-demand-platform)(\S+)$", text_of("compose.yaml"), re.M)
+    images += re.findall(r"^FROM (\S+)", text_of("Dockerfile"), re.MULTILINE)
+    assert len(images) == 5
+    assert [image for image in images if not re.search(r"@sha256:[0-9a-f]{64}$", image)] == []
 
 
 def test_the_example_for_data_science_runs(tmp_path: Path) -> None:

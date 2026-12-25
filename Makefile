@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install format check check-all long test services demo web catalogue
+.PHONY: help install format check check-all long test services demo web catalogue up down
 
 # A global PYTHONPATH, such as the one a sourced ROS 2 setup sets, would put its packages and
 # pytest plugins ahead of the virtual environment's.
@@ -11,6 +11,8 @@ TEST_SERVICES := \
 	AXD_TEST_SQLSERVER=127.0.0.1:$(or $(SQLSERVER_PORT),1433) \
 	AXD_TEST_SQLSERVER_PASSWORD=$(or $(AXD_SIM_SA_PASSWORD),Admin-Of-Invented-Data-1) \
 	AXD_TEST_MLFLOW=http://127.0.0.1:$(or $(MLFLOW_PORT),5000)
+# Every published file names the commit it was made with.
+COMMIT := $(shell git rev-parse --short HEAD 2>/dev/null)
 
 help:
 	@echo "install    install dependencies from uv.lock"
@@ -23,6 +25,7 @@ help:
 	@echo "demo       12 stores and 4 years without Docker: the first Monday, a week, and how good it was"
 	@echo "web        Dagster's pages on http://127.0.0.1:3000 (after make demo)"
 	@echo "catalogue  write docs/catalogue.md and the dataset's contract from the models"
+	@echo "up, down   the whole platform in Docker, reading AX from a SQL Server"
 
 install:
 	uv sync --locked
@@ -65,3 +68,10 @@ web:
 
 catalogue:
 	uv run axd catalogue write
+
+up:
+	COMMIT=$(COMMIT) docker compose up --build --detach --wait
+	docker compose run --rm axd status
+
+down:
+	docker compose down

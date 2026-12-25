@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # One place to change it for every job.
+  # The version in the Dockerfile. tests/test_docs.py keeps the two equal.
   UV_VERSION: "0.11.32"
 
 jobs:
@@ -39,3 +39,48 @@ jobs:
       - name: The services' logs
         if: failure()
         run: docker compose logs --no-color --tail 200
+
+  stack:
+    # The image as it ships, with everything around it, on a small chain.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CHAIN_SIZE: tiny
+      # The small chain is half a year old when it goes live.
+      AXD_DAYS_BEFORE_FIRST_SNAPSHOT: "56"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make up
+      - name: A Monday, a night with a correction of an old day, and what they are worth
+        run: |
+          docker compose run --rm axd night
+          docker compose run --rm axd sim advance --fault late-correction
+          docker compose run --rm axd night
+          docker compose run --rm axd status
+          docker compose run --rm axd sim judge
+          docker compose run --rm axd verify
+      - name: The stack's logs
+        if: failure()
+        run: docker compose logs --no-color --tail 300
+
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      # GHSA-fhjh-xqqj-cjf5: in LightGBM up to 4.7.0, the newest, a made-up model file writes outside
+      # its memory when SHAP values are asked for. Here models come from our own registry and nobody
+      # asks for SHAP values. Take the exception out when there is a release with the fix.
+      - name: Known vulnerabilities in what the image installs
+        run: |
+          uv export --locked --no-default-groups --group web --no-emit-project \
+            --format requirements-txt --output-file "$RUNNER_TEMP/requirements.txt"
+          uvx --from pip-audit==2.10.1 pip-audit --disable-pip --progress-spinner off \
+            --ignore-vuln GHSA-fhjh-xqqj-cjf5 --requirement "$RUNNER_TEMP/requirements.txt"

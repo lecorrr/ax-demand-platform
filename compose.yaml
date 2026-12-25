@@ -1,7 +1,8 @@
-# What the tests need and cannot bring themselves. `make services` starts it.
+# The platform as it runs against a real AX, with stand-ins for what is not here: a SQL Server that
+# holds the invented chain's AX, and the carrier's API. `make up` starts it, README.md explains it.
 #
-# Every port is published on this machine only. The password below protects invented data. Set
-# AXD_SIM_SA_PASSWORD in .env to have your own.
+# Every port is published on this machine only. The passwords below protect invented data. Set
+# AXD_SIM_SA_PASSWORD and AXD_AX_PASSWORD in .env to have your own.
 name: ax-demand-platform
 
 x-logging: &logging
@@ -17,6 +18,31 @@ x-hardened: &hardened
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
   logging: *logging
+
+x-platform: &platform
+  <<: *hardened
+  image: ax-demand-platform:${APP_VERSION:-local}
+  # Python as the first process of a container would not hear that it is asked to stop.
+  init: true
+  build:
+    context: .
+    args:
+      COMMIT: ${COMMIT:-}
+  volumes:
+    - data:/data
+  mem_limit: ${PLATFORM_MEMORY:-3g}
+  memswap_limit: ${PLATFORM_MEMORY:-3g}
+
+x-settings: &settings
+  AXD_AX: sqlserver
+  AXD_AX_SERVER: sqlserver
+  AXD_AX_PASSWORD: ${AXD_AX_PASSWORD:-Reader-Of-Invented-Data-1}
+  # The stand-in's certificate is one it signed itself. A real server has one to check.
+  AXD_AX_TRUST_CERTIFICATE: "true"
+  AXD_CARRIER_URL: http://carrier:8765
+  AXD_MLFLOW_TRACKING_URI: http://mlflow:5000
+  # The tiny chain is half a year old, so CHAIN_SIZE=tiny needs 56 here.
+  AXD_DAYS_BEFORE_FIRST_SNAPSHOT: ${AXD_DAYS_BEFORE_FIRST_SNAPSHOT:-364}
 
 services:
   # Dynamics AX's database, invented. Starting it accepts the licence of the Developer edition,
@@ -67,6 +93,36 @@ services:
     logging: *logging
     restart: unless-stopped
 
+  # Invents a chain and puts its AX into the SQL Server, the first time. Then it has nothing to do.
+  chain:
+    <<: *platform
+    command: ["sim", "build", "--keep", "--size", "${CHAIN_SIZE:-demo}"]
+    environment:
+      <<: *settings
+      AXD_SIM_SA_PASSWORD: ${AXD_SIM_SA_PASSWORD:-Admin-Of-Invented-Data-1}
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+
+  carrier:
+    <<: *platform
+    command: ["sim", "carrier", "--host", "0.0.0.0", "--port", "8765"]
+    mem_limit: 256m
+    memswap_limit: 256m
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import socket; socket.create_connection(('127.0.0.1', 8765), timeout=2).close()
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    depends_on:
+      chain:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
   # Runs, their scores and the registered models: http://127.0.0.1:5000
   # The image knows no user but root. Without a single capability that is a name and not a power.
   mlflow:
@@ -105,7 +161,47 @@ services:
       start_period: 20s
     restart: unless-stopped
 
+  # Dagster's pages and its daemon: http://127.0.0.1:3000
+  dagster:
+    <<: *platform
+    command: ["web", "--host", "0.0.0.0"]
+    environment: *settings
+    ports:
+      - 127.0.0.1:${DAGSTER_PORT:-3000}:3000
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/server_info', timeout=2)
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 30s
+    depends_on:
+      chain:
+        condition: service_completed_successfully
+      carrier:
+        condition: service_healthy
+      mlflow:
+        condition: service_healthy
+    # Time for a run to say that it was stopped.
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+  # One-off commands: docker compose run --rm axd status
+  axd:
+    <<: *platform
+    environment:
+      <<: *settings
+      AXD_SIM_SA_PASSWORD: ${AXD_SIM_SA_PASSWORD:-Admin-Of-Invented-Data-1}
+    depends_on:
+      dagster:
+        condition: service_healthy
+    profiles: [tools]
+
 volumes:
+  data:
   sqlserver-data:
   mlflow-data:
 
