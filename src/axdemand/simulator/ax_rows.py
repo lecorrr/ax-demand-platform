@@ -10,7 +10,8 @@ from axdemand.simulator.chain import CATEGORIES, Chain
 from axdemand.simulator.days import Log
 
 MEMORY = "4GB"
-SCRIPTS = ("ax_ledger.sql",)
+# In this order: each uses what the ones before it have made.
+SCRIPTS = ("ax_ledger.sql", "ax_sales.sql", "ax_masters.sql")
 
 # The columns of each kind of event, so that a kind nothing happened of is still a table.
 EVENT_COLUMNS = {

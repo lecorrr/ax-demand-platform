@@ -1,4 +1,4 @@
-"""The invented chain."""
+"""The invented chain: the same for the same seed, and its AX agrees with itself."""
 
 from collections.abc import Sequence
 from datetime import date
@@ -18,7 +18,7 @@ MONDAY = date(2026, 3, 2)
 
 def test_the_same_seed_makes_the_same_chain(tiny_world: World, tmp_path: Path) -> None:
     again = digests(build_world(tmp_path / "again", "tiny", SEED))
-    assert len(again) > 5
+    assert len(again) > 20
     assert again == digests(tiny_world)
     other = digests(build_world(tmp_path / "other", "tiny", SEED + 1))
     assert other["truth"] != again["truth"]
@@ -35,6 +35,38 @@ def test_nobody_buys_what_is_not_there(tiny_world: World) -> None:
         assert connection.execute(wrong).fetchall() == []
         lost = connection.execute("select sum(demand - sold) from truth").fetchall()
     assert lost[0][0] > 100, "without lost sales there would be nothing to find"
+
+
+def test_the_balance_of_the_invented_ax_is_the_sum_of_its_ledger(tiny_world: World) -> None:
+    """As in the real one, on every night: what a check compares must be right to begin with."""
+    nights = (MONDAY, date(2026, 3, 15), date(2026, 3, 30))
+    query = """
+        with ledger as (
+            select ITEMID, INVENTDIMID, QTY, STATUSISSUE, STATUSRECEIPT, op
+            from j_INVENTTRANS where night <= $night
+            qualify row_number() over (partition by RECID order by night desc, moment desc) = 1
+        ),
+        balance as (
+            select ITEMID, INVENTDIMID, PHYSICALINVENT, op
+            from j_INVENTSUM where night <= $night
+            qualify row_number() over (partition by RECID order by night desc, moment desc) = 1
+        )
+        select count(*), count(*) filter (coalesce(b.units, 0) <> coalesce(l.units, 0))
+        from (
+            select ITEMID, INVENTDIMID, sum(PHYSICALINVENT) as units
+            from balance where op <> 'D' group by all
+        ) as b
+        full join (
+            select ITEMID, INVENTDIMID, sum(QTY) as units
+            from ledger
+            where op <> 'D' and (STATUSISSUE in (1, 2, 3) or STATUSRECEIPT in (1, 2, 3))
+            group by all
+        ) as l using (ITEMID, INVENTDIMID)
+    """
+    with tiny_world.open_journal() as connection:
+        for night in nights:
+            ((places, different),) = connection.execute(query, {"night": night}).fetchall()
+            assert (places > 50, different) == (True, 0), night
 
 
 # What a chain can be ---------------------------------------------------------------------------

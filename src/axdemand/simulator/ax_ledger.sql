@@ -3,7 +3,7 @@
 -- Every AX table gets a journal: one row per change, with the night that is the first to see it.
 -- The state of a table on a night is the last change of each RECID up to that night.
 -- The tables `stores`, `items`, `prices`, `promotions` and `ev_...` come from ax_rows.py, which
--- runs this file.
+-- runs this file first, then ax_sales.sql and ax_masters.sql.
 -- `getvariable('opens')` is the first business day; days are counted from it.
 
 create macro day_date(day) as getvariable('opens') + cast(day as integer);
