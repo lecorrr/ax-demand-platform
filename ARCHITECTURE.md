@@ -29,10 +29,12 @@ planners come at nine.
 | An ordinary night | 29 s | 124 s |
 | Memory at most, all processes together | 1.3 GB | 4.5 GB |
 | On disk after the first Monday, without the chain's own files | 0.1 GB | 1.0 GB |
+| What an ordinary night adds to the lake | 0.4 MB | 0.7 MB |
 
 Measured on a virtual machine with four cores and 16 GB. The whole warehouse is made anew every night, and
 one machine has hours to spare. That is why there is no cluster here, no incremental model and no state
-that has to be repaired.
+that has to be repaired. It does not get slower with time: a chain of five stores was taken through 400
+nights, and four weeks with their Mondays took three minutes at the start and three at the end.
 
 ## When a part fails
 

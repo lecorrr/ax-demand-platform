@@ -321,7 +321,7 @@ night`, which makes the tables anew and checks all of them.
 | `published/` | never | models were trained on it. A damaged folder comes from the backup; the newest one may be deleted, and `axd night --job publish` makes it again |
 | `incidents.db` | if there is no backup | the history of troubles is lost. What is wrong now is found again, and nothing is published before |
 | `mlflow/` | if there is no backup | the runs and models are lost. The planner's rule makes the forecast until the next training is better |
-| `dagster/` | yes | only the history of runs is lost |
+| `dagster/` | yes, with Dagster stopped | only the history of runs is lost. It grows by 0.6 MB a night, and nothing clears it away |
 | `warehouse.duckdb`, `dbt/`, `logs/` | yes | the next night makes them again |
 
 ## A model that forecasts badly

@@ -22,6 +22,8 @@ For planners, buyers and whoever decides with these numbers. No knowledge of tab
 - **Why.** That sales fell in a week with a new price does not say that the price did it.
 - **What a new item will do.** For its first weeks the forecast takes what its category does. Trust it
   less than the others.
+- **The season of a category with a handful of items.** The forecast takes it from how the category sold
+  in the same weeks last year, and one item that sold well then and is gone now looks like a season.
 - **What a new store will do, in its first days.** They decide the forecast of everything it carries. After
   two ordinary days that is a fair guess, but an opening sale makes it too high until some weeks without
   one have passed.
