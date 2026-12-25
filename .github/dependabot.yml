@@ -1,0 +1,33 @@
+# Weekly update pull requests, through the same checks as any change. A release is taken only once
+# it is a week old: a poisoned one is usually caught and pulled within days.
+version: 2
+
+updates:
+  # uv.lock: minor and patch updates in one pull request a week.
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "05:00"
+      timezone: Europe/Kyiv
+    cooldown:
+      default-days: 7
+    groups:
+      python:
+        update-types: [minor, patch]
+    open-pull-requests-limit: 5
+
+  # The actions are pinned by commit. Dependabot moves the commit and the comment beside it.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "05:00"
+      timezone: Europe/Kyiv
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]

@@ -1,0 +1,35 @@
+.DEFAULT_GOAL := help
+.PHONY: help install format check long test
+
+# A global PYTHONPATH, such as the one a sourced ROS 2 setup sets, would put its packages and
+# pytest plugins ahead of the virtual environment's.
+unexport PYTHONPATH
+
+help:
+	@echo "install    install dependencies from uv.lock"
+	@echo "format     format and auto-fix lint findings"
+	@echo "check      format, lint, types, tests and coverage"
+	@echo "long       names the files of code that are longer than 500 lines; there should be none"
+	@echo "test       tests only"
+
+install:
+	uv sync --locked
+
+format:
+	uv run ruff format .
+	uv run ruff check --fix .
+
+check:
+	uv run ruff format --check .
+	uv run ruff check .
+	$(MAKE) long
+	uv run mypy
+	uv run pytest -n auto --cov --cov-report=term:skip-covered
+
+# A file of more than 500 lines does more than one thing. This names it.
+long:
+	@git ls-files 'src/*.py' | xargs wc -l \
+		| awk '$$2 != "total" && $$1 > 500 {print $$2, $$1; long = 1} END {exit long}'
+
+test:
+	uv run pytest -n auto

@@ -1,0 +1,72 @@
+[project]
+name = "ax-demand-platform"
+version = "0.1.0"
+description = "From sales and stock movements in Dynamics AX to the dataset a demand forecast is trained and checked on: daily stock, out-of-stock periods, point-in-time features, Dagster, dbt, MLflow."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.13,<3.14"
+dependencies = [
+]
+
+[dependency-groups]
+dev = [
+    "hypothesis>=6.177.1,<7",
+    "mypy>=2.5,<3",
+    "pytest>=9.2,<10",
+    "pytest-cov>=7,<8",
+    "pytest-xdist>=3.8,<4",
+    "ruff>=0.17.8,<0.18",
+]
+
+[build-system]
+requires = ["uv_build>=0.11,<0.15"]
+build-backend = "uv_build"
+
+[tool.uv]
+default-groups = ["dev"]
+# A malicious release is usually pulled within days.
+exclude-newer = "7 days"
+
+[tool.uv.build-backend]
+module-name = "axdemand"
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = [
+    "E", "F", "W", "I", "B", "UP", "SIM", "RUF", "C90", "PL", "PT", "RET", "BLE", "S", "ASYNC",
+    "DTZ", "PTH", "T20", "PERF", "FBT",
+]
+ignore = ["PLR2004", "PLC0415", "RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S106", "S608", "PLR0913", "FBT"]
+
+[tool.mypy]
+strict = true
+python_version = "3.13"
+files = ["src", "tests"]
+mypy_path = "src:tests"
+explicit_package_bases = true
+
+[tool.pytest.ini_options]
+addopts = [
+    "--import-mode=importlib", "--strict-markers", "--strict-config", "-ra",
+    "--disable-plugin-autoload", "-p", "hypothesispytest", "-p", "xdist", "-p", "pytest_cov",
+]
+pythonpath = ["tests"]
+testpaths = ["tests"]
+filterwarnings = ["error"]
+
+[tool.coverage.run]
+branch = true
+source = ["src"]
+
+[tool.coverage.report]
+fail_under = 80

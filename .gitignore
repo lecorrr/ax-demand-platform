@@ -1,0 +1,23 @@
+# Made by running the platform
+/data/
+/warehouse/target/
+/warehouse/logs/
+/warehouse/dbt_packages/
+.user.yml
+
+# Settings of one installation
+.env
+
+# Python and its tools
+.venv/
+__pycache__/
+*.egg-info/
+/dist/
+.coverage
+.coverage.*
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.hypothesis/
+.import_linter_cache/
+/mutants/
