@@ -56,7 +56,15 @@ DRAFTS = """
 """
 
 
+STATEMENTS = """
+    -- A day whose statement was calculated a second time, for receipts that came late.
+    insert into j_RETAILSTATEMENTTABLE by name
+    select * replace (RECID + 1000000 as RECID, 'A-' || STATEMENTID as STATEMENTID)
+    from j_RETAILSTATEMENTTABLE where RECID % 4 = 0;
+"""
+
+
 def add_everyday_rows(world: World) -> None:
     with world.open_journal(to_change=True) as journal:
-        for rows in (SERIAL_NUMBERS, SERVICES, DRAFTS):
+        for rows in (SERIAL_NUMBERS, SERVICES, DRAFTS, STATEMENTS):
             journal.execute(rows)

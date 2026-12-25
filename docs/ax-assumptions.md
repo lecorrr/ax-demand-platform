@@ -70,6 +70,8 @@ grant view change tracking on dbo.INVENTTRANS to axd_reader;
 | `SALESSTATUS` 1 is open, 2 delivered, 3 invoiced, 4 cancelled | believed | `select SALESSTATUS, count(*) from SALESLINE group by SALESSTATUS` | `stg_ax__web_order_lines` |
 | Web orders are sales orders without a `STATEMENTID` in `RETAILSALESTABLE`, on the warehouse of the store they are collected from | believed | ten orders of the web shop | `stg_ax__web_order_lines` |
 | `SALESTYPE` 0 is a journal and 1 a quotation, both drafts; a return order has lines with negative quantities | documented (`SalesType`) | `select SALESTYPE, sign(QTYORDERED), count(*) from SALESLINE group by SALESTYPE, sign(QTYORDERED)` | `stg_ax__sales_orders`, `stg_ax__web_order_lines` |
+| A store can have more than one statement for a day, when receipts came after the first was calculated | published | `select STOREID, STATEMENTDATE, count(*) from RETAILSTATEMENTTABLE group by STOREID, STATEMENTDATE having count(*) > 1` | `fct_store_day` |
+| A line closed with less than was ordered keeps `QTYORDERED`, and its lot in the ledger has what was delivered | believed | an order of which a part was cancelled at the counter | `stg_ax__web_order_lines` |
 | A statement does not keep the moment it was created | believed | the columns of `RETAILSTATEMENTTABLE` | `int_reported_store_days` |
 
 ## Assortment, prices and promotions

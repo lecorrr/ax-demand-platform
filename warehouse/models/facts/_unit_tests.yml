@@ -61,3 +61,27 @@ unit_tests:
         - {item_id: A, business_day: 2026-03-01, offer_id: SPRING, discount_percent: 10}
         - {item_id: A, business_day: 2026-03-02, offer_id: ONE-DAY, discount_percent: 20}
         - {item_id: A, business_day: 2026-03-03, offer_id: SPRING, discount_percent: 10}
+
+  - name: a_day_is_posted_when_all_its_statements_are
+    model: fct_store_day
+    description: >
+      Both statements of the 1st are posted, the second a day later. Receipts that came late were put
+      on a second statement for the 2nd, and nobody has posted it yet.
+    given:
+      - input: ref('int_nights')
+        rows:
+          - {purpose: last night, as_of: 2026-01-03, first_day: 2026-01-01}
+      - input: ref('int_reported_store_days')
+        rows:
+          - {location_id: S1, business_day: 2026-01-01, reported_on: 2026-01-02}
+          - {location_id: S1, business_day: 2026-01-02, reported_on: 2026-01-03}
+      - input: ref('stg_ax__statements')
+        rows:
+          - {statement_id: ST-1, location_id: S1, business_day: 2026-01-01, posted_on: 2026-01-01, known_to: 9999-12-31}
+          - {statement_id: ST-2, location_id: S1, business_day: 2026-01-01, posted_on: 2026-01-02, known_to: 9999-12-31}
+          - {statement_id: ST-4, location_id: S1, business_day: 2026-01-02, posted_on: 2026-01-02, known_to: 9999-12-31}
+          - {statement_id: ST-3, location_id: S1, business_day: 2026-01-02, posted_on: null, known_to: 9999-12-31}
+    expect:
+      rows:
+        - {location_id: S1, business_day: 2026-01-01, is_reported: true, statement_id: ST-2, statement_posted_on: 2026-01-02}
+        - {location_id: S1, business_day: 2026-01-02, is_reported: true, statement_id: ST-3, statement_posted_on: null}
