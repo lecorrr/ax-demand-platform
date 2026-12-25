@@ -1,0 +1,30 @@
+exposures:
+  - name: demand_forecast
+    label: Demand forecast (axdemand.ml)
+    type: ml
+    maturity: high
+    description: >
+      Weekly demand per store and item, one to 52 weeks ahead. Trained every Monday on the published
+      dataset.
+    owner:
+      name: Data Science
+      email: data-science@example.com
+    depends_on:
+      - ref('demand_features')
+      - ref('demand_targets')
+      - ref('demand_season')
+      - ref('promotion_plan')
+      - ref('calendar_weeks')
+
+  - name: stockout_review
+    label: Weekly stockout review
+    type: analysis
+    maturity: medium
+    description: Supply Chain goes through the open stockouts and the late deliveries behind them.
+    owner:
+      name: Supply Chain planning
+      email: supply-chain@example.com
+    depends_on:
+      - ref('fct_stockout')
+      - ref('fct_stock_daily')
+      - ref('fct_arrival')

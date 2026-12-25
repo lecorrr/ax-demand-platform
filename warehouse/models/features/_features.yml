@@ -121,6 +121,43 @@ models:
         description: The list price that morning.
         data_type: numeric(18, 2)
 
+  - name: demand_targets
+    description: >
+      What each listed series sold in each full week, and on how many days it could be bought: the
+      numbers a forecast is trained on and compared with. As known last night.
+    config:
+      contract: {enforced: true}
+      meta:
+        fact: weekly demand
+        grain: [location_id, item_id, week_start]
+        measures: [weekly_units_sold, available_days, sold_out_days, listed_days, unreported_days]
+    data_tests:
+      - one_row_per:
+          arguments: {columns: [location_id, item_id, week_start]}
+    columns:
+      - *location_id
+      - *item_id
+      - *week_start
+      - name: listed_days
+        description: Days of the week on which the store was to carry the item.
+        data_type: bigint
+      - name: available_days
+        description: Listed days on which the item could be bought. Sales say nothing about the others.
+        data_type: bigint
+      - name: sold_out_days
+        description: The available days that ended with nothing left, so more might have been sold.
+        data_type: bigint
+      - name: unreported_days
+        description: Days whose sales have not reached AX.
+        data_type: bigint
+      - name: weekly_units_sold
+        description: Units sold in the week, tills and web orders.
+        data_type: bigint
+      - name: settled_on
+        description: The first night that knew the week as it is now. A backtest uses only what was settled in its time.
+        data_type: date
+        data_tests: [not_null]
+
   - name: demand_season
     description: How each category sold through the 52 weeks before a snapshot, as known then.
     config:

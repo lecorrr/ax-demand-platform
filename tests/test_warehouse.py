@@ -11,7 +11,7 @@ from support import Chain
 from axdemand.errors import WarehouseError
 from axdemand.simulator import judge
 
-LAST = date(2026, 3, 30)
+EARLIER, LAST = date(2026, 3, 23), date(2026, 3, 30)
 SNAPSHOT_TABLES = ("demand_features", "demand_season", "promotion_plan")
 
 
@@ -133,6 +133,24 @@ def test_a_snapshot_is_the_same_whenever_it_is_built(built: Chain, built_earlier
     for table in SNAPSHOT_TABLES:
         rows, different = differences(built_earlier, built, table)
         assert (rows > 0, different) == (True, 0), table
+
+
+def test_a_week_is_settled_from_the_night_that_knew_it_as_it_is_now(
+    built: Chain, built_earlier: Chain
+) -> None:
+    """A backtest that stands on an earlier night is given the weeks settled by then. Were one of
+    them different from what that night knew, it would look into the future."""
+    settled = f"select * from other.demand_targets where settled_on <= '{EARLIER}'"
+    with side_by_side(built_earlier, built) as connection:
+        ((known, same, different),) = connection.execute(
+            f"""
+            select
+                (select count(*) from one.demand_targets), (select count(*) from ({settled})),
+                (select count(*) from ({settled} except select * from one.demand_targets))
+            """
+        ).fetchall()
+    assert different == 0
+    assert 0 < same < known, "and a week has changed since"
 
 
 def test_the_newest_snapshot_is_what_the_facts_say_tonight(built: Chain) -> None:
