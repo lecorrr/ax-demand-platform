@@ -4,6 +4,7 @@ It is made and changed by an administrator. The platform reads it with a login o
 select and see change tracking, and nothing else.
 """
 
+import json
 import logging
 from collections.abc import Iterator
 from dataclasses import replace
@@ -24,6 +25,7 @@ from axdemand.sources.ax import BATCH_ROWS, SqlServerAx, SqlServerDatabase
 log = logging.getLogger(__name__)
 
 BULK_TIMEOUT_S = 300
+PART_ROWS = 50_000
 
 
 class AxStandIn:
@@ -49,7 +51,7 @@ class AxStandIn:
                     params={"after": BEFORE_ALL, "now": night},
                 ).to_arrow_reader(BATCH_ROWS)
                 cursor.bulkcopy_arrow(
-                    f"dbo.{table.name}", rows, batch_size=50_000, timeout=BULK_TIMEOUT_S,
+                    f"dbo.{table.name}", rows, batch_size=PART_ROWS, timeout=BULK_TIMEOUT_S,
                     table_lock=True,
                 )  # fmt: skip
                 log.info("stand-in AX: %s loaded", table.name)
@@ -126,8 +128,13 @@ class AxStandIn:
                     " the chain: run `axd sim load-sqlserver`"
                 )
             for table in self._tables:
-                for operation, rows in _rounds(journal, table, night):
-                    cursor.executemany(_statement(table, operation), rows)
+                for operation, rows in _changes(journal, table, night):
+                    if operation == "D":
+                        # In one statement: an archive has millions of rows, and with one for each
+                        # the server would need a lock for each and run out of memory.
+                        cursor.execute(_deletion(table), (json.dumps([row[0] for row in rows]),))
+                    else:
+                        cursor.executemany(_statement(table, operation), rows)
                 if changes_are_lost and table.load == "changes":
                     # What is left when the clean-up has run: no change is remembered.
                     cursor.execute(f"alter table dbo.[{table.name}] disable change_tracking")
@@ -160,10 +167,10 @@ def _create_table(table: Table, reader: str) -> Iterator[str]:
 Rows = list[tuple[object, ...]]
 
 
-def _rounds(
+def _changes(
     journal: duckdb.DuckDBPyConnection, table: Table, night: date
 ) -> Iterator[tuple[str, Rows]]:
-    """A night's changes: the first change of every row, then the second, and so on."""
+    """A night's changes in parts: the first change of every row, then the second, and so on."""
     found = journal.execute(
         f"""
         select
@@ -178,20 +185,25 @@ def _rounds(
         order by round, op, RECID
         """,  # noqa: S608
         {"night": night},
-    ).fetchall()
-    names = [column.name for column in table.columns]
-    for (_, operation), changes in groupby(found, key=itemgetter(0, 1)):
-        rows = [change[2:] for change in changes]
-        if operation == "D":
-            rows = [(row[names.index("RECID")],) for row in rows]
-        yield operation, rows
+    )
+    recid = [column.name for column in table.columns].index("RECID")
+    while part := found.fetchmany(PART_ROWS):
+        for (_, operation), changes in groupby(part, key=itemgetter(0, 1)):
+            rows = [change[2:] for change in changes]
+            yield operation, [(row[recid],) for row in rows] if operation == "D" else rows
+
+
+def _deletion(table: Table) -> str:
+    """The statement that deletes rows; its parameter is a list of their RECIDs in JSON."""
+    return (
+        f"delete t from dbo.[{table.name}] as t"
+        " inner join openjson(?) with (RECID bigint '$') as gone on gone.RECID = t.RECID"
+    )
 
 
 def _statement(table: Table, operation: str) -> str:
-    """The statement that makes one kind of change; its parameters are a row, or a RECID."""
+    """The statement that inserts or updates a row; its parameters are the row."""
     names = [f"[{column.name}]" for column in table.columns]
-    if operation == "D":
-        return f"delete from dbo.[{table.name}] where RECID = ?"  # noqa: S608
     if operation == "I":
         return (
             f"insert into dbo.[{table.name}] ({', '.join(names)})"  # noqa: S608

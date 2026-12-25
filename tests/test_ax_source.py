@@ -19,6 +19,7 @@ from support import Chain, service
 
 from axdemand.contracts import COMPANY, Column, Table, ax_tables
 from axdemand.errors import ContractError, SourceError
+from axdemand.simulator import sqlserver
 from axdemand.simulator.faults import FAULTS, begin_next_night
 from axdemand.simulator.replay import ReplayAx
 from axdemand.simulator.sqlserver import AxStandIn
@@ -83,10 +84,12 @@ def _administer(database: str, *statements: str) -> None:
 @pytest.fixture(
     params=["replay", pytest.param("sqlserver", marks=pytest.mark.sqlserver)],
 )
-def ax(request: pytest.FixtureRequest, chain: Chain) -> Ax:
+def ax(request: pytest.FixtureRequest, chain: Chain, monkeypatch: pytest.MonkeyPatch) -> Ax:
     platform = chain.platform
     if request.param == "replay":
         return Ax(ReplayAx(platform.world, platform.clock), platform.world, None)
+    # A night of this chain is written in parts too.
+    monkeypatch.setattr(sqlserver, "PART_ROWS", 100)
     return _on_sql_server(platform.world)
 
 
@@ -119,8 +122,8 @@ def test_yesterday_and_the_changes_since_make_today(ax: Ax) -> None:
         rows = {table.name: rows_of(snapshot, table) for table in TRACKED}
         since = snapshot.position.version
     operations: set[str] = set()
-    for _ in range(3):
-        ax.next_night()
+    for fault in (None, None, "archived-papers"):
+        ax.next_night(fault)
         with ax.source.snapshot() as snapshot:
             assert snapshot.position.version > since
             for table in TRACKED:
