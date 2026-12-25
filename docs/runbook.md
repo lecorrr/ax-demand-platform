@@ -1,0 +1,228 @@
+# Runbook
+
+What to do about each trouble the platform can report. `axd incidents show NUMBER` names the
+section, the owner and the first rows; the table `main_checks.<check>` in the warehouse has up to
+500 of them. A critical incident about the data keeps the dataset, the model and the forecast from
+being published. A warning does not.
+
+An incident ends by itself on the night its check passes again. Nobody has to close it.
+
+| To | Run |
+| -- | --- |
+| see what is open, and how far each part is | `axd status` |
+| say that you look into it | `axd incidents acknowledge NUMBER --note "asked the AX team"` |
+| run the night again | `axd night` |
+| only rebuild the warehouse | `axd night --job nightly` |
+| publish the week after a fix, on any day | `axd night --job monday` |
+| publish although a check still fails | `axd incidents resolve NUMBER --note "why it will do"`, then `axd night --job publish` |
+
+All of these are safe to repeat. A night that is landed is not read a second time, and files that
+are published do not change. The last one is for a difference that is known and small: the reason
+stays in the book, and the next build that finds it again opens a new incident that refers to it.
+
+## The data
+
+### stock-differs-from-ax
+
+*Critical.* The stock restored from movements is not the balance in `INVENTSUM`.
+
+- **It means** that one of the two is wrong, or that a kind of movement is counted twice or not at
+  all. A planner would see stock that is not there, and out-of-stock days would be wrong.
+- **Check** `axd explain STORE ITEM DAY` for a series from the sample and compare it with the
+  transactions of the item in AX. Its last line has both balances, and a till sale says so when AX's
+  ledger has another number for its statement. One item in one place is a document. Many items in
+  one store are a statement or a count. Everything everywhere is our reading: look for a new movement
+  code.
+- **Fix** a drifted balance in AX with its consistency check for inventory (Organization
+  administration, Periodic, Database), which recalculates it. A wrong document is reversed in AX. A
+  mistake in how we read is a change to `int_movement_versions`, with a unit test of the case.
+- **It worked** when the next build closes the incident.
+
+### tills-differ-from-ledger
+
+*Critical.* A posted statement or a web order has other units in the ledger than at the till.
+
+- **It means** most often that a statement was posted twice, or that lines were added to it after
+  it was posted. Sales are counted from the tills, so they are right; the stock is not.
+- **Check** the statement number in the sample in AX: how many sales orders did it make, and when?
+- **Fix** it in AX by reversing the extra order. Both the posting and its reversal stay in the
+  ledger and cancel out here.
+- **It worked** when this incident and usually a *stock-differs-from-ax* close together.
+
+### unknown-code
+
+*Critical.* A movement has a reference category, or a status, that the seeds do not explain.
+
+- **It means** that the chain has started something new in AX (production, kits, projects). The
+  movement counts in the stock, because goods did move, but nobody has said what it is.
+- **Check** the document in the sample with the people who use that part of AX. Is it a sale, does
+  the item leave for good, can it be sold in the meantime?
+- **Fix**: add the code to `warehouse/seeds/movement_types.csv` with its source. If it is a sale,
+  `int_movement_versions` and `int_sale_versions` need a rule and a unit test.
+- **It worked** when `axd night --job nightly` closes the incident. No history is lost: the
+  warehouse is made from the lake each time, so the past gets the new meaning too.
+
+### unknown-place-or-item
+
+*Critical.* A movement or a sale names a store or an item that is not in the master data.
+
+- **It means** that a table was landed incompletely, or that the item was deleted in AX.
+- **Check** whether `RETAILCHANNELTABLE`, `INVENTDIM` or `INVENTTABLE` has the row in AX now, and
+  `axd verify` for a damaged file in the lake.
+- **Fix**: a row that is there now comes with the next landing. A deleted item has to be restored in
+  AX, since its history still refers to it.
+
+### fractional-quantity
+
+*Critical.* A quantity is not a whole number.
+
+- **It means** an item sold by the metre or in packs, or a mistake in a document. The platform
+  counts pieces and rounds, so the units of this item are wrong.
+- **Fix** the document in AX if it is a mistake. Otherwise the item needs a unit of its own, which
+  this version does not have: leave the item out of the assortment feed until it does.
+
+### negative-stock
+
+*Warning.* The restored stock of a series is below zero on some of the last seven days.
+
+- **It means** that something was sold which AX never received: a delivery that is not posted yet, a
+  transfer to the wrong store, a till that scanned the wrong item. Such a day counts as in stock,
+  because something was sold.
+- **Check** `axd explain STORE ITEM DAY`. A receipt that comes a day or two later is normal.
+- **Fix** what is older than a few days with the store: a count puts it right.
+
+### store-did-not-report
+
+*Warning.* The tills of a store have not been heard from for a business day.
+
+- **It means** that sales of that day are unknown, not zero. The day is marked *not reported* and
+  left out of features and outcomes, so no forecast learns that nobody came.
+- **Check** whether the store was closed, or its till server has no connection.
+- **Fix** the connection. The receipts come with their own date and fill the day in.
+
+### statement-not-posted
+
+*Warning.* A statement is open for more than three days.
+
+- **It means** that AX still counts goods that were sold, and orders too little for the store. The
+  stock here is right: it takes the sale from the till.
+- **Fix**: the back office posts the statement, or says what blocks it.
+
+### unusual-volume
+
+*Warning.* Yesterday's units per store are under 40% or over 250% of the same weekday lately.
+
+- **It means** a holiday, a promotion, a price mistake, or half a landing. Black Friday is fine.
+- **Check** `axd status` and the rows of the last landing in Dagster first, then the calendar.
+- **Fix** nothing if the day was special. A price mistake goes to commerce the same hour.
+
+### sold-but-not-listed
+
+*Warning.* A store sold an item that its assortment does not have.
+
+- **It means** that the assortment in AX is behind the store. The forecast covers what is listed,
+  so this item is not planned for.
+- **Fix** the assortment with commerce, or accept it for goods that are being sold off.
+
+## The models
+
+### model-failed
+
+*Critical.* A dbt model could not be built, or one of its unit tests failed.
+
+- **It means** that the tables from the night before are still there, and nothing newer.
+- **Check** the message in `axd incidents show NUMBER` and the log it was printed with. After a
+  change to the project it is the change. Without one, a source has values it never had.
+- **Fix** the model, or go back to the last commit. Run `axd night --job nightly`.
+
+### model-rule-broken
+
+*Critical.* A model breaks a promise about itself: its grain, a column that is never empty, a value
+that is not in the list.
+
+- **It means** that whoever joins the model would count rows twice, or miss some.
+- **Check** the rows in `main_checks`. Two rows for one key usually come from a join that matches
+  more than once since a source changed.
+- **Fix** the model, not the test. The grain is what others rely on.
+
+## The steps of a night
+
+### ax-not-landed
+
+*Critical.* AX could not be read.
+
+- **It means** that everything is as of the last landing. Nothing is lost: SQL Server keeps the
+  changes for the days its change tracking is set to, and the next landing takes them all.
+- **Check** the message. *Cannot connect* is the network, the server or the password. *AX is not as
+  contracts/ax.toml says* names the table or column that has changed in AX. *Change tracking is off*
+  is a setting of the database, see `ax-assumptions.md`.
+- **Fix** it and run `axd night`. Dagster has tried three times by itself, over eight minutes.
+- **If it takes longer than the retention**, the next landing reads the tables whole and says so
+  in the manifest. That is slower and just as right, except that deletions carry the date of that
+  landing.
+
+### carrier-down
+
+*Warning*, or *critical* on the very first landing. The carrier's API does not answer.
+
+- **It means** that expected arrivals are as of the last answer. No feature is made from them, so
+  the night goes on.
+- **Fix**: nothing for a day. After that, ask the carrier. The next landing brings what changed
+  meanwhile.
+
+### warehouse-not-built
+
+*Critical.* dbt stopped before it got to the models, or a build did not come to its end.
+
+- **It means** that the tables may be of two nights. `axd status` says *not to its end*, and nothing is
+  published from them.
+- **Check** the log printed with the failure. *Another process is writing to* means that a second
+  build has waited for the first for an hour. *Could not set lock on file* means that a program has had
+  the warehouse open for more than half a minute: close it. A full disk says so. After a power cut there
+  is no log and nothing to look for.
+- **Fix** the cause and run `axd night`. `data/warehouse.duckdb` may be deleted at any time, because it
+  is made from the lake. `data/lake` may not: AX cannot say again what it knew then.
+
+### dataset-not-published
+
+*Critical.* The dataset for data science could not be published.
+
+- **It means** that data science still has last week's, which stays as it was.
+- **Check** the message:
+  - *nothing is published while critical incidents are open*: work on those first.
+  - *published snapshots would change*: the features of an earlier week came out different from what
+    a model was trained on. Usually somebody edited a feature model. Undo it, or publish a new
+    version of the contract (see `changing-models.md`).
+  - *there is no snapshot yet*: the first one needs a year of history behind it.
+- **Fix** it and run `axd night --job publish`.
+
+### model-not-trained
+
+*Warning.* No model could be trained.
+
+- **It means** that the forecast is made with the model that was in use before, or with the
+  planner's rule.
+- **Check** the message, and whether the MLflow server answers. Too little history is no failure:
+  the planner's rule is used, and the run in Dagster says why.
+- **Fix** it and run `axd night --job publish`.
+
+### forecast-not-published
+
+*Critical for data science only.* The forecast of the week is missing.
+
+- **It means** that planners still see last week's. It covers 52 weeks, so they can work with it.
+- **Check** the message.
+  - *MLflow:* means that nobody can say which model is in use. A forecast cannot be replaced once it is
+    published, so none is made without knowing.
+  - *The model was trained on other features* means that the code has changed since: `axd night --job
+    monday` trains again, `axd model rule` does without a model.
+- **Fix** it and run `axd night --job publish`.
+
+## A model that forecasts badly
+
+Not an incident, because no check can know. When planners say so, compare the runs in MLflow, then
+go back with `axd model use VERSION`, or do without a model with `axd model rule`. Your choice stands
+whatever later trainings say, until `axd model auto`.
+
+A published forecast does not change, so the choice shows from the next Monday on. Until then
+planners can work with last week's, which covers this week too.

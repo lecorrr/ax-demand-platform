@@ -5,10 +5,11 @@ import shlex
 from pathlib import Path
 
 import pytest
-from support import project_file
+from support import Chain, project_file
 
 from axdemand.cli import _parser
 from axdemand.config import PREFIX, Settings
+from axdemand.quality.steps import STEPS
 
 PAGES = sorted([*project_file().glob("*.md"), *project_file("docs").rglob("*.md")])
 SETTINGS = {PREFIX + name.upper() for name in Settings.model_fields}
@@ -106,6 +107,17 @@ def test_make_explains_every_target_it_has() -> None:
     targets = set(re.findall(r"^([a-z-]+):", makefile, re.MULTILINE)) - {"help"}
     explained = re.findall(r'^\t@echo "([a-z, -]+?)  ', makefile, re.MULTILINE)
     assert {name for line in explained for name in line.split(", ")} == targets
+
+
+def test_every_trouble_has_its_section_in_the_runbook(built: Chain) -> None:
+    """And every section belongs to a trouble that can happen."""
+    sections = set(re.findall(r"^### (.+)$", text_of("docs", "runbook.md"), re.MULTILINE))
+    checks = built.platform.warehouse.manifest["nodes"].values()
+    named = {node["config"].get("meta", {}).get("runbook") for node in checks} - {None}
+    # The two that warehouse.py names itself.
+    assert sections == named | {step.runbook for step in STEPS} | {
+        "model-failed", "model-rule-broken",
+    }  # fmt: skip
 
 
 def test_every_setting_is_in_the_example_and_nothing_else() -> None:

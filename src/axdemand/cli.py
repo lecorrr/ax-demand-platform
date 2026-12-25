@@ -129,13 +129,13 @@ def night(platform: Platform, arguments: Arguments) -> int:
 
 
 def _failed(platform: Platform, run: "Run") -> int:
-    """Say what went wrong. Returns the exit code."""
+    """Say what went wrong and what to do about it. Returns the exit code."""
     for failure in run.failures:
         print(failure)
     for incident in platform.incidents.open():
         print(_one_line(incident))
         if incident.is_critical:
-            print(f"  {incident.message}")
+            print(f"  {incident.message}\n  {_remedy(incident)}")
     print(f"all that dbt said: {run.output}")
     return 1
 
@@ -199,6 +199,10 @@ def _one_line(incident: Incident) -> str:
     return f"#{incident.id} {kind} {incident.check} ({incident.owner}), {since}{end}"
 
 
+def _remedy(incident: Incident) -> str:
+    return f"what to do: docs/runbook.md#{incident.runbook}"
+
+
 def incidents_list(platform: Platform, arguments: Arguments) -> int:
     found = platform.incidents.all() if arguments.all else platform.incidents.open()
     for incident in found:
@@ -211,6 +215,7 @@ def incidents_list(platform: Platform, arguments: Arguments) -> int:
 def incidents_show(platform: Platform, arguments: Arguments) -> int:
     incident, events = platform.incidents.get(arguments.number)
     print(_one_line(incident))
+    print(_remedy(incident))
     if incident.returned_after is not None:
         print(f"the same check failed in #{incident.returned_after} not long before")
     print(incident.message)

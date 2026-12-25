@@ -1,7 +1,7 @@
 """Each trouble the invented chain can have, and what the platform makes of it.
 
-That they are noticed, by whom, that nothing is published meanwhile, and that harmless ones do not
-raise an alarm.
+docs/runbook.md tells people what to do about them. Here is that they are noticed, by whom, that
+nothing is published meanwhile, and that harmless ones do not raise an alarm.
 """
 
 import re
@@ -45,7 +45,7 @@ def test_a_statement_posted_twice_is_found_in_sales_and_in_stock(ordinary: Chain
     assert set(findings) == {"till_sales_match_the_ledger", "restored_stock_matches_ax"}
     for row in findings["till_sales_match_the_ledger"].sample:
         assert int(row["ledger_units"]) == 2 * int(row["till_units"])
-    # A row of the sample leads to the document.
+    # The runbook sends people to `axd explain` with a row of the sample.
     row = findings["restored_stock_matches_ax"].sample[0]
     day = ordinary.platform.night - timedelta(days=1)
     said = "\n".join(

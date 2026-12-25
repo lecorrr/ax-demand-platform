@@ -1,7 +1,7 @@
 """Troubles for the invented chain. Each happens in AX or at the carrier before a landing.
 
 They change the journal, so the replay and the SQL Server stand-in show the same trouble. What the
-platform should make of each one is checked in tests/test_faults.py.
+platform should make of each one is written in docs/runbook.md and checked in tests/test_faults.py.
 """
 
 from collections.abc import Callable

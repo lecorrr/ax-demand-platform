@@ -78,7 +78,9 @@ def test_a_landed_file_that_was_changed_is_found(axd: Axd, chain: Chain, tmp_pat
     assert (code, "INVENTSUM" in said) == (1, True)
 
 
-def test_a_night_with_wrong_data_fails_and_says_why(axd: Axd, chain: Chain, tmp_path: Path) -> None:
+def test_a_night_with_wrong_data_fails_and_says_what_to_do(
+    axd: Axd, chain: Chain, tmp_path: Path
+) -> None:
     chain.land()
     chain.next_night("unknown-code")
     another = Finding("old_rule", True, False, "logistics", "carrier-down", 1, "it is late", [])
@@ -86,13 +88,15 @@ def test_a_night_with_wrong_data_fails_and_says_why(axd: Axd, chain: Chain, tmp_
     code, said = axd("night", "--job", "monday")
     assert code == 1
     assert "warehouse: axdemand.platform.ChecksFailed: critical checks failed: ledger_codes" in said
-    # What is wrong stands under the incident it is about.
+    # What to do stands under the incident it is about.
     assert (
         """
 #1 CRITICAL old_rule (logistics), since 2026-03-03
   it is late
+  what to do: docs/runbook.md#carrier-down
 #2 CRITICAL ledger_codes_are_known (demand_data), since 2026-03-03
   1 row breaks this rule
+  what to do: docs/runbook.md#unknown-code
 """
         in said
     )

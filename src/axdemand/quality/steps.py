@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Step:
-    """A step as the incident book knows it."""
+    """A step as the incident book knows it. `runbook` is a section of docs/runbook.md."""
 
     name: str
     runbook: str

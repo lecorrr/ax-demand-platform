@@ -5,8 +5,8 @@
 A red test in a log says that something is wrong now. It does not say since when, whose it is, whether
 somebody looks into it, or whether it is the same as last week.
 
-**Decision.** Every check has a severity and an owner. A failure opens an incident in a small SQLite
-book, later nights add to it, and the first night the check passes ends it.
+**Decision.** Every check has a severity, an owner and a section in the runbook. A failure opens an
+incident in a small SQLite book, later nights add to it, and the first night the check passes ends it.
 While a critical incident about the data is open, neither dataset nor forecast is published. Somebody
 can end one by hand with a reason. If it comes back within two weeks it refers to the one before.
 
