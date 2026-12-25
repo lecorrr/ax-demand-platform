@@ -36,6 +36,7 @@ def test_without_settings_the_invented_chain_runs_inside_the_project(env_file: P
         ({"AXD_AX_PORT": "0"}, "AXD_AX_PORT: Input should be greater than or equal to 1"),
         ({"AXD_AX_PORT": "65536"}, "AXD_AX_PORT: Input should be less than or equal to 65535"),
         ({"AXD_AX_PORT": "sql"}, "AXD_AX_PORT: Input should be a valid integer"),
+        ({"AXD_MODEL_THREADS": "0"}, "AXD_MODEL_THREADS: Input should be greater than"),
         ({"AXD_DAYS_BEFORE_FIRST_SNAPSHOT": "27"}, "AXD_DAYS_BEFORE_FIRST_SNAPSHOT: Input should"),
         ({"AXD_AX": "sqlserver"}, "AXD_AX=sqlserver needs AXD_AX_PASSWORD"),
         ({"AXD_CLOCK": "system"}, "AXD_AX=replay lives in the invented chain"),
@@ -65,8 +66,8 @@ def test_every_wrong_setting_is_named_at_once(
     env_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("AXD_AX_PORT", "sql")
-    monkeypatch.setenv("AXD_CLOCK", "wall")
-    with pytest.raises(ConfigError, match=r"AXD_AX_PORT: .*; AXD_CLOCK: "):
+    monkeypatch.setenv("AXD_MODEL_THREADS", "many")
+    with pytest.raises(ConfigError, match=r"AXD_AX_PORT: .*; AXD_MODEL_THREADS: "):
         load_settings(env_file)
 
 

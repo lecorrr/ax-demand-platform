@@ -11,9 +11,9 @@ from pathlib import Path
 import pytest
 from support import Chain
 
-from axdemand.errors import LandingError, QualityError
+from axdemand.errors import DatasetError, LandingError, QualityError
 from axdemand.quality import Event, Incidents
-from axdemand.quality.steps import BUILD
+from axdemand.quality.steps import BUILD, FORECAST, TRAIN
 from axdemand.warehouse import Finding
 
 MONDAY = date(2026, 3, 2)
@@ -185,6 +185,24 @@ def test_asking_for_a_wrong_night_is_no_trouble_with_the_data(chain: Chain) -> N
         with pytest.raises(LandingError, match=f"night {wrong} cannot be landed"):
             chain.platform.land_carrier(wrong)
     assert chain.open_incidents() == {}
+
+
+def test_a_trouble_with_the_data_blocks_and_one_with_the_model_does_not(chain: Chain) -> None:
+    platform = chain.platform
+    platform.warehouse.begin_build()
+    platform.warehouse.end_build(platform.night)
+    for step in (TRAIN, FORECAST):
+        with pytest.raises(ValueError, match="out of luck"), platform.step(step):
+            raise ValueError("out of luck")
+    assert set(chain.open_incidents()) == {TRAIN.name, FORECAST.name}
+    platform.require_sound_data()
+    with pytest.raises(ValueError, match="out of disk"), platform.step(BUILD):
+        raise ValueError("out of disk")
+    with pytest.raises(DatasetError, match="#3 the warehouse is built"):
+        platform.require_sound_data()
+    with platform.step(BUILD):
+        pass
+    platform.require_sound_data()
 
 
 def test_a_step_that_failed_says_so_with_its_reason(chain: Chain) -> None:

@@ -31,9 +31,9 @@ class Chain:
     platform: Platform
 
     @classmethod
-    def at(cls, folder: Path) -> "Chain":
-        settings = Settings(data_dir=folder, days_before_first_snapshot=HISTORY_DAYS)
-        return cls(Platform(settings))
+    def at(cls, folder: Path, **settings: Any) -> "Chain":
+        usual = {"days_before_first_snapshot": HISTORY_DAYS, "model_threads": 1}
+        return cls(Platform(Settings(data_dir=folder, **{**usual, **settings})))
 
     def copy_to(self, folder: Path) -> "Chain":
         """The same chain at the same moment, free to go another way."""

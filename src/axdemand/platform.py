@@ -18,6 +18,7 @@ from axdemand.config import Settings
 from axdemand.contracts import ax_tables
 from axdemand.datasets import (
     DATASET,
+    FORECAST,
     Provenance,
     PublishedDataset,
     PublishedManifest,
@@ -29,17 +30,22 @@ from axdemand.errors import (
     SourceError,
     WrongNight,
 )
+from axdemand.folders import folder_lock
 from axdemand.landing import Lake, Manifest, land_ax, land_carrier
+from axdemand.ml.forecasting import Training, publish_forecast, train
 from axdemand.ml.registry import ModelRegistry
 from axdemand.nights import Clock, SystemClock, tonight
 from axdemand.quality import Incidents, steps
-from axdemand.quality.steps import LAND_AX, LAND_CARRIER, PUBLISH, Missed, Step
+from axdemand.quality.steps import LAND_AX, LAND_CARRIER, PUBLISH, TRAIN, Missed, Step
 from axdemand.simulator.carrier_api import CarrierStandIn
 from axdemand.simulator.replay import ReplayAx
 from axdemand.simulator.world import SimulatedClock, World
 from axdemand.sources.ax import AxSource, SqlServerAx, SqlServerDatabase
 from axdemand.sources.carrier import CarrierClient
 from axdemand.warehouse import Finding, Warehouse, findings
+
+FORECAST_VERSION = 1
+TRAINING_TIMEOUT_S = 3600
 
 
 class Platform:
@@ -145,6 +151,32 @@ class Platform:
                 self.warehouse, self.contract, self.published, provenance
             )
 
+    def train(self) -> Training | Missed:
+        """Train a model on the newest dataset and decide whether it is used.
+
+        Whatever goes wrong here, the forecast can be made with what was in use before. A second
+        training waits: it would register the same model twice.
+        """
+        folder = self.settings.data_dir / "mlflow"
+        try:
+            with self.step(TRAIN, (Exception,)), folder_lock(folder, wait_s=TRAINING_TIMEOUT_S):
+                as_of = self.dataset.newest()
+                threads = self.settings.model_threads
+                return train(self.dataset, as_of, self.registry, threads=threads, code=self.code)
+        except Exception as error:  # noqa: BLE001  # the incident has it
+            return Missed(str(error))
+
+    def forecast(self) -> PublishedManifest:
+        """Publish the forecast of the newest dataset."""
+        with self.step(steps.FORECAST):
+            return publish_forecast(
+                self.dataset,
+                self.forecasts,
+                self.dataset.newest(),
+                self.registry.champion(),
+                Provenance(self.clock.now(), {"code": self.code}),
+            )
+
     # What is published ------------------------------------------------------------------------
 
     @property
@@ -159,6 +191,10 @@ class Platform:
     @property
     def dataset(self) -> PublishedDataset:
         return PublishedDataset(self.published, DATASET, self.contract.version)
+
+    @property
+    def forecasts(self) -> PublishedDataset:
+        return PublishedDataset(self.published, FORECAST, FORECAST_VERSION)
 
     def _made_from(self) -> dict[str, str]:
         """How far each source was read, and with which code."""

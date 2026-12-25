@@ -1,12 +1,14 @@
-"""The weekly work of data science: train a model, judge it, and use it if it is better."""
+"""The two weekly steps of data science: train and judge a model, and publish a forecast."""
 
 import json
 import logging
 from dataclasses import dataclass
 from datetime import date
 
-from axdemand.datasets import PublishedDataset
-from axdemand.errors import TooLittleHistory
+import pyarrow as pa
+
+from axdemand.datasets import Provenance, PublishedDataset, PublishedManifest
+from axdemand.errors import ForecastError, TooLittleHistory
 from axdemand.ml.backtest import (
     MODEL,
     PROMOTIONS,
@@ -16,7 +18,7 @@ from axdemand.ml.backtest import (
     rows_known_on,
     run_backtest,
 )  # fmt: skip
-from axdemand.ml.design import FEATURES, read_dataset
+from axdemand.ml.design import FEATURES, design, read_dataset
 from axdemand.ml.model import PARAMETERS, ROUNDS, PromotionModel
 from axdemand.ml.registry import ModelRegistry, RegisteredModel
 
@@ -74,3 +76,39 @@ def _verdict(backtest: Backtest) -> str:
     model, rule = (backtest.score(method, PROMOTIONS).wape for method in (MODEL, RULE))
     verdict = "is in use" if backtest.model_is_better else "is not used, the rule is as good"
     return f"{verdict}: error in promotion weeks {model:.3f}, planner's rule {rule:.3f}"
+
+
+def publish_forecast(
+    dataset: PublishedDataset,
+    forecasts: PublishedDataset,
+    as_of: date,
+    champion: RegisteredModel | None,
+    provenance: Provenance,
+) -> PublishedManifest:
+    """Forecast every listed series 52 weeks ahead and publish it beside the dataset."""
+    tables = read_dataset(dataset, as_of)
+    rows = design(tables, [as_of])
+    if not len(rows):
+        raise ForecastError(f"the dataset as of {as_of} has no series to forecast")
+    units = rows.rule_units if champion is None else champion.model.forecast(rows)
+    corrected = pa.array(rows.is_promoted & (champion is not None))
+    table = pa.table(
+        {
+            **{
+                name: rows.table[name]
+                for name in ("as_of", "location_id", "item_id", "week_start", "horizon_week")
+            },
+            # Units if the item can be bought all week, not units the stock will allow.
+            "demand_units": pa.array(units),
+            "corrected_by_model": corrected,
+        }
+    )
+    made_from = {
+        "dataset": f"{dataset.name} v{dataset.version} as of {as_of}",
+        "dataset_digest": dataset.manifest(as_of).digest,
+        "model": "planner's rule alone" if champion is None else champion.name,
+        **provenance.made_from,
+    }
+    return forecasts.publish(
+        as_of, {"demand_forecast": table}, Provenance(provenance.published_at, made_from)
+    )

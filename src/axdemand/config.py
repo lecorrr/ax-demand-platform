@@ -47,6 +47,9 @@ class Settings(BaseSettings):
 
     # Empty: a SQLite file in the data folder.
     mlflow_tracking_uri: str = ""
+    # LightGBM is slowest when it has to share its cores, so half of them is the default.
+    model_threads: int = Field(default=max(1, (os.cpu_count() or 2) // 2), ge=1)
+
     # Which commit this is, for the record of published files. The image is built with it.
     commit: str = ""
 

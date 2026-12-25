@@ -29,6 +29,7 @@ log = logging.getLogger(__name__)
 PUBLISHING_TIMEOUT_S = 600
 
 DATASET = "forecast_dataset"
+FORECAST = "demand_forecast"
 
 
 class PublishedTable(BaseModel):

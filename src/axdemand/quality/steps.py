@@ -25,5 +25,9 @@ LAND_AX = Step("AX is landed", "ax-not-landed")
 LAND_CARRIER = Step("the carrier's shipments are landed", "carrier-down", owner="logistics")
 BUILD = Step("the warehouse is built", "warehouse-not-built")
 PUBLISH = Step("the dataset is published", "dataset-not-published", is_about_data=False)
+TRAIN = Step("a model is trained", "model-not-trained", "data_science", is_about_data=False)
+FORECAST = Step(
+    "the forecast is published", "forecast-not-published", "data_science", is_about_data=False
+)
 
-STEPS = (LAND_AX, LAND_CARRIER, BUILD, PUBLISH)
+STEPS = (LAND_AX, LAND_CARRIER, BUILD, PUBLISH, TRAIN, FORECAST)
