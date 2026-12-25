@@ -7,6 +7,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.13,<3.14"
 dependencies = [
+    "numpy>=2.5,<3",
     "pyarrow>=26.0.1,<28",
 ]
 
@@ -73,6 +74,7 @@ type = "layers"
 containers = ["axdemand"]
 exhaustive = true
 layers = [
+    "simulator",
     "contracts | folders | nights",
     "errors",
 ]

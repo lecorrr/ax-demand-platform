@@ -11,3 +11,7 @@ class ContractError(AxDemandError):
 
 class FolderError(AxDemandError):
     """A landed or published folder cannot be written."""
+
+
+class SimulationError(AxDemandError):
+    """The invented chain is not in the state a command needs."""
