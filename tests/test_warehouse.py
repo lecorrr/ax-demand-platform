@@ -10,6 +10,7 @@ import pytest
 from support import Chain
 
 from axdemand.errors import WarehouseError
+from axdemand.explain import explain_day
 from axdemand.quality import Incidents
 from axdemand.simulator import judge
 from axdemand.warehouse import findings
@@ -224,6 +225,81 @@ def test_a_platform_that_starts_later_works_out_the_same_past(built: Chain, chai
     for table in SNAPSHOT_TABLES:
         rows, different = differences(chain, built, table)
         assert (rows > 0, different) == (True, 0), table
+
+
+# One day, explained ----------------------------------------------------------------------------
+
+
+def test_a_day_is_explained_down_to_its_documents(built: Chain) -> None:
+    ((location, item, day),) = built.rows(
+        """
+        select location_id, item_id, stock_day
+        from fct_stock_movement
+        where location_id <> 'DC01'
+        group by all
+        having count(distinct movement_type) > 1 and bool_or(movement_type = 'till sale')
+        order by all
+        limit 1
+        """
+    )
+    first, opening, *moved, closing, last_night = explain_day(
+        built.platform.warehouse, location.lower(), item, day
+    )
+    assert first.startswith(f"{item} in {location} on {day}: ")
+    assert opening.endswith(" at opening")
+    assert closing.endswith(" at closing")
+    assert " last night, against " in last_night
+    assert any("till sale ST-" in line for line in moved)
+    units = [int(line.split()[0]) for line in [opening, *moved]]
+    assert sum(units) == int(closing.split()[0])
+
+
+def test_a_sale_that_ax_has_not_heard_of_is_said_to_be_one(chain: Chain) -> None:
+    """Whoever compares the stock with AX on screen has to know about it."""
+    # Sunday's statement of the first store is posted on Wednesday. Until then no receipt names it.
+    chain.land()
+    chain.build()
+    ((location, item, day, restored, ax, waiting),) = chain.rows(
+        """
+        select m.location_id, m.item_id, m.stock_day, b.restored_units, b.ax_units,
+            b.units_not_posted
+        from fct_stock_movement as m
+        join int_stock_against_ax as b using (location_id, item_id)
+        where m.movement_type = 'till sale' and m.document_id is null
+        order by all
+        limit 1
+        """
+    )
+    assert (restored, waiting > 0) == (ax - waiting, True)
+    lines = list(explain_day(chain.platform.warehouse, location, item, day))
+    assert any("till sale" in line and line.endswith("; not in AX's ledger yet") for line in lines)
+    assert (
+        lines[-1].split()
+        == (
+            f"{restored} last night, against {ax} in AX, which has yet to take off {waiting} sold"
+        ).split()
+    )
+
+
+def test_a_day_without_stock_says_what_it_cost(built: Chain) -> None:
+    ((location, item, day),) = built.rows(
+        """
+        select location_id, item_id, first_day
+        from fct_stockout
+        where estimated_missed_units > 1
+        order by all
+        limit 1
+        """
+    )
+    lines = list(explain_day(built.platform.warehouse, location, item, day))
+    assert "out_of_stock" in lines[0]
+    assert lines[-2].startswith(f"out of stock from {day} to ")
+    assert "units were missed" in lines[-2]
+
+
+def test_a_day_nobody_knows_anything_about_is_an_error(built: Chain) -> None:
+    with pytest.raises(WarehouseError, match="nothing is known about TVS-99999 in S001"):
+        list(explain_day(built.platform.warehouse, "S001", "TVS-99999", EARLIER))
 
 
 def test_reading_while_the_warehouse_is_built_is_an_error_and_not_a_crash(chain: Chain) -> None:
