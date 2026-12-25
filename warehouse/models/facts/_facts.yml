@@ -49,3 +49,33 @@ models:
       - name: net_sales_uah
         description: Sales without VAT, returns taken off, in hryvnias.
         data_type: numeric(18, 2)
+
+  - name: fct_store_day
+    description: >
+      Every day since a store opened: whether its tills were heard from, and whether its statement is
+      posted. It tells a day without sales from a day without a report.
+    config:
+      group: demand_data
+      contract: {enforced: true}
+      meta:
+        fact: store reporting
+        grain: [location_id, business_day]
+        measures: [is_reported]
+    data_tests:
+      - one_row_per:
+          arguments: {columns: [location_id, business_day]}
+    columns:
+      - *location_id
+      - *business_day
+      - name: is_reported
+        description: Whether anything has come from the store's tills for that day.
+        data_type: boolean
+      - name: reported_on
+        description: The first night that knew it.
+        data_type: date
+      - name: statement_id
+        description: The store's statement for the day, once it is calculated.
+        data_type: string
+      - name: statement_posted_on
+        description: When the statement was posted and the day's sales reached the inventory ledger.
+        data_type: date

@@ -33,6 +33,13 @@
   ({{ day }} + cast({{ number }} as integer))
 {%- endmacro %}
 
+{# Every day from the first to the last, as rows of one column `day`. #}
+{% macro all_days(first, last) %}{{ return(adapter.dispatch('all_days', 'axdemand')(first, last)) }}{% endmacro %}
+
+{% macro default__all_days(first, last) -%}
+  select cast(unnest(generate_series({{ first }}, {{ last }}, interval 1 day)) as date) as day
+{%- endmacro %}
+
 {#
   AX keeps pieces and money in numeric(32,16). Pieces are whole, money has two decimals, and a rate
   has four. The types are written in a way both engines read. The rounding is written out, so that no

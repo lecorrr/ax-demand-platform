@@ -1,0 +1,25 @@
+unit_tests:
+  - name: receipts_say_when_a_store_reported_and_a_statement_speaks_for_a_day_without_any
+    model: int_reported_store_days
+    description: >
+      The 1st has a receipt that came three days late and a statement posted later still. The 2nd has
+      no receipt, and its statement was posted long before anybody watched. The 3rd has no receipt
+      and a statement made while the platform watched. The 4th has one that waits to be posted.
+    given:
+      - input: ref('stg_ax__till_lines')
+        rows:
+          - {location_id: S1, business_day: 2026-01-01, known_from: 2026-01-04}
+          - {location_id: S1, business_day: 2026-01-01, known_from: 2026-01-05}
+      - input: ref('stg_ax__statements')
+        rows:
+          - {location_id: S1, business_day: 2026-01-01, posted_on: 2026-01-09, known_from: 2026-01-09, is_recorded: false}
+          - {location_id: S1, business_day: 2026-01-02, posted_on: 2026-01-09, known_from: 2026-01-09, is_recorded: false}
+          - {location_id: S1, business_day: 2026-01-03, posted_on: null, known_from: 2026-01-06, is_recorded: true}
+          - {location_id: S1, business_day: 2026-01-03, posted_on: 2026-01-08, known_from: 2026-01-08, is_recorded: true}
+          - {location_id: S1, business_day: 2026-01-04, posted_on: null, known_from: 2026-01-07, is_recorded: false}
+    expect:
+      rows:
+        - {location_id: S1, business_day: 2026-01-01, reported_on: 2026-01-04}
+        - {location_id: S1, business_day: 2026-01-02, reported_on: 2026-01-03}
+        - {location_id: S1, business_day: 2026-01-03, reported_on: 2026-01-06}
+        - {location_id: S1, business_day: 2026-01-04, reported_on: 2026-01-07}
