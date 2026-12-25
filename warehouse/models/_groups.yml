@@ -3,3 +3,7 @@ groups:
     owner:
       name: Demand data (data engineering)
       email: demand-data@example.com
+  - name: supply_chain
+    owner:
+      name: Supply Chain planning
+      email: supply-chain@example.com

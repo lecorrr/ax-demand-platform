@@ -51,6 +51,13 @@ def test_every_unit_is_sold_on_the_day_it_was_bought(built: Chain) -> None:
     assert different == 0
 
 
+def test_empty_shelves_are_found_unless_ax_counts_goods_that_are_gone(built: Chain) -> None:
+    ((empty, found, on_paper_only, wrongly),) = built.rows(judge.EMPTY_SHELVES)
+    assert wrongly == 0, "a day must not be called out of stock when something could be bought"
+    assert found + on_paper_only == empty
+    assert found > 0.8 * empty
+
+
 def test_a_day_ends_with_what_it_began_with_and_what_moved(built: Chain) -> None:
     assert (
         built.rows(

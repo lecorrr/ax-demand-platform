@@ -156,3 +156,44 @@ models:
       - name: first_known_on
         description: The first night that knew the movement as it is now. Later than the day after when papers were late.
         data_type: date
+
+  - name: fct_stockout
+    description: >
+      Unbroken runs of days on which a store should have had an item and had nothing to sell. What the
+      shelf lacks while AX still counts it, such as stolen goods, cannot be seen here.
+    config:
+      group: supply_chain
+      contract: {enforced: true}
+      meta:
+        fact: stockouts
+        grain: [location_id, item_id, first_day]
+        measures: [days, usual_units_per_day, estimated_missed_units]
+    data_tests:
+      - one_row_per:
+          arguments: {columns: [location_id, item_id, first_day]}
+    columns:
+      - *location_id
+      - *item_id
+      - name: first_day
+        description: The first day with nothing to sell.
+        data_type: date
+        data_tests: [not_null]
+      - name: last_day
+        description: The last such day so far.
+        data_type: date
+      - name: days
+        description: Length of the run in days.
+        data_type: bigint
+      - name: is_over
+        description: Whether the item came back, or left the assortment, before the last business day.
+        data_type: boolean
+      - name: usual_units_per_day
+        description: >
+          Units sold per day the item could be bought, over the 91 days before. Empty when it could
+          not be bought at all.
+        data_type: numeric(18, 4)
+      - name: estimated_missed_units
+        description: >
+          days times usual_units_per_day. An estimate, and a low one: items run out when they sell
+          better than usual.
+        data_type: numeric(18, 4)

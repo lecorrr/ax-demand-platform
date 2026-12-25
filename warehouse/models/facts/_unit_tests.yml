@@ -1,0 +1,25 @@
+unit_tests:
+  - name: a_stockout_is_one_row_per_unbroken_run
+    model: fct_stockout
+    description: Four units in four days, two days without stock, one day with, one without.
+    given:
+      - input: ref('fct_stock_daily')
+        rows:
+          - {location_id: S1, item_id: X, business_day: 2026-01-01, is_listed: true, availability: in_stock}
+          - {location_id: S1, item_id: X, business_day: 2026-01-02, is_listed: true, availability: in_stock}
+          - {location_id: S1, item_id: X, business_day: 2026-01-03, is_listed: true, availability: in_stock}
+          - {location_id: S1, item_id: X, business_day: 2026-01-04, is_listed: true, availability: sold_out}
+          - {location_id: S1, item_id: X, business_day: 2026-01-05, is_listed: true, availability: out_of_stock}
+          - {location_id: S1, item_id: X, business_day: 2026-01-06, is_listed: true, availability: out_of_stock}
+          - {location_id: S1, item_id: X, business_day: 2026-01-07, is_listed: true, availability: sold_out}
+          - {location_id: S1, item_id: X, business_day: 2026-01-08, is_listed: true, availability: out_of_stock}
+          # Not in the assortment: nothing to sell is as it should be.
+          - {location_id: S2, item_id: X, business_day: 2026-01-08, is_listed: false, availability: out_of_stock}
+      - input: ref('fct_sales_daily')
+        rows:
+          - {location_id: S1, item_id: X, business_day: 2026-01-01, units_sold: 1}
+          - {location_id: S1, item_id: X, business_day: 2026-01-04, units_sold: 3}
+    expect:
+      rows:
+        - {location_id: S1, first_day: 2026-01-05, last_day: 2026-01-06, days: 2, is_over: true, usual_units_per_day: 1.0, estimated_missed_units: 2.0}
+        - {location_id: S1, first_day: 2026-01-08, last_day: 2026-01-08, days: 1, is_over: false, usual_units_per_day: 0.8, estimated_missed_units: 0.8}
