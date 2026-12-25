@@ -33,8 +33,13 @@ axd = "axdemand.cli:main"
 web = [
     "dagster-webserver>=1.13.34,<1.14",
 ]
+# The dbt models on BigQuery: see docs/bigquery.md. The platform itself builds in DuckDB.
+bigquery = [
+    "dbt-bigquery>=1.12.5,<1.13",
+]
 dev = [
     { include-group = "web" },
+    { include-group = "bigquery" },
     "hypothesis>=6.177.1,<7",
     "import-linter>=2.18,<3",
     "mypy>=2.5,<3",
@@ -155,6 +160,7 @@ filterwarnings = [
 ]
 markers = [
     "sqlserver: needs a real SQL Server in AXD_TEST_SQLSERVER",
+    "bigquery: needs the BigQuery emulator in AXD_TEST_BIGQUERY",
     "mlflow: needs an MLflow server in AXD_TEST_MLFLOW",
 ]
 

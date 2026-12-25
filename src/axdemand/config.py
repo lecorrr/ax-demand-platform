@@ -14,8 +14,11 @@ from axdemand.errors import ConfigError
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 ENV_FILE = PROJECT_ROOT / ".env"
 PREFIX = "AXD_"
-# Read by the tests.
-READ_ELSEWHERE = {"AXD_TEST_SQLSERVER", "AXD_TEST_SQLSERVER_PASSWORD", "AXD_TEST_MLFLOW"}
+# Read by warehouse/profiles.yml when dbt is run by hand, and by the tests.
+READ_ELSEWHERE = {
+    "AXD_WAREHOUSE", "AXD_BIGQUERY_PROJECT", "AXD_BIGQUERY_DATASET", "AXD_BIGQUERY_LOCATION",
+    "AXD_TEST_SQLSERVER", "AXD_TEST_SQLSERVER_PASSWORD", "AXD_TEST_BIGQUERY", "AXD_TEST_MLFLOW",
+}  # fmt: skip
 
 
 class Settings(BaseSettings):
@@ -72,6 +75,11 @@ def load_settings(env_file: Path = ENV_FILE) -> Settings:
     unknown = sorted(name for name in given if name.startswith(PREFIX) and name not in known)
     if unknown:
         raise ConfigError(f"no such setting: {', '.join(unknown)}. See .env.example")
+    if given.get("AXD_WAREHOUSE", "duckdb") != "duckdb":
+        raise ConfigError(
+            "AXD_WAREHOUSE is for dbt when it is run by hand, and `axd` builds in DuckDB: unset it."
+            " See docs/bigquery.md"
+        )
     try:
         return Settings(_env_file=env_file)
     except ValidationError as error:

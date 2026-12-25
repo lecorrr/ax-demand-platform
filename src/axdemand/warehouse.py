@@ -48,6 +48,7 @@ class Warehouse:
         """What dbt has to be told besides its arguments."""
         return {
             "AXD_DATA_DIR": str(self.data_dir.resolve()),
+            "AXD_WAREHOUSE": "duckdb",
             "DBT_PROFILES_DIR": str(self.dbt_dir),
             "DBT_TARGET_PATH": str(self.target.resolve()),
             "DBT_LOG_PATH": str((self.target / "logs").resolve()),

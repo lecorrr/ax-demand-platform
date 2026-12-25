@@ -52,7 +52,7 @@ updates:
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: astral-sh/uv
 
-  # SQL Server and MLflow.
+  # SQL Server, MLflow and the BigQuery emulator.
   - package-ecosystem: docker-compose
     directory: /
     schedule:

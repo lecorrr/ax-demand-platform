@@ -1,5 +1,6 @@
+# The target follows AXD_WAREHOUSE. No secrets here: BigQuery uses Application Default Credentials.
 axdemand:
-  target: duckdb
+  target: "{{ env_var('AXD_WAREHOUSE', 'duckdb') }}"
   outputs:
     duckdb:
       type: duckdb
@@ -8,3 +9,13 @@ axdemand:
       threads: 4
       settings:
         preserve_insertion_order: false
+    bigquery:
+      type: bigquery
+      method: oauth
+      project: "{{ env_var('AXD_BIGQUERY_PROJECT', 'set-AXD_BIGQUERY_PROJECT') }}"
+      dataset: "{{ env_var('AXD_BIGQUERY_DATASET', 'axdemand') }}"
+      location: "{{ env_var('AXD_BIGQUERY_LOCATION', 'EU') }}"
+      threads: 8
+      job_execution_timeout_seconds: 900
+      # A guard: no single query may scan more than 100 GB.
+      maximum_bytes_billed: 100000000000

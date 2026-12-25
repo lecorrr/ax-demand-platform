@@ -20,11 +20,22 @@
   cast(timezone('Europe/Kyiv', timezone('UTC', {{ moment }})) as date)
 {%- endmacro %}
 
+{% macro bigquery__kyiv_day(moment) -%}
+  date(timestamp({{ moment }}), 'Europe/Kyiv')
+{%- endmacro %}
+
 {# The first landing, at 05:00 in Kyiv, that sees a change made at this moment. #}
 {% macro first_night_after(moment) %}{{ return(adapter.dispatch('first_night_after', 'axdemand')(moment)) }}{% endmacro %}
 
 {% macro default__first_night_after(moment) -%}
   cast(timezone('Europe/Kyiv', timezone('UTC', {{ moment }})) - interval 5 hour as date) + 1
+{%- endmacro %}
+
+{% macro bigquery__first_night_after(moment) -%}
+  date_add(
+    date(datetime_sub(datetime(timestamp({{ moment }}), 'Europe/Kyiv'), interval 5 hour)),
+    interval 1 day
+  )
 {%- endmacro %}
 
 {# Whole days from the first date to the second. #}
@@ -34,10 +45,18 @@
   ({{ second }} - {{ first }})
 {%- endmacro %}
 
+{% macro bigquery__days_between(first, second) -%}
+  date_diff({{ second }}, {{ first }}, day)
+{%- endmacro %}
+
 {% macro add_days(day, number) %}{{ return(adapter.dispatch('add_days', 'axdemand')(day, number)) }}{% endmacro %}
 
 {% macro default__add_days(day, number) -%}
   ({{ day }} + cast({{ number }} as integer))
+{%- endmacro %}
+
+{% macro bigquery__add_days(day, number) -%}
+  date_add({{ day }}, interval {{ number }} day)
 {%- endmacro %}
 
 {# The Monday of the week a day is in. #}
@@ -47,11 +66,19 @@
   cast(date_trunc('week', {{ day }}) as date)
 {%- endmacro %}
 
+{% macro bigquery__week_start(day) -%}
+  date_trunc({{ day }}, isoweek)
+{%- endmacro %}
+
 {# Every day from the first to the last, as rows of one column `day`. #}
 {% macro all_days(first, last) %}{{ return(adapter.dispatch('all_days', 'axdemand')(first, last)) }}{% endmacro %}
 
 {% macro default__all_days(first, last) -%}
   select cast(unnest(generate_series({{ first }}, {{ last }}, interval 1 day)) as date) as day
+{%- endmacro %}
+
+{% macro bigquery__all_days(first, last) -%}
+  select day from unnest(generate_date_array({{ first }}, {{ last }})) as day
 {%- endmacro %}
 
 {#

@@ -41,6 +41,7 @@ def test_without_settings_the_invented_chain_runs_inside_the_project(env_file: P
         ({"AXD_AX": "sqlserver"}, "AXD_AX=sqlserver needs AXD_AX_PASSWORD"),
         ({"AXD_CLOCK": "system"}, "AXD_AX=replay lives in the invented chain"),
         ({"AXD_AX_SERVR": "ax-sql"}, "no such setting: AXD_AX_SERVR. See .env.example"),
+        ({"AXD_WAREHOUSE": "bigquery"}, "`axd` builds in DuckDB: unset it. See docs/bigquery.md"),
     ],
 )
 @pytest.mark.parametrize("from_file", [False, True])
@@ -94,5 +95,5 @@ def test_what_other_parts_read_is_no_mistake(
     env_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     for name in READ_ELSEWHERE:
-        monkeypatch.setenv(name, "value")
+        monkeypatch.setenv(name, "duckdb" if name == "AXD_WAREHOUSE" else "value")
     assert load_settings(env_file).ax == "replay"

@@ -150,7 +150,7 @@ def test_the_mlflow_server_is_not_older_than_its_client() -> None:
 def test_every_image_is_pinned_by_its_digest() -> None:
     images = re.findall(r"^\s*image: (?!ax-demand-platform)(\S+)$", text_of("compose.yaml"), re.M)
     images += re.findall(r"^FROM (\S+)", text_of("Dockerfile"), re.MULTILINE)
-    assert len(images) == 5
+    assert len(images) == 6
     assert [image for image in images if not re.search(r"@sha256:[0-9a-f]{64}$", image)] == []
 
 
