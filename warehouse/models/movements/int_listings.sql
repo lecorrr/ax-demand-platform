@@ -24,6 +24,7 @@ bounded as (
     select
         listings.location_id,
         listings.item_id,
+        listings.is_exclusion,
         greatest(
             coalesce(
                 listings.listed_from, first_goods.day, {{ add_days('first_landing.night', -1) }}
@@ -53,6 +54,7 @@ bounded as (
 select
     location_id,
     item_id,
+    is_exclusion,
     listed_from,
     listed_to,
     known_from,

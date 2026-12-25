@@ -39,3 +39,38 @@ unit_tests:
         - {week_start: 2026-12-07, black_friday_days: 0, december_gift_days: 7}
         - {week_start: 2026-12-14, black_friday_days: 0, december_gift_days: 7}
         - {week_start: 2026-12-21, black_friday_days: 0, december_gift_days: 7}
+
+  - name: an_item_is_listed_since_the_last_gap
+    model: demand_features
+    description: >
+      The assortment that lists item A ends on Sunday the 1st, and another takes over on Monday. Item B
+      had been gone for a month. Item C is taken out of what lists it. The listing of item D is over.
+    given:
+      - input: ref('int_nights')
+        rows:
+          - {purpose: snapshot, as_of: 2026-03-02, first_day: 2025-03-03, is_recorded: true}
+      - input: ref('int_listings')
+        rows:
+          - {location_id: S1, item_id: A, is_exclusion: false, listed_from: 2026-01-01, listed_to: 2026-03-01, known_from: 1900-01-01, known_to: 9999-12-31}
+          - {location_id: S1, item_id: A, is_exclusion: false, listed_from: 2026-03-02, listed_to: 9999-12-31, known_from: 1900-01-01, known_to: 9999-12-31}
+          - {location_id: S1, item_id: B, is_exclusion: false, listed_from: 2025-01-01, listed_to: 2026-01-20, known_from: 1900-01-01, known_to: 9999-12-31}
+          - {location_id: S1, item_id: B, is_exclusion: false, listed_from: 2026-02-20, listed_to: 9999-12-31, known_from: 1900-01-01, known_to: 9999-12-31}
+          - {location_id: S1, item_id: C, is_exclusion: false, listed_from: 2026-01-01, listed_to: 9999-12-31, known_from: 1900-01-01, known_to: 9999-12-31}
+          - {location_id: S1, item_id: C, is_exclusion: true, listed_from: 2026-02-01, listed_to: 9999-12-31, known_from: 1900-01-01, known_to: 9999-12-31}
+          - {location_id: S1, item_id: D, is_exclusion: false, listed_from: 2026-01-01, listed_to: 2026-03-01, known_from: 1900-01-01, known_to: 9999-12-31}
+      - input: ref('dim_item')
+        rows:
+          - {item_id: A, category_id: TVS}
+          - {item_id: B, category_id: TVS}
+          - {item_id: C, category_id: TVS}
+          - {item_id: D, category_id: TVS}
+      - input: ref('int_known_days')
+        rows: []
+      - input: ref('stg_ax__promotions')
+        rows: []
+      - input: ref('stg_ax__prices')
+        rows: []
+    expect:
+      rows:
+        - {as_of: 2026-03-02, location_id: S1, item_id: A, days_listed: 60, units_52w: 0}
+        - {as_of: 2026-03-02, location_id: S1, item_id: B, days_listed: 10, units_52w: 0}

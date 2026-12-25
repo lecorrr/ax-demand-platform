@@ -63,6 +63,37 @@ STATEMENTS = """
     from j_RETAILSTATEMENTTABLE where RECID % 4 = 0;
 """
 
+ASSORTMENTS = """
+    -- The assortments are processed again, and AX writes the same lines under other numbers.
+    create temp table lines as
+    select * replace (
+        getvariable('next_night') as night, getvariable('next_night') - interval 6 hour as moment
+    )
+    from (
+        select * from j_RETAILASSORTMENTLOOKUP where night < getvariable('next_night')
+        qualify row_number() over (partition by RECID order by night desc, moment desc) = 1
+    )
+    where op <> 'D';
+
+    update j_RETAILASSORTMENTLOOKUP set RECID = RECID + 1000000
+    where night >= getvariable('next_night');
+
+    insert into j_RETAILASSORTMENTLOOKUP by name select * replace ('D' as op) from lines;
+
+    insert into j_RETAILASSORTMENTLOOKUP by name
+    select * replace ('I' as op, RECID + 1000000 as RECID) from lines;
+
+    -- A line can also take a product out: here each of them, for a month before it was put in.
+    insert into j_RETAILASSORTMENTLOOKUP by name
+    select * replace (
+        RECID + 3000000 as RECID,
+        1 as LINETYPE,
+        VALIDFROM - interval 40 day as VALIDFROM,
+        VALIDFROM - interval 10 day as VALIDTO
+    )
+    from j_RETAILASSORTMENTLOOKUP;
+"""
+
 OFFERS = """
     -- An item entered twice in an offer, and a weaker offer for the same days.
     insert into j_RETAILPERIODICDISCOUNTLINE by name
@@ -123,6 +154,7 @@ EVERYDAY = (
     SERVICES,
     DRAFTS,
     STATEMENTS,
+    ASSORTMENTS,
     OFFERS,
     PRICES,
     OTHER_CASE,
@@ -132,5 +164,6 @@ EVERYDAY = (
 
 def add_everyday_rows(world: World) -> None:
     with world.open_journal(to_change=True) as journal:
+        journal.execute(f"set variable next_night = date '{world.next_night()}'")
         for rows in EVERYDAY:
             journal.execute(rows)

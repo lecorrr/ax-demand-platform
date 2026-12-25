@@ -1,20 +1,49 @@
 -- What was known about each listed series on the morning of a snapshot. Published for data science.
 {%- set windows = [1, 4, 13, 52] %}
-with listed as (
+with known_listings as (
 
-    select distinct
+    select
         nights.as_of,
         nights.is_recorded,
         listings.location_id,
         listings.item_id,
-        min(listings.listed_from) over (
-            partition by nights.as_of, listings.location_id, listings.item_id
-        ) as listed_from
+        listings.is_exclusion,
+        listings.listed_from,
+        listings.listed_to,
+        max(listings.listed_to) over (
+            partition by
+                nights.as_of, listings.location_id, listings.item_id, listings.is_exclusion
+            order by listings.listed_from, listings.listed_to
+            rows between unbounded preceding and 1 preceding
+        ) as listed_until
     from {{ ref('int_nights') }} as nights
     inner join {{ ref('int_listings') }} as listings
         on {{ known_on('nights.as_of', 'listings') }}
-        and nights.as_of between listings.listed_from and listings.listed_to
+        and listings.listed_from <= nights.as_of
     where nights.purpose = 'snapshot'
+
+),
+
+listed as (
+
+    -- Listed since the last gap. One assortment often takes over from another.
+    select
+        as_of,
+        is_recorded,
+        location_id,
+        item_id,
+        max(
+            case
+                when is_exclusion then null
+                when listed_until is null then listed_from
+                when {{ days_between('listed_until', 'listed_from') }} > 1 then listed_from
+            end
+        ) as listed_from
+    from known_listings
+    group by 1, 2, 3, 4
+    having
+        max(case when not is_exclusion and listed_to >= as_of then 1 else 0 end) = 1
+        and max(case when is_exclusion and listed_to >= as_of then 1 else 0 end) = 0
 
 ),
 

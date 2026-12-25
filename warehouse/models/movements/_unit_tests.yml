@@ -47,7 +47,7 @@ unit_tests:
           - {sale_id: c, location_id: S1, item_id: X, business_day: 2026-01-03, units_sold: 1, known_from: 2026-01-06, known_to: 9999-12-31}
       - input: ref('int_listings')
         rows:
-          - {location_id: S1, item_id: X, listed_from: 2026-01-01, listed_to: 2026-12-31, known_from: 1900-01-01, known_to: 9999-12-31}
+          - {location_id: S1, item_id: X, is_exclusion: false, listed_from: 2026-01-01, listed_to: 2026-12-31, known_from: 1900-01-01, known_to: 9999-12-31}
       - input: ref('stg_ax__locations')
         rows:
           - {location_id: S1, location_kind: store}
@@ -127,12 +127,12 @@ unit_tests:
           - {location_id: S2, opened_on: 2026-01-10, known_from: 2026-01-11, known_to: 9999-12-31}
       - input: ref('stg_ax__listings')
         rows:
-          - {location_id: S1, item_id: A, listed_from: 2024-05-01, listed_to: 9999-12-31, known_from: 1900-01-01, known_to: 9999-12-31}
-          - {location_id: S2, item_id: A, listed_from: 2024-05-01, listed_to: 9999-12-31, known_from: 1900-01-01, known_to: 9999-12-31}
-          - {location_id: S1, item_id: B, listed_from: null, listed_to: 9999-12-31, known_from: 1900-01-01, known_to: 9999-12-31}
-          - {location_id: S2, item_id: B, listed_from: null, listed_to: 9999-12-31, known_from: 1900-01-01, known_to: 9999-12-31}
-          - {location_id: S1, item_id: C, listed_from: null, listed_to: 9999-12-31, known_from: 1900-01-01, known_to: 9999-12-31}
-          - {location_id: S2, item_id: D, listed_from: 2024-05-01, listed_to: 2026-01-05, known_from: 1900-01-01, known_to: 9999-12-31}
+          - {location_id: S1, item_id: A, is_exclusion: false, listed_from: 2024-05-01, listed_to: 9999-12-31, known_from: 1900-01-01, known_to: 9999-12-31}
+          - {location_id: S2, item_id: A, is_exclusion: false, listed_from: 2024-05-01, listed_to: 9999-12-31, known_from: 1900-01-01, known_to: 9999-12-31}
+          - {location_id: S1, item_id: B, is_exclusion: false, listed_from: null, listed_to: 9999-12-31, known_from: 1900-01-01, known_to: 9999-12-31}
+          - {location_id: S2, item_id: B, is_exclusion: false, listed_from: null, listed_to: 9999-12-31, known_from: 1900-01-01, known_to: 9999-12-31}
+          - {location_id: S1, item_id: C, is_exclusion: false, listed_from: null, listed_to: 9999-12-31, known_from: 1900-01-01, known_to: 9999-12-31}
+          - {location_id: S2, item_id: D, is_exclusion: false, listed_from: 2024-05-01, listed_to: 2026-01-05, known_from: 1900-01-01, known_to: 9999-12-31}
       - input: ref('stg_ax__stock_transactions')
         rows:
           - {location_id: S1, item_id: B, stock_day: 2026-01-03, is_physical: true, known_from: 2026-01-04, known_to: 9999-12-31}

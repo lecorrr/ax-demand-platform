@@ -9,6 +9,8 @@
 {%- set first_day -%}
 (select first_day from {{ ref('int_nights') }} where purpose = 'last night')
 {%- endset %}
+{#- One exclusion outweighs any number of assortments that list the item. #}
+{%- set listing = 'case when is_exclusion then -1000 else 1 end' %}
 with learnt as (
 
     {% for night, sign in [('known_from', 1), ('known_to', -1)] %}
@@ -27,7 +29,7 @@ with learnt as (
     from {{ ref('int_sale_versions') }}
     union all
     -- A listing is open from its first day until the day after its last.
-    select location_id, item_id, listed_from, {{ night }}, 0, 0, 0, {{ sign }}
+    select location_id, item_id, listed_from, {{ night }}, 0, 0, 0, {{ sign }} * {{ listing }}
     from {{ ref('int_listings') }}
     union all
     select
@@ -38,7 +40,7 @@ with learnt as (
         0,
         0,
         0,
-        {{ -sign }}
+        {{ -sign }} * {{ listing }}
     from {{ ref('int_listings') }}
     {% if not loop.last %}union all{% endif %}
     {% endfor %}

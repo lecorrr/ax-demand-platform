@@ -128,6 +128,21 @@ date that is a year away.
 - **Check** `axd status` and the rows of the last landing in Dagster first, then the calendar.
 - **Fix** nothing if the day was special. A price mistake goes to commerce the same hour.
 
+### assortment-vanished
+
+*Critical.* More than a tenth of what the stores should carry was gone from one night to the next, and
+not because its last day had come.
+
+- **It means** most often that AX was writing its assortment tables anew while they were read. What is
+  missing would get no features and no forecast this week.
+- **Check** `RETAILASSORTMENTLOOKUP` and `RETAILASSORTMENTLOOKUPCHANNELGROUP` in AX now. If the rows are
+  back, it was the moment of the landing. If not, ask commerce who deleted an assortment.
+- **Fix**: read the night again. Delete its folder under `data/lake/ax` and run `axd night`: nothing is
+  lost, because the landing goes on from the night before. If the assortment was really given up, close
+  the incident with `axd incidents resolve NUMBER --note "..."` and run `axd night --job publish`.
+- **It worked** when the next build closes the incident. Move the batch job in AX, or the landing, so
+  that they do not meet.
+
 ### sold-but-not-listed
 
 *Warning.* A store sold an item that its assortment does not have.

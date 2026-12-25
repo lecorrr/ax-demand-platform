@@ -305,6 +305,34 @@ def _close_inventory(journal: Journal, night: date) -> str:
     return f"the inventory close touched {count[0][0]} movements and changed no quantity"
 
 
+def _process_assortments(journal: Journal, night: date) -> str:
+    """AX deletes the lines of its assortments to write them anew. The landing comes in between."""
+    journal.execute(
+        """
+        create or replace temp table gone as
+        select *
+        from j_RETAILASSORTMENTLOOKUP
+        where night <= $night
+        qualify
+            row_number() over (partition by RECID order by night desc, moment desc) = 1
+            and op <> 'D'
+            and RECID % 3 > 0
+        """,
+        {"night": night},
+    )
+    for op, first_seen, hour in (("D", night, 4), ("I", night + timedelta(days=1), 6)):
+        journal.execute(
+            """
+            insert into j_RETAILASSORTMENTLOOKUP by name
+            select * replace ($op as op, $first_seen as night, $night + to_hours($hour) as moment)
+            from gone
+            """,
+            {"op": op, "first_seen": first_seen, "night": night, "hour": hour},
+        )
+    ((lines,),) = journal.execute("select count(*) from gone").fetchall()
+    return f"{lines} lines are missing from the assortments, and will be back by six"
+
+
 def _nothing_in_ax(said: str) -> Callable[[Journal, date], str]:
     """A fault that is not in the rows of AX: the world's state carries it."""
     return lambda _journal, _night: said
@@ -316,6 +344,9 @@ FAULTS = {
     "unknown-code": Fault("a movement has a type nobody has given a meaning", _use_unknown_code),
     "late-correction": Fault("a write-off dated two months back is posted", _correct_old_day),
     "inventory-close": Fault("AX touches a month of movements, changing nothing", _close_inventory),
+    "half-assortment": Fault(
+        "AX is writing its assortments anew while they are read", _process_assortments
+    ),
     "lost-changes": Fault(
         "SQL Server has dropped the history of changes since the last landing",
         _nothing_in_ax("the changes since the last landing are gone"),

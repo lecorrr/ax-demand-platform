@@ -5,6 +5,7 @@ with lines as (
 
     select
         *,
+        -- AX can write its rows anew under other numbers, so a line is known by what it says.
         {{ first_appeared('ASSORTMENTID, PRODUCTID, LINETYPE') }} as appeared_on
     from (
         {{ row_versions(
@@ -28,8 +29,12 @@ carried as (
 known as (
 
     select
+        lines.rec_id as line_id,
+        carried.rec_id as carried_id,
         locations.location_id,
         items.item_id,
+        -- 1 takes a product out of what the store's assortments include.
+        lines.LINETYPE = 1 as is_exclusion,
         case
             when carried.appeared_on is null
                 then coalesce({{ ax_date('lines.VALIDFROM') }}, lines.appeared_on)
@@ -51,15 +56,37 @@ known as (
         on lines.PRODUCTID = items.product_id
         and {{ known_together('lines', 'items') }}
         and {{ known_together('carried', 'items') }}
-    where lines.LINETYPE = 0
+
+),
+
+followed as (
+
+    select
+        *,
+        lead(known_from) over (partition by line_id, carried_id order by known_from) as next_known_from
+    from known
 
 )
 
 select
     location_id,
     item_id,
+    is_exclusion,
     listed_from,
     listed_to,
     known_from,
     known_to
 from known
+union all
+-- What AX no longer says ended on the day before the night that missed it. Otherwise the next season's
+-- assortment, which replaces this one, would take a year of history away with it.
+select
+    location_id,
+    item_id,
+    is_exclusion,
+    listed_from,
+    least(listed_to, {{ add_days('known_to', -1) }}) as listed_to,
+    known_to as known_from,
+    {{ forever() }} as known_to
+from followed
+where known_to < {{ forever() }} and next_known_from is distinct from known_to

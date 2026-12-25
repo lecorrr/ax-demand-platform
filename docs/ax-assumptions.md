@@ -78,8 +78,9 @@ grant view change tracking on dbo.INVENTTRANS to axd_reader;
 
 | Assumption | Source | Check on the installation | If it is different |
 | ---------- | ------ | ------------------------- | ------------------ |
-| `RETAILASSORTMENTLOOKUP.LINETYPE` 0 puts a product into an assortment and 1 takes it out | believed | one assortment with an exclusion | `stg_ax__listings` |
+| `RETAILASSORTMENTLOOKUP.LINETYPE` 0 puts a product into an assortment and 1 takes it out of all that its stores carry | believed | one assortment with an exclusion | `stg_ax__listings`, `demand_features` |
 | A line without a `VALIDFROM` holds since the first goods of that item came to the store | believed | `select count(*) from RETAILASSORTMENTLOOKUP where VALIDFROM < '2000-01-02'` | `int_listings` |
+| A line that AX deletes was right until that night: processing an assortment writes its lines anew, and the next season's assortment replaces this one | believed | the RECIDs of one assortment before and after it is processed | `stg_ax__listings` |
 | A store opens on the first day that its tills report, whatever its assortment says | believed | `OPENFROM` in `RETAILSTORETABLE`, where the chain fills it in | `int_openings` |
 | Of several price agreements valid on a day AX takes the lowest, and none of them is a price for ten pieces or for one store | documented (`PriceDisc`), the second half believed | `select count(*) from PRICEDISCTABLE where RELATION = 4 and (QUANTITYAMOUNTFROM > 1 or ACCOUNTCODE <> 2)` | `demand_features`, `stg_ax__prices` |
 | Sales prices are trade agreements with `RELATION` 4, `ITEMCODE` 0 and `ACCOUNTCODE` 2, valid from `FROMDATE` | believed | the price of ten items | `stg_ax__prices` |

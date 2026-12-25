@@ -72,6 +72,23 @@ def test_a_kind_of_movement_nobody_has_explained_blocks(ordinary: Chain) -> None
         ordinary.platform.require_sound_data()
 
 
+def test_an_assortment_that_is_half_written_blocks_until_it_is_whole(ordinary: Chain) -> None:
+    untouched = ordinary.copy_to(ordinary.platform.settings.data_dir.with_name("untouched"))
+    ordinary.next_night("half-assortment")
+    (finding,) = ordinary.build()
+    assert (finding.check, finding.is_critical) == ("assortment_is_whole", True)
+    (row,) = finding.sample
+    assert 0.5 < int(row["vanished"]) / int(row["listed_before"]) < 0.8
+    ordinary.next_night()
+    ordinary.build()
+    assert "assortment_is_whole" not in ordinary.open_incidents()
+    untouched.land_until(ordinary.platform.night)
+    untouched.build()
+    for table in ("fct_stock_daily", "demand_features", "dim_item"):
+        query = f"select * from {table} order by all"
+        assert ordinary.rows(query) == untouched.rows(query), table
+
+
 @pytest.mark.parametrize("fault", ["unknown-code", "double-posting", "balance-drift"])
 def test_after_a_failed_check_every_table_is_still_of_last_night(
     ordinary: Chain, fault: str
