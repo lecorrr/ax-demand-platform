@@ -216,6 +216,39 @@ def test_a_training_killed_anywhere_is_one_run_and_one_version(
     assert calls > FEWEST_CALLS
 
 
+OPEN_A_STORE = """
+import sys
+from pathlib import Path
+from axdemand.ml.registry import ModelRegistry
+print(ModelRegistry("", Path(sys.argv[1])).champion_name())
+"""
+
+
+def _open_a_store(folder: Path) -> "subprocess.Popen[str]":
+    return subprocess.Popen(  # noqa: S603  # our own arguments, no shell
+        [sys.executable, "-c", OPEN_A_STORE, str(folder)],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True,
+    )  # fmt: skip
+
+
+def test_a_store_of_models_is_not_seen_before_it_is_whole(tmp_path: Path) -> None:
+    """MLflow makes its tables one by one, and never goes on with a file that has some of them."""
+    with _open_a_store(tmp_path) as process:
+        while not any(file.stat().st_size for file in tmp_path.rglob("*.db")):
+            assert process.poll() is None, "the store was made before anybody could look"
+            time.sleep(0.001)
+        os.killpg(process.pid, signal.SIGKILL)
+    assert not (tmp_path / "mlflow.db").exists()
+    assert ModelRegistry("", tmp_path).champion_name() is None
+    assert sorted(path.name for path in tmp_path.rglob("*")) == [".lock", ".making", "mlflow.db"]
+
+
+def test_processes_that_meet_at_a_new_store_of_models_make_it_once(tmp_path: Path) -> None:
+    processes = [_open_a_store(tmp_path) for _ in range(4)]
+    said = [process.communicate(timeout=120)[0] for process in processes]
+    assert said == ["None\n"] * 4
+
+
 def _experiment(client: mlflow.MlflowClient) -> str:
     found = client.get_experiment_by_name(registry.NAME)
     assert found is not None

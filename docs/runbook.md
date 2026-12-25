@@ -284,7 +284,8 @@ that is not in the list.
 - **It means** that planners still see last week's. It covers 52 weeks, so they can work with it.
 - **Check** the message.
   - *MLflow:* means that nobody can say which model is in use. A forecast cannot be replaced once it is
-    published, so none is made without knowing.
+    published, so none is made without knowing. *Table … already exists* is a tracking server that was
+    cut off in its first seconds, while it made its file: remove that file, nothing is in it yet.
   - *The model was trained on other features* means that the code has changed since: `axd night --job
     monday` trains again, `axd model rule` does without a model.
 - **Fix** it and run `axd night --job publish`.

@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import tempfile
 import time
 from collections.abc import Iterator
@@ -17,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy.exc import SQLAlchemyError
 
 from axdemand.errors import ForecastError
-from axdemand.folders import sha256_of
+from axdemand.folders import flush, folder_lock, sha256_of
 from axdemand.ml.backtest import Backtest
 from axdemand.ml.model import PromotionModel
 
@@ -35,6 +36,9 @@ MLFLOW_SETTINGS = {
     "MLFLOW_ENABLE_ARTIFACTS_PROGRESS_BAR": "false",
     "MLFLOW_DISABLE_AGENT_HINT": "1",
 }
+
+# Making a new store takes seconds, and longer on a busy machine.
+STORE_TIMEOUT_S = 120
 
 NAME = "demand-forecast"
 CHAMPION = "champion"
@@ -65,6 +69,15 @@ def _errors_as_ours() -> Iterator[None]:
     except SQLAlchemyError as error:
         # A trouble with the file of the runs comes through as it is, with a statement after it.
         raise ForecastError(f"MLflow: {str(error).splitlines()[0]}") from error
+
+
+def _address(store: Path) -> str:
+    return f"sqlite:///{store.resolve()}"
+
+
+def _connect(address: str) -> "MlflowClient":
+    client: MlflowClient = _mlflow().MlflowClient(tracking_uri=address, registry_uri=address)
+    return client
 
 
 def _plain(name: str) -> str:
@@ -107,15 +120,38 @@ class ModelRegistry:
     def __init__(self, tracking_uri: str, folder: Path) -> None:
         self._folder = folder
         self._is_local = not tracking_uri
-        self._uri = tracking_uri or f"sqlite:///{(folder / 'mlflow.db').resolve()}"
+        self._store = folder / "mlflow.db"
+        self._uri = tracking_uri or _address(self._store)
         self._opened: MlflowClient | None = None
 
     @property
     def _client(self) -> "MlflowClient":
         if self._opened is None:
-            self._folder.mkdir(parents=True, exist_ok=True)
-            self._opened = _mlflow().MlflowClient(tracking_uri=self._uri, registry_uri=self._uri)
+            if self._is_local and not self._store.exists():
+                self._make_store()
+            self._opened = _connect(self._uri)
         return self._opened
+
+    def _make_store(self) -> None:
+        """Make the file of the runs, which nobody sees before all of its tables are there.
+
+        MLflow makes them one by one. It can go on neither with a file that has some of them, nor
+        while somebody else makes the rest.
+        """
+        # Whoever trains holds the lock of the folder above, so this one has its own.
+        making = self._folder / ".making"
+        with folder_lock(making, wait_s=STORE_TIMEOUT_S):
+            if self._store.exists():
+                return
+            for left in making.glob("tmp*"):  # by processes that were killed
+                shutil.rmtree(left)
+            # A new name each time: MLflow remembers in this process where it has made tables.
+            with tempfile.TemporaryDirectory(dir=making, prefix="tmp") as folder:
+                made = Path(folder, self._store.name)
+                _connect(_address(made)).search_experiments(max_results=1)
+                flush(made)
+                made.rename(self._store)
+            flush(self._folder)
 
     @_errors_as_ours()
     def register(

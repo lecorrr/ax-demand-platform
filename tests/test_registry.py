@@ -8,7 +8,7 @@ import mlflow
 import numpy as np
 import pytest
 from known_answer import LAST_SNAPSHOT, as_known_on, tables_with
-from support import service
+from support import Chain, service
 
 from axdemand.datasets import Provenance, PublishedDataset
 from axdemand.errors import ForecastError
@@ -62,6 +62,16 @@ def test_a_model_that_earns_its_place_makes_the_forecast(office: Office) -> None
     assert np.array_equal(corrected, rows.is_promoted)
     units = forecast["demand_units"].to_numpy()
     assert np.array_equal(units, champion.model.forecast(rows)), "as in training, after loading"
+
+
+def test_the_very_first_training_of_a_platform_is_recorded(chain: Chain) -> None:
+    """It holds the folder of the models while the registry makes its file in there."""
+    platform = chain.platform
+    platform.dataset.publish(LAST_SNAPSHOT, tables_with(1.0), PROVENANCE)
+    training = platform.train()
+    assert isinstance(training, Training), training
+    assert platform.registry.champion_name() == "demand-forecast/1"
+    assert chain.open_incidents() == {}
 
 
 def test_a_training_leaves_a_record_it_can_be_repeated_from(office: Office) -> None:
@@ -163,4 +173,4 @@ def test_a_tracking_server_keeps_the_same_records(
     office.registry.ask_backtest_again()
     assert office.train(code="0.1.2+test").is_used
     assert (office.registry.champion_name() or "").endswith("/3")
-    assert list((tmp_path / "unused").iterdir()) == []
+    assert not (tmp_path / "unused").exists()
