@@ -51,19 +51,27 @@ item_rates as (
 
 ),
 
--- And in this store, which sells more or less of everything than the average one.
+-- How much more or less of everything this store sells than the average one.
+stores as (
+
+    select
+        *,
+        coalesce(
+            sum(units_52w) over store / nullif(sum(available_days_52w * item_rate) over store, 0), 1
+        ) as store_index
+    from item_rates
+    window store as (partition by as_of, location_id)
+
+),
+
+-- What this item sells a day in this store. The bounds are for a store's first days: nothing sold
+-- yet, or the crowd of an opening, would otherwise count for the whole year.
 usual as (
 
     select
         *,
-        greatest(
-            item_rate * coalesce(
-                sum(units_52w) over store / nullif(sum(available_days_52w * item_rate) over store, 0),
-                1
-            ), 0.005
-        ) as usual_rate
-    from item_rates
-    window store as (partition by as_of, location_id)
+        greatest(item_rate * least(greatest(store_index, 0.1), 5), 0.005) as usual_rate
+    from stores
 
 ),
 

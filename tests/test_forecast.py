@@ -162,6 +162,20 @@ def test_an_item_new_to_a_store_sells_as_elsewhere_in_the_measure_of_the_store(
     assert rule(tables, 1, 52) == [expected, expected]
 
 
+@pytest.mark.parametrize(("sold_that_day", "expected"), [(0, 0.7), (3, 21.0), (40, 35.0)])
+def test_the_first_day_of_a_store_does_not_decide_its_year(
+    sold_that_day: int, expected: float
+) -> None:
+    """Nothing sold, or the crowd of an opening: a store is a tenth to five times the average."""
+    one_day = {"units_13w": sold_that_day, "available_days_13w": 1, "days_listed": 1}
+    other = series(item_id="B", units_52w=sold_that_day, available_days_52w=1, **one_day)
+    not_there_yet = {
+        "units_13w": 0, "available_days_13w": 0, "units_52w": 0, "available_days_52w": 0,
+    }  # fmt: skip
+    tables = dataset([series(days_listed=1, **not_there_yet), other])
+    assert rule(tables, 1, 52) == pytest.approx([expected] * 2)
+
+
 amounts = st.integers(0, 5000)
 part_of_a_quarter = st.integers(0, 91)
 
