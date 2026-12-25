@@ -184,8 +184,9 @@ def _post_twice(journal: Journal, night: date) -> str:
                 $at as night, 'I' as op, $at + interval 1 hour as moment, QTY * $sign as QTY,
                 (select max(RECID) from j_INVENTTRANS) + row_number() over (order by RECID)
                     as RECID,
-                if($sign = 1, STATUSISSUE, 0) as STATUSISSUE,
-                if($sign = 1, 0, STATUSISSUE) as STATUSRECEIPT
+                -- An issue is reversed by a receipt of the same rank, and a return by an issue.
+                if($sign = 1, STATUSISSUE, STATUSRECEIPT) as STATUSISSUE,
+                if($sign = 1, STATUSRECEIPT, STATUSISSUE) as STATUSRECEIPT
             )
             from copied
             """,

@@ -103,6 +103,32 @@ def test_its_nights_end(tiny_world: World, tmp_path: Path) -> None:
         begin_next_night(world)
 
 
+def test_a_statement_that_is_posted_twice_is_reversed_line_by_line(chain: Chain) -> None:
+    """Also the return among its lines: goods that leave are an issue, goods that come a receipt."""
+    world = chain.platform.world
+    while world.state().night < date(2026, 3, 10):
+        begin_next_night(world)
+    assert begin_next_night(world, "double-posting") == (
+        "SO-ST-S001-260310 is posted twice: 3 lines, 3 units, reversed in two nights"
+    )
+    with world.open_journal() as journal:
+        without_a_status = """
+            select RECID, QTY, STATUSISSUE, STATUSRECEIPT from j_INVENTTRANS
+            where (QTY < 0) <> (STATUSISSUE > 0) or (QTY > 0) <> (STATUSRECEIPT > 0)
+        """
+        assert journal.execute(without_a_status).fetchall() == []
+        by_night = """
+            select t.night, list(t.QTY::int order by t.QTY) from j_INVENTTRANS as t
+            inner join j_INVENTTRANSORIGIN as o on o.RECID = t.INVENTTRANSORIGIN
+            where o.REFERENCEID = 'SO-ST-S001-260310' and t.op = 'I'
+            group by t.night order by t.night
+        """
+        assert journal.execute(by_night).fetchall() == [
+            (date(2026, 3, 11), [-2, -2, -2, -2, 1, 1]),
+            (date(2026, 3, 13), [-1, 2, 2]),
+        ]
+
+
 def test_a_text_that_does_not_fit_into_ax_is_refused(chain: Chain) -> None:
     """The replay would show it, and SQL Server never can."""
     with chain.platform.world.open_journal(to_change=True) as journal:
