@@ -146,7 +146,7 @@ def web(platform: Platform, arguments: Arguments) -> int:
     serve(platform, arguments.host, arguments.port)
 
 
-def status(platform: Platform, _: Arguments) -> int:
+def status(platform: Platform, arguments: Arguments) -> int:
     """Each part is asked by itself: one that is broken must not hide how the others are."""
     print(f"{'night':20} {platform.night}")
     parts: dict[str, Callable[[], str]] = {
@@ -157,15 +157,33 @@ def status(platform: Platform, _: Arguments) -> int:
         "forecast published": lambda: _last(platform.forecasts.dates()),
         "next forecast by": lambda: _forecaster(platform),
     }
-    code = 0
+    code, said = 0, dict[str, str]()
     for name, ask in parts.items():
         try:
-            print(f"{name:20} {ask()}")
+            said[name] = ask()
         except AxDemandError as error:
-            print(f"{name:20} unknown: {error}")
+            said[name] = f"unknown: {error}"
             code = 1
+        print(f"{name:20} {said[name]}")
     _print_open_incidents(platform)
+    if arguments.check:
+        late = [name for name, day in _due(platform).items() if said[name] != day.isoformat()]
+        if late:
+            print(f"late: {', '.join(late)}")
+        if late or any(incident.is_critical for incident in platform.incidents.open()):
+            code = 1
     return code
+
+
+def _due(platform: Platform) -> dict[str, date]:
+    """How far each part is when the job of the present night has done its work."""
+    night = platform.night
+    due = {"AX landed": night, "warehouse built": night}
+    monday = night - night.weekday() * ONE_DAY
+    landed = platform.lake.nights("ax")
+    if landed and landed[0] <= monday:
+        due |= {"dataset published": monday, "forecast published": monday}
+    return due
 
 
 def _built(platform: Platform) -> str:
@@ -295,7 +313,10 @@ def _parser() -> argparse.ArgumentParser:
     one = _add(commands, "web", web, "Dagster's pages and its schedules, until Ctrl+C")
     one.add_argument("--host", default="127.0.0.1")
     one.add_argument("--port", type=int, default=3000)
-    _add(commands, "status", status, "how far everything is, and what is wrong")
+    one = _add(commands, "status", status, "how far everything is, and what is wrong")
+    one.add_argument(
+        "--check", action="store_true", help="fail when a part is late or an incident is critical"
+    )
     _add(commands, "verify", verify, "read every landed and published file again")
     one = _add(commands, "explain", explain, "what makes up one day of one item in one store")
     one.add_argument("location")

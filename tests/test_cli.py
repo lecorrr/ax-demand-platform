@@ -95,6 +95,18 @@ def test_what_a_real_installation_has_landed_is_not_deleted_for_a_demo(
     assert chain.platform.lake.nights("ax") == [chain.platform.night]
 
 
+def test_a_night_that_never_ran_is_noticed_from_outside(axd: Axd, chain: Chain) -> None:
+    """It left no incident, for nothing was there to write one. Only a question can find it."""
+    assert axd("sim", "advance")[0] == 0
+    assert axd("night", "--job", "nightly")[0] == 0
+    code, said = axd("status", "--check")
+    assert (code, "dataset published    never" in said) == (0, True), "not before the first Monday"
+    assert axd("sim", "advance")[0] == 0
+    assert axd("status")[0] == 0
+    code, said = axd("status", "--check")
+    assert (code, said.splitlines()[-1]) == (1, "late: AX landed, warehouse built")
+
+
 def test_a_landed_file_that_was_changed_is_found(axd: Axd, chain: Chain, tmp_path: Path) -> None:
     chain.land()
     assert axd("verify")[0] == 0
@@ -130,6 +142,7 @@ def test_a_night_with_wrong_data_fails_and_says_what_to_do(
     assert log is not None
     assert "ledger_codes_are_known" in Path(log[1]).read_text()
     assert not chain.platform.dataset.dates(), "nothing is published from data known to be wrong"
+    assert (axd("status")[0], axd("status", "--check")[0]) == (0, 1)
     code, said = axd("incidents", "show", "2")
     assert code == 0
     assert re.search(r"^1 row breaks this rule\n  .*movement_code=2", said, re.MULTILINE)

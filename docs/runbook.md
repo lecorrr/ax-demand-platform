@@ -10,6 +10,7 @@ An incident ends by itself on the night its check passes again. Nobody has to cl
 | To | Run |
 | -- | --- |
 | see what is open, and how far each part is | `axd status` |
+| hear of trouble without looking | `axd status --check`, each morning from outside (see below) |
 | say that you look into it | `axd incidents acknowledge NUMBER --note "asked the AX team"` |
 | run the night again | `axd night` |
 | only rebuild the warehouse | `axd night --job nightly` |
@@ -19,6 +20,11 @@ An incident ends by itself on the night its check passes again. Nobody has to cl
 All of these are safe to repeat. A night that is landed is not read a second time, and files that
 are published do not change. The last one is for a difference that is known and small: the reason
 stays in the book, and the next build that finds it again opens a new incident that refers to it.
+
+A night that fails says so in Dagster, and `axd night` ends with 1. A night that never began, because the
+machine was off or Dagster's daemon had stopped, leaves no trace. `axd status --check` ends with 1 when
+what is due by now is not there, and when an incident is critical. Have something that does not run on
+this machine ask it, at an hour when the night is over.
 
 ## The data
 

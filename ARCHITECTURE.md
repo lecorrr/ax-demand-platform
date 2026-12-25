@@ -44,6 +44,7 @@ that has to be repaired.
 | MLflow | the dataset is published, training is missed with a warning, no forecast is made, since nobody knows which model is in use | 30 s for a request, four tries | a repeated training finds its run by what it was made from | the next training completes the run: one run, one version |
 | Lake | every file is compared with its hash before a build, and every night has to be there: a critical incident, and nothing is built from what is left | reading a year of it again takes seconds | a copy of a night beside it is noticed: its rows would count twice | an unfinished folder has another name and is cleared away |
 | Published folder | | | a date that is published stays as it is | the same |
+| The machine, or Dagster's daemon | no night begins, and nothing here can say so: `axd status --check`, asked from outside in the morning, fails | | | the next night takes the days that were missed |
 | Disk | a build that has no room for its tables beside the old ones does not begin, and there is an incident while there is still room for one. If something else fills the disk meanwhile, Dagster stops with an error and nothing is written down | | | the next night goes on from the folders that are whole |
 
 Two nights at once: the second waits for the first at every step. What is landed or published by then
