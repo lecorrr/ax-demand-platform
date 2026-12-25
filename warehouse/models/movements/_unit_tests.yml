@@ -45,7 +45,7 @@ unit_tests:
         rows:
           - {sale_id: b, location_id: S1, item_id: X, business_day: 2026-01-02, units_sold: 1, known_from: 2026-01-03, known_to: 9999-12-31}
           - {sale_id: c, location_id: S1, item_id: X, business_day: 2026-01-03, units_sold: 1, known_from: 2026-01-06, known_to: 9999-12-31}
-      - input: ref('stg_ax__listings')
+      - input: ref('int_listings')
         rows:
           - {location_id: S1, item_id: X, listed_from: 2026-01-01, listed_to: 2026-12-31, known_from: 1900-01-01, known_to: 9999-12-31}
       - input: ref('stg_ax__locations')
@@ -89,3 +89,60 @@ unit_tests:
       rows:
         - {movement_id: web|1, stock_day: 2026-01-02, units: -2}
         - {movement_id: ledger|12, stock_day: 2026-01-07, units: 1}
+
+  - name: a_store_opens_on_the_first_day_it_tells_of
+    model: int_openings
+    description: The night of the 6th hears of the 5th, and the night of the 8th hears of the 4th too.
+    given:
+      - input: ref('int_reported_store_days')
+        rows:
+          - {location_id: S1, business_day: 2026-01-05, reported_on: 2026-01-06}
+          - {location_id: S1, business_day: 2026-01-06, reported_on: 2026-01-07}
+          - {location_id: S1, business_day: 2026-01-04, reported_on: 2026-01-08}
+    expect:
+      rows:
+        - {location_id: S1, opened_on: 2026-01-05, known_from: 2026-01-06, known_to: 2026-01-08}
+        - {location_id: S1, opened_on: 2026-01-04, known_from: 2026-01-08, known_to: 9999-12-31}
+
+  - name: a_store_carries_nothing_before_it_opens_or_the_first_goods_came
+    model: int_listings
+    description: >
+      S1 has been there since the first day of trade and S2 opens on the 10th. Item A is listed since
+      2024. Item B has no first day: S1 got it on the 3rd, S2 before it opened, and what came to light
+      after the first landing on the 20th does not count. Item C has none either and never came. The
+      listing of item D ended before S2 opened.
+    given:
+      - input: source('ax', 'landed_tables')
+        format: sql
+        rows: |
+          select 'INVENTTRANS' as table_name, 'full' as mode, date '2026-01-20' as _night
+          union all select 'INVENTTRANS', 'changes', date '2026-01-21'
+      - input: ref('int_nights')
+        rows:
+          - {purpose: last night, as_of: 2026-01-21, first_day: 2026-01-01}
+          - {purpose: snapshot, as_of: 2026-01-19, first_day: 2025-01-20}
+      - input: ref('int_openings')
+        rows:
+          - {location_id: S1, opened_on: 2026-01-01, known_from: 2026-01-02, known_to: 9999-12-31}
+          - {location_id: S2, opened_on: 2026-01-10, known_from: 2026-01-11, known_to: 9999-12-31}
+      - input: ref('stg_ax__listings')
+        rows:
+          - {location_id: S1, item_id: A, listed_from: 2024-05-01, listed_to: 9999-12-31, known_from: 1900-01-01, known_to: 9999-12-31}
+          - {location_id: S2, item_id: A, listed_from: 2024-05-01, listed_to: 9999-12-31, known_from: 1900-01-01, known_to: 9999-12-31}
+          - {location_id: S1, item_id: B, listed_from: null, listed_to: 9999-12-31, known_from: 1900-01-01, known_to: 9999-12-31}
+          - {location_id: S2, item_id: B, listed_from: null, listed_to: 9999-12-31, known_from: 1900-01-01, known_to: 9999-12-31}
+          - {location_id: S1, item_id: C, listed_from: null, listed_to: 9999-12-31, known_from: 1900-01-01, known_to: 9999-12-31}
+          - {location_id: S2, item_id: D, listed_from: 2024-05-01, listed_to: 2026-01-05, known_from: 1900-01-01, known_to: 9999-12-31}
+      - input: ref('stg_ax__stock_transactions')
+        rows:
+          - {location_id: S1, item_id: B, stock_day: 2026-01-03, is_physical: true, known_from: 2026-01-04, known_to: 9999-12-31}
+          - {location_id: S1, item_id: B, stock_day: 2026-01-02, is_physical: true, known_from: 2026-01-21, known_to: 9999-12-31}
+          - {location_id: S2, item_id: B, stock_day: 2026-01-08, is_physical: true, known_from: 2026-01-09, known_to: 9999-12-31}
+          - {location_id: S1, item_id: C, stock_day: 2026-01-08, is_physical: false, known_from: 2026-01-09, known_to: 9999-12-31}
+    expect:
+      rows:
+        - {location_id: S1, item_id: A, listed_from: 2024-05-01, listed_to: 9999-12-31, known_from: 2026-01-02}
+        - {location_id: S2, item_id: A, listed_from: 2026-01-10, listed_to: 9999-12-31, known_from: 2026-01-11}
+        - {location_id: S1, item_id: B, listed_from: 2026-01-03, listed_to: 9999-12-31, known_from: 2026-01-02}
+        - {location_id: S2, item_id: B, listed_from: 2026-01-10, listed_to: 9999-12-31, known_from: 2026-01-11}
+        - {location_id: S1, item_id: C, listed_from: 2026-01-19, listed_to: 9999-12-31, known_from: 2026-01-02}

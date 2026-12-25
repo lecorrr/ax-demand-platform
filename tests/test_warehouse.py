@@ -36,16 +36,18 @@ def test_every_shipment_is_known_as_the_carrier_last_told_it(built: Chain) -> No
 
 
 def test_a_day_is_listed_when_the_assortment_said_so(built: Chain) -> None:
+    """The truth begins with the day a store opens: a listed day that it does not have is wrong."""
     ((days, different),) = built.rows(
         """
-        select count(*), count(*) filter (t.listed <> coalesce(s.is_listed, false))
-        from truth as t
-        left join fct_stock_daily as s
+        select
+            count(*) filter (t.listed),
+            count(*) filter (coalesce(t.listed, false) <> coalesce(s.is_listed, false))
+        from (select * from truth where day <= (select max(business_day) from fct_stock_daily)) as t
+        full join fct_stock_daily as s
             on s.location_id = t.location_id and s.item_id = t.item_id and s.business_day = t.day
-        where t.day <= (select max(business_day) from fct_stock_daily)
         """
     )
-    assert (days > 5000, different) == (True, 0)
+    assert (days > 3000, different) == (True, 0)
 
 
 def test_restored_stock_is_what_there_was(built: Chain) -> None:

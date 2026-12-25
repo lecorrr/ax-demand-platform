@@ -11,12 +11,9 @@ with listed as (
             partition by nights.as_of, listings.location_id, listings.item_id
         ) as listed_from
     from {{ ref('int_nights') }} as nights
-    inner join {{ ref('stg_ax__listings') }} as listings
+    inner join {{ ref('int_listings') }} as listings
         on {{ known_on('nights.as_of', 'listings') }}
         and nights.as_of between listings.listed_from and listings.listed_to
-    inner join {{ ref('dim_location') }} as locations
-        on listings.location_id = locations.location_id
-        and locations.opened_on < nights.as_of
     where nights.purpose = 'snapshot'
 
 ),

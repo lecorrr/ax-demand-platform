@@ -86,6 +86,9 @@ unit_tests:
       - input: ref('int_nights')
         rows:
           - {purpose: last night, as_of: 2026-01-03, first_day: 2026-01-01}
+      - input: ref('int_openings')
+        rows:
+          - {location_id: S1, opened_on: 2026-01-01, known_to: 9999-12-31}
       - input: ref('int_reported_store_days')
         rows:
           - {location_id: S1, business_day: 2026-01-01, reported_on: 2026-01-02}

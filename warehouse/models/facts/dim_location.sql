@@ -3,8 +3,8 @@ select
     locations.location_id,
     locations.location_name,
     locations.location_kind,
-    min(reports.business_day) as opened_on
+    openings.opened_on
 from {{ ref('stg_ax__locations') }} as locations
-left join {{ ref('int_reported_store_days') }} as reports
-    on locations.location_id = reports.location_id
-group by 1, 2, 3
+left join {{ ref('int_openings') }} as openings
+    on locations.location_id = openings.location_id
+    and {{ is_current('openings') }}

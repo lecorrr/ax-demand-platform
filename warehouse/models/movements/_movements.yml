@@ -12,6 +12,12 @@ models:
           arguments: {columns: [location_id, item_id, business_day, known_from]}
   - name: int_stock_against_ax
     description: What is left of every item in every place, beside the balance AX keeps.
+  - name: int_openings
+    description: The day each store opened, as each night knew it.
+  - name: int_listings
+    description: >
+      From when to when each store carried an item, as each night knew it. A store carries nothing
+      before it opens, and what AX gives no first day began with the first goods.
   - name: int_reported_store_days
     description: The first night a store's tills were heard from for a business day.
   - name: int_nights

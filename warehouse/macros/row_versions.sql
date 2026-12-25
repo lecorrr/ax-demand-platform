@@ -159,6 +159,18 @@ group by {{ key }}, version, {{ content | join(', ') }}
 {% endmacro %}
 
 
+{#
+  Over the versions of a table: the day on which rows with these columns were first there, or null when
+  the first landing found them. The landing that sees a new row is in the night after that day.
+#}
+{% macro first_appeared(columns) -%}
+  case
+      when min(case when is_recorded then 1 else 0 end) over (partition by {{ columns }}) = 1
+          then {{ add_days('min(first_seen) over (partition by ' ~ columns ~ ')', -1) }}
+  end
+{%- endmacro %}
+
+
 {# The condition that an item is goods, and not a service. #}
 {% macro is_goods(item) -%}
   not exists (

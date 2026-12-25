@@ -6,6 +6,9 @@
 {%- set last_night -%}
 (select as_of from {{ ref('int_nights') }} where purpose = 'last night')
 {%- endset %}
+{%- set first_day -%}
+(select first_day from {{ ref('int_nights') }} where purpose = 'last night')
+{%- endset %}
 with learnt as (
 
     {% for night, sign in [('known_from', 1), ('known_to', -1)] %}
@@ -25,7 +28,7 @@ with learnt as (
     union all
     -- A listing is open from its first day until the day after its last.
     select location_id, item_id, listed_from, {{ night }}, 0, 0, 0, {{ sign }}
-    from {{ ref('stg_ax__listings') }}
+    from {{ ref('int_listings') }}
     union all
     select
         location_id,
@@ -36,9 +39,26 @@ with learnt as (
         0,
         0,
         {{ -sign }}
-    from {{ ref('stg_ax__listings') }}
+    from {{ ref('int_listings') }}
     {% if not loop.last %}union all{% endif %}
     {% endfor %}
+
+),
+
+dated as (
+
+    -- What was before the first day of trade counts together, on the day before it. A chain has years
+    -- of papers from that time, and nobody needs a row a day of them.
+    select
+        location_id,
+        item_id,
+        greatest(day, {{ add_days(first_day, -1) }}) as day,
+        night,
+        units,
+        units_in,
+        units_sold,
+        listings
+    from learnt
 
 ),
 
@@ -55,13 +75,13 @@ changes as (
         sum(units_in) as units_in,
         sum(units_sold) as units_sold,
         sum(listings) as listings
-    from learnt
+    from dated
     where night <= {{ last_night }} and day < {{ last_night }}
     group by location_id, item_id, day, night
     -- By its full name the column that is summed, and not the sum: BigQuery would take that one.
     having
-        sum(learnt.units) <> 0 or sum(learnt.units_in) <> 0
-        or sum(learnt.units_sold) <> 0 or sum(learnt.listings) <> 0
+        sum(dated.units) <> 0 or sum(dated.units_in) <> 0
+        or sum(dated.units_sold) <> 0 or sum(dated.listings) <> 0
 
 ),
 
@@ -252,5 +272,5 @@ select
 from described
 where
     -- Before the first sale there was no store to buy it in.
-    business_day >= (select first_day from {{ ref('int_nights') }} where purpose = 'last night')
+    business_day >= {{ first_day }}
     and (is_listed or opening_units <> 0 or closing_units <> 0 or units_sold <> 0)

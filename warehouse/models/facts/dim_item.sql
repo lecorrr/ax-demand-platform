@@ -2,7 +2,7 @@
 with listed as (
 
     select item_id, min(listed_from) as launched_on, max(listed_to) as withdrawn_on
-    from {{ ref('stg_ax__listings') }} as listings
+    from {{ ref('int_listings') }} as listings
     where {{ is_current('listings') }}
     group by item_id
 
