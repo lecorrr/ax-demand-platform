@@ -66,6 +66,22 @@ NO_SALES = """
         '' as STATEMENTID
     )
     from j_RETAILTRANSACTIONSALESTRANS where RECID % 7 = 0;
+
+    -- The tills of every store were tried out before it opened, and before the chain had AX.
+    insert into j_RETAILTRANSACTIONSALESTRANS by name
+    select tried.* replace (
+        RECID + 4000000 + n as RECID,
+        getvariable('first_day') + n * interval 1 day as TRANSDATE,
+        getvariable('first_day') + n * interval 1 day + interval 12 hour as CREATEDDATETIME,
+        6 as TRANSACTIONSTATUS,
+        '' as STATEMENTID
+    )
+    from
+        (
+            select * from j_RETAILTRANSACTIONSALESTRANS
+            qualify RECID = min(RECID) over (partition by STORE)
+        ) as tried,
+        unnest([-5000, 0, 30]) as days(n);
 """
 
 OTHER_CLOCKS = """
@@ -188,5 +204,9 @@ EVERYDAY = (
 def add_everyday_rows(world: World) -> None:
     with world.open_journal(to_change=True) as journal:
         journal.execute(f"set variable next_night = date '{world.next_night()}'")
+        journal.execute(
+            "set variable first_day ="
+            " (select min(TRANSDATE)::date from j_RETAILTRANSACTIONSALESTRANS)"
+        )
         for rows in EVERYDAY:
             journal.execute(rows)

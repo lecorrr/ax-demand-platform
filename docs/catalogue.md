@@ -49,7 +49,7 @@ Places that hold stock.
 | location_id | string | The store or warehouse, by its AX warehouse code. |
 | location_name | string | The name of the warehouse in AX. |
 | location_kind | string | store, warehouse, quarantine or transit. |
-| opened_on | date | The first business day the store's tills reported. Empty for other places. |
+| opened_on | date | The first business day the store's tills reported while it had goods. Empty for other places. |
 
 ## fct_arrival
 

@@ -314,5 +314,5 @@ models:
         description: store, warehouse, quarantine or transit.
         data_type: string
       - name: opened_on
-        description: The first business day the store's tills reported. Empty for other places.
+        description: The first business day the store's tills reported while it had goods. Empty for other places.
         data_type: date

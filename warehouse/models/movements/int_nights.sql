@@ -12,7 +12,9 @@ with landed as (
 
 history as (
 
-    select min(business_day) as first_business_day from {{ ref('int_sale_versions') }}
+    select min(opened_on) as first_business_day
+    from {{ ref('int_openings') }} as openings
+    where {{ is_current('openings') }}
 
 ),
 

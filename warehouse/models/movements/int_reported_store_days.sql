@@ -4,6 +4,8 @@ with reports as (
 
     select location_id, business_day, known_from, false as is_assumed
     from {{ ref('stg_ax__till_lines') }}
+    -- Somebody who trains at the till of a closed store reports nothing.
+    where is_sale
     union all
     -- A day without a single sale still has a statement. AX keeps only the moment of its last change,
     -- so of one that was posted before the first landing nobody knows when it was made. It is taken

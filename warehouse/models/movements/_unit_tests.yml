@@ -4,12 +4,14 @@ unit_tests:
     description: >
       The 1st has a receipt that came three days late and a statement posted later still. The 2nd has
       no receipt, and its statement was posted long before anybody watched. The 3rd has no receipt
-      and a statement made while the platform watched. The 4th has one that waits to be posted.
+      and a statement made while the platform watched. The 4th has one that waits to be posted. On the
+      5th somebody trained at the till.
     given:
       - input: ref('stg_ax__till_lines')
         rows:
-          - {location_id: S1, business_day: 2026-01-01, known_from: 2026-01-04}
-          - {location_id: S1, business_day: 2026-01-01, known_from: 2026-01-05}
+          - {location_id: S1, business_day: 2026-01-01, is_sale: true, known_from: 2026-01-04}
+          - {location_id: S1, business_day: 2026-01-01, is_sale: true, known_from: 2026-01-05}
+          - {location_id: S1, business_day: 2026-01-05, is_sale: false, known_from: 2026-01-06}
       - input: ref('stg_ax__statements')
         rows:
           - {location_id: S1, business_day: 2026-01-01, posted_on: 2026-01-09, known_from: 2026-01-09, is_recorded: false}
@@ -90,19 +92,39 @@ unit_tests:
         - {movement_id: web|1, stock_day: 2026-01-02, units: -2}
         - {movement_id: ledger|12, stock_day: 2026-01-07, units: 1}
 
-  - name: a_store_opens_on_the_first_day_it_tells_of
+  - name: a_store_opens_when_it_has_goods_and_its_tills_tell_of_a_day
     model: int_openings
-    description: The night of the 6th hears of the 5th, and the night of the 8th hears of the 4th too.
+    description: >
+      S1 tells of the 5th on the 6th, and on the 8th of the 4th too. The tills of S2 were tried out in
+      December, and its goods came on the 3rd. S3 has told of the 5th before anybody posted that its
+      goods had been there since the 2nd: until then nobody knew that it was open, and on the 4th only
+      what moved its opening back. Nothing has ever come to S4.
     given:
+      - input: ref('stg_ax__stock_transactions')
+        rows:
+          - {location_id: S1, stock_day: 2026-01-01, units: 5, is_physical: true, known_from: 2026-01-02}
+          - {location_id: S2, stock_day: 2026-01-03, units: 5, is_physical: true, known_from: 2026-01-04}
+          - {location_id: S2, stock_day: 2025-12-01, units: -1, is_physical: true, known_from: 2026-01-07}
+          - {location_id: S2, stock_day: 2025-12-01, units: 9, is_physical: false, known_from: 2025-12-02}
+          - {location_id: S3, stock_day: 2026-01-05, units: 5, is_physical: true, known_from: 2026-01-07}
+          - {location_id: S3, stock_day: 2026-01-02, units: 5, is_physical: true, known_from: 2026-01-09}
       - input: ref('int_reported_store_days')
         rows:
           - {location_id: S1, business_day: 2026-01-05, reported_on: 2026-01-06}
           - {location_id: S1, business_day: 2026-01-06, reported_on: 2026-01-07}
           - {location_id: S1, business_day: 2026-01-04, reported_on: 2026-01-08}
+          - {location_id: S2, business_day: 2025-12-01, reported_on: 2025-12-02}
+          - {location_id: S2, business_day: 2026-01-05, reported_on: 2026-01-06}
+          - {location_id: S3, business_day: 2026-01-04, reported_on: 2026-01-05}
+          - {location_id: S3, business_day: 2026-01-05, reported_on: 2026-01-06}
+          - {location_id: S4, business_day: 2026-01-05, reported_on: 2026-01-06}
     expect:
       rows:
         - {location_id: S1, opened_on: 2026-01-05, known_from: 2026-01-06, known_to: 2026-01-08}
         - {location_id: S1, opened_on: 2026-01-04, known_from: 2026-01-08, known_to: 9999-12-31}
+        - {location_id: S2, opened_on: 2026-01-05, known_from: 2026-01-06, known_to: 9999-12-31}
+        - {location_id: S3, opened_on: 2026-01-05, known_from: 2026-01-07, known_to: 2026-01-09}
+        - {location_id: S3, opened_on: 2026-01-04, known_from: 2026-01-09, known_to: 9999-12-31}
 
   - name: a_store_carries_nothing_before_it_opens_or_the_first_goods_came
     model: int_listings
