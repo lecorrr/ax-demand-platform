@@ -119,6 +119,18 @@ with a day that cannot be true: after the landing that saw it, or more than half
 - **Fix** the connection. The receipts come with their own date and fill the day in. A day on which the
   store was closed is named for two weeks. For a store that has closed for good, end its assortment.
 
+### ax-stands-still
+
+*Critical.* No till of any store has been heard from for two days or more.
+
+- **It means** that what is read is a copy of AX that nobody writes to any more: a replica that has
+  stopped, a test database that was restored once. Or no till can reach the headquarters, or the clock
+  of this machine is ahead. Each landing succeeds, and a forecast would be made for days nobody knows
+  anything about.
+- **Check** the date in the message against the calendar, then `AXD_AX_SERVER` and `AXD_AX_DATABASE`,
+  then the newest receipt in AX.
+- **Fix** the cause. The next landing takes everything that was missed, under the days it happened on.
+
 ### statement-not-posted
 
 *Warning.* A statement is open for more than three days.
@@ -200,11 +212,13 @@ that is not in the list.
 - **It means** that everything is as of the last landing. Nothing is lost: SQL Server keeps the
   changes for the days its change tracking is set to, and the next landing takes them all.
 - **Check** the message. *Cannot connect* is the network, the server or the password. *AX is not as
-  contracts/ax.toml says* names the table or column that has changed in AX. *Change tracking is off*
-  is a setting of the database, see `ax-assumptions.md`. *Modified by a DDL statement* and *query timeout
+  contracts/ax.toml says* names the table or column that has changed in AX. *Change tracking is off* is a
+  setting of the database, see `ax-assumptions.md`. *Modified by a DDL statement* and *query timeout
   expired* are maintenance in AX at the same time, usually of an index: try again when it is over, and
-  have the two at different hours. *Not a readable manifest* and *exists already*
-  mean that the folder of the last night is damaged: delete it, and what it held is read again.
+  have the two at different hours. *Is before the last landed one* is a night that was landed while this
+  machine's clock was ahead: set the clock, and delete the folder of that night in `lake/ax` and in
+  `lake/carrier`. *Not a readable manifest* and *exists already* mean that the folder of the last night is
+  damaged: delete it, and what it held is read again.
 - **Fix** it and run `axd night`. Dagster has tried three times by itself, over eight minutes.
 - **If it takes longer than the retention**, the next landing reads the tables whole and says so
   in the manifest. That is slower and just as right, except that deletions carry the date of that

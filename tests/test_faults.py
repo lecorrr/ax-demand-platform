@@ -5,7 +5,8 @@ nothing is published meanwhile, and that harmless ones do not raise an alarm.
 """
 
 import re
-from datetime import date, timedelta
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
 
 import pytest
 from support import Chain
@@ -13,6 +14,7 @@ from support import Chain
 from axdemand.errors import DatasetError, SimulationError
 from axdemand.explain import explain_day
 from axdemand.simulator.faults import FAULTS, begin_next_night
+from axdemand.simulator.replay import ReplayAx
 
 # An ordinary Thursday with nothing else going on.
 DAY = date(2026, 3, 5)
@@ -37,6 +39,39 @@ def test_a_balance_that_drifts_blocks_until_it_is_repaired(ordinary: Chain) -> N
     ordinary.build()
     assert "restored_stock_matches_ax" not in ordinary.open_incidents()
     ordinary.platform.require_sound_data()
+
+
+def test_a_copy_of_ax_that_nobody_writes_to_any_more_publishes_nothing(
+    ordinary: Chain, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It answers each night and has no news, as if a year had passed in which nobody came."""
+    platform = ordinary.platform
+    with monkeypatch.context() as patch:
+        patch.setitem(vars(platform), "ax", ReplayAx(platform.world, Stopped(platform.clock.now())))
+        ordinary.next_night()
+        assert {finding.check: finding.is_critical for finding in ordinary.build()} == {
+            "stores_reported_yesterday": False
+        }, "all shops can be closed for a day"
+        ordinary.next_night()
+        findings = {finding.check: finding for finding in ordinary.build()}
+        assert findings["ax_has_news"].sample == [
+            {"last_reported_day": "2026-03-03", "last_business_day": "2026-03-05"}
+        ]
+        with pytest.raises(DatasetError, match="ax_has_news"):
+            platform.require_sound_data()
+    ordinary.next_night()
+    assert ordinary.build() == [], "what was missed is all there, and dated as it happened"
+    platform.require_sound_data()
+
+
+@dataclass(frozen=True)
+class Stopped:
+    """A clock that shows one moment for ever."""
+
+    moment: datetime
+
+    def now(self) -> datetime:
+        return self.moment
 
 
 def test_a_statement_posted_twice_is_found_in_sales_and_in_stock(ordinary: Chain) -> None:

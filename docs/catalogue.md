@@ -174,7 +174,7 @@ Every day since a store opened: whether its tills were heard from, and whether i
 - One row is: location_id, business_day
 - Owner: Demand data (data engineering), demand-data@example.com
 - Measures defined here and nowhere else: is_reported
-- Checks: sales_volume_is_usual, statements_are_posted, stores_reported_yesterday
+- Checks: ax_has_news, sales_volume_is_usual, statements_are_posted, stores_reported_yesterday
 
 | Column | Type | Meaning |
 | ------ | ---- | ------- |
