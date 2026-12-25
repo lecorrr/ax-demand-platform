@@ -29,5 +29,9 @@ class WrongNight(LandingError):
     """A night other than the present one was asked for: a mistake in the asking, not the data."""
 
 
+class ChangesLost(LandingError):
+    """SQL Server cannot tell all that changed since the last landing: the table is read whole."""
+
+
 class SimulationError(AxDemandError):
     """The invented chain is not in the state a command needs."""

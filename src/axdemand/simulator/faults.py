@@ -3,7 +3,7 @@
 from axdemand.errors import SimulationError
 from axdemand.simulator.world import World
 
-FAULTS = ("carrier-down",)
+FAULTS = ("carrier-down", "lost-changes")
 
 
 def begin_next_night(world: World, fault: str | None = None) -> None:
@@ -16,6 +16,7 @@ def begin_next_night(world: World, fault: str | None = None) -> None:
             update={
                 "night": night,
                 "carrier_is_down": fault == "carrier-down",
+                "changes_are_lost": fault == "lost-changes",
             }
         )
     )

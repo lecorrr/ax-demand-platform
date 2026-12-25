@@ -27,8 +27,8 @@ class Ax:
     source: AxSource
     world: World
 
-    def next_night(self) -> date:
-        begin_next_night(self.world)
+    def next_night(self, fault: str | None = None) -> date:
+        begin_next_night(self.world, fault)
         return self.world.state().night
 
 
@@ -73,6 +73,7 @@ def test_yesterday_and_the_changes_since_make_today(ax: Ax) -> None:
         with ax.source.snapshot() as snapshot:
             assert snapshot.position.version > since
             for table in TRACKED:
+                assert snapshot.kept_since(table) < since
                 changes = snapshot.changes(table, since).read_all().to_pylist()
                 operations |= {change["_op"] for change in changes}
                 apply(changes, rows[table.name], table)
@@ -95,3 +96,12 @@ def test_what_happens_while_it_is_read_is_left_for_the_next_night(ax: Ax) -> Non
         assert rows_of(snapshot, trans) == before
     with ax.source.snapshot() as snapshot:
         assert snapshot.changes(trans, version).read_all().num_rows > 0
+
+
+def test_a_source_that_forgot_its_changes_says_so(ax: Ax) -> None:
+    with ax.source.snapshot() as snapshot:
+        since = snapshot.position.version
+    ax.next_night("lost-changes")
+    with ax.source.snapshot() as snapshot:
+        for table in TRACKED:
+            assert snapshot.kept_since(table) >= since, "so the changes since then are not all"

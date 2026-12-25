@@ -3,7 +3,7 @@
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +15,7 @@ from support import Chain
 from axdemand.contracts import Table, ax_tables
 from axdemand.errors import LandingError, SourceError
 from axdemand.landing import Lake, Manifest, check_lake, land_ax
-from axdemand.sources.ax import AxSnapshot, AxSource
+from axdemand.sources.ax import AxSnapshot, AxSource, Position
 
 TABLES = list(ax_tables().values())
 
@@ -33,8 +33,11 @@ def query(text: str) -> list[tuple[Any, ...]]:
 class Changed:
     """AX with something wrong with it."""
 
-    def __init__(self, ax: AxSource, *, breaks_at: str) -> None:
-        self._ax, self._breaks_at = ax, breaks_at
+    def __init__(
+        self, ax: AxSource, *, breaks_at: str = "", history: str = "replay", kept_since: int = 0
+    ) -> None:
+        self._ax, self._breaks_at, self._history = ax, breaks_at, history
+        self._kept_since = kept_since
 
     def check(self, tables: list[Table]) -> None:
         assert tables == TABLES, "every table is compared with the contract before it is read"
@@ -42,6 +45,8 @@ class Changed:
     @contextmanager
     def snapshot(self) -> Iterator[AxSnapshot]:
         with self._ax.snapshot() as snapshot:
+            version = snapshot.position.version
+            snapshot.position = Position(version=version, history=self._history)
             read = snapshot.rows
 
             def rows(table: Table) -> pa.RecordBatchReader:
@@ -49,7 +54,11 @@ class Changed:
                     raise SourceError("the line is dead")
                 return read(table)
 
+            def kept_since(table: Table) -> int:
+                return self._kept_since if table.name == "INVENTTRANS" else 0
+
             snapshot.rows = rows  # type: ignore[method-assign]
+            snapshot.kept_since = kept_since  # type: ignore[method-assign]
             yield snapshot
 
 
@@ -101,6 +110,20 @@ def _operations(chain: Chain, night: Manifest) -> set[object]:
     return {row[0] for row in query(f"select distinct _op from '{folder}/INVENTTRANS.parquet'")}
 
 
+def test_a_day_on_which_nobody_did_anything_has_no_changes(chain: Chain) -> None:
+    """Its version is that of the night before, which does not mean that changes were lost."""
+
+    class ADayLater:
+        def now(self) -> datetime:
+            return platform.clock.now() + timedelta(days=1)
+
+    platform = chain.platform
+    land(chain)
+    tomorrow = platform.night + timedelta(days=1)
+    trans = land_ax(platform.ax, TABLES, platform.lake, tomorrow, ADayLater()).tables["INVENTTRANS"]
+    assert (trans.mode, trans.rows) == ("changes", 0)
+
+
 def test_a_landing_that_breaks_off_leaves_nothing_behind(chain: Chain) -> None:
     platform = chain.platform
     with pytest.raises(SourceError, match="the line is dead"):
@@ -149,6 +172,47 @@ def _known(chain: Chain, table: str) -> set[tuple[object, ...]]:
             """
         )
     )
+
+
+def test_when_sql_server_forgot_the_changes_a_table_is_read_whole(chain: Chain) -> None:
+    chain.land()
+    chain.next_night("lost-changes")
+    manifest = chain.platform.lake.manifest("ax", chain.platform.night)
+    trans, items = manifest.tables["INVENTTRANS"], manifest.tables["INVENTTABLE"]
+    assert (trans.mode, items.mode) == ("full", "full")
+    assert trans.reason is not None
+    assert trans.reason.startswith("SQL Server remembers changes after")
+    assert items.reason is None, "this one is always read whole"
+    chain.next_night()
+    after = chain.platform.lake.manifest("ax", chain.platform.night).tables["INVENTTRANS"]
+    assert (after.mode, after.reason) == ("changes", None), "the night after is an ordinary one"
+
+
+def test_a_record_of_changes_that_begins_where_the_last_landing_ended_may_miss_some(
+    chain: Chain,
+) -> None:
+    """Tracking was switched off and on again. What changed between is nowhere, and the version of
+    the database has not moved."""
+    from axdemand.simulator.faults import begin_next_night
+
+    landed = land(chain).position
+    assert landed is not None
+    begin_next_night(chain.platform.world)
+    tables = land(chain, Changed(chain.platform.ax, kept_since=landed.version)).tables
+    assert (tables["INVENTTRANS"].mode, tables["SALESLINE"].mode) == ("full", "changes")
+
+
+def test_a_database_restored_from_a_backup_is_read_whole(chain: Chain) -> None:
+    """Its versions may have passed the last landed one by now, so they alone do not show it."""
+    from axdemand.simulator.faults import begin_next_night
+
+    land(chain)
+    begin_next_night(chain.platform.world)
+    restored = Changed(chain.platform.ax, history="after the restore")
+    trans = land(chain, restored).tables["INVENTTRANS"]
+    assert (trans.mode, trans.reason) == ("full", "the database was restored from a backup")
+    begin_next_night(chain.platform.world)
+    assert land(chain, restored).tables["INVENTTRANS"].mode == "changes"
 
 
 def test_every_damaged_file_is_found(chain: Chain) -> None:

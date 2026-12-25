@@ -20,7 +20,7 @@ import pyarrow.parquet as pq
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from axdemand.contracts import Table
-from axdemand.errors import LandingError, WrongNight
+from axdemand.errors import ChangesLost, LandingError, WrongNight
 from axdemand.folders import folder_lock, new_folder, sha256_of
 from axdemand.nights import Clock, tonight
 from axdemand.sources.ax import AxSnapshot, AxSource, Position
@@ -45,6 +45,8 @@ class LandedTable(BaseModel):
     mode: Mode
     rows: int
     sha256: str
+    # Why a table that is read by its changes was read whole.
+    reason: str | None = None
 
 
 class Manifest(BaseModel):
@@ -106,7 +108,9 @@ class NightWriter:
         self._folder, self._source, self._night = folder, source, night
         self._tables: dict[str, LandedTable] = {}
 
-    def add(self, name: str, mode: Mode, rows: pa.RecordBatchReader) -> None:
+    def add(
+        self, name: str, mode: Mode, rows: pa.RecordBatchReader, reason: str | None = None
+    ) -> None:
         """Write one table, with the night in every row."""
         path = self._folder / f"{name}.parquet"
         schema = pa.schema([*rows.schema, pa.field("_night", pa.date32())])
@@ -119,7 +123,7 @@ class NightWriter:
                 )
                 count += batch.num_rows
         self._tables[name] = LandedTable(
-            file=path.name, mode=mode, rows=count, sha256=sha256_of(path)
+            file=path.name, mode=mode, rows=count, sha256=sha256_of(path), reason=reason
         )
 
     def _add_contents(self) -> None:
@@ -199,8 +203,27 @@ def _land_table(
     since = None if last is None or table.name not in last.tables else last.position
     if table.load == "full" or since is None:
         writer.add(table.name, "full", _with_op(snapshot.rows(table)))
+        return
+    try:
+        _require_all_changes(snapshot, table, since)
+    except ChangesLost as error:
+        # Only a whole read shows what is there now, and what is not there any more.
+        log.warning("ax, %s: read whole, %s", table.name, error)
+        writer.add(table.name, "full", _with_op(snapshot.rows(table)), reason=str(error))
     else:
         writer.add(table.name, "changes", snapshot.changes(table, since.version))
+
+
+def _require_all_changes(snapshot: AxSnapshot, table: Table, since: Position) -> None:
+    """Raise ChangesLost when what changed since then would not be all of it."""
+    now = snapshot.position
+    if now.history != since.history or since.version > now.version:
+        raise ChangesLost("the database was restored from a backup")
+    kept_since = snapshot.kept_since(table)
+    if since.version <= kept_since:
+        raise ChangesLost(
+            f"SQL Server remembers changes after {kept_since}, and {since.version} was landed last"
+        )
 
 
 def check_lake(lake: Lake, source: str) -> int:

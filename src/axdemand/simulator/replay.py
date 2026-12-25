@@ -48,17 +48,25 @@ class ReplayAx:
     @contextmanager
     def snapshot(self) -> Iterator["ReplaySnapshot"]:
         night = tonight(self._clock.now())
+        kept_since = version_of(night) if self._world.state().changes_are_lost else 0
         with self._world.open_journal() as connection:
-            yield ReplaySnapshot(connection, night)
+            yield ReplaySnapshot(connection, night, kept_since)
 
 
 class ReplaySnapshot:
     """The journal read up to one night."""
 
-    def __init__(self, connection: duckdb.DuckDBPyConnection, night: date) -> None:
+    def __init__(
+        self, connection: duckdb.DuckDBPyConnection, night: date, kept_since: int = 0
+    ) -> None:
         self._connection = connection
         self._night = night
+        self._kept_since = kept_since
         self.position = Position(version=version_of(night), history="replay")
+
+    def kept_since(self, table: Table) -> int:
+        """The same for every table."""
+        return self._kept_since
 
     def rows(self, table: Table) -> pa.RecordBatchReader:
         last = LAST_CHANGES.format(journal=f"j_{table.name}")

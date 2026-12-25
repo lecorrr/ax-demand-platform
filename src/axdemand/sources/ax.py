@@ -35,6 +35,14 @@ class AxSnapshot(Protocol):
 
     position: Position
 
+    def kept_since(self, table: Table) -> int:
+        """The version this table's record of changes begins at.
+
+        `changes` is complete only for a later `since`. For this very version it may not be: when
+        tracking is switched off and on again, what changed between is nowhere, and the version
+        has not moved.
+        """
+
     def rows(self, table: Table) -> pa.RecordBatchReader:
         """Every row of the table."""
 

@@ -40,6 +40,7 @@ class WorldState(BaseModel):
     night: date
     # Troubles of the present night, see faults.py.
     carrier_is_down: bool = False
+    changes_are_lost: bool = False
 
 
 @dataclass(frozen=True)
