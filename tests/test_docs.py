@@ -10,7 +10,7 @@ from known_answer import LAST_SNAPSHOT, tables_with
 from support import Chain, project_file
 
 from axdemand.cli import _parser
-from axdemand.config import PREFIX, Settings
+from axdemand.config import PREFIX, READ_ELSEWHERE, Settings
 from axdemand.datasets import Provenance, PublishedDataset
 from axdemand.nights import landing_moment
 from axdemand.quality.steps import STEPS
@@ -129,6 +129,13 @@ def test_every_setting_is_in_the_example_and_nothing_else() -> None:
     in_docker = set(re.findall(r"\$\{([A-Z_]+)", text_of("compose.yaml"))) - {"COMMIT"}
     assert len(example) == len(set(example))
     assert set(example) == SETTINGS | in_docker
+
+
+def test_every_variable_a_page_names_exists_and_the_others_are_explained_somewhere() -> None:
+    everything = "\n".join(page.read_text(encoding="utf-8") for page in PAGES)
+    named = set(re.findall(r"\bAXD_[A-Z_]+[A-Z]\b", everything))
+    assert named - SETTINGS - READ_ELSEWHERE == set()
+    assert {name for name in READ_ELSEWHERE if name not in everything} == set()
 
 
 def test_the_image_and_the_pipeline_use_the_same_versions() -> None:
