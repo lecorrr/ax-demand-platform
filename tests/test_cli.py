@@ -149,8 +149,8 @@ def test_what_was_built_can_be_explained_and_judged(axd: Axd, built: Chain, tmp_
     assert axd("explain", "S001", "NO-SUCH", "2026-03-10")[0] == 1
     code, said = axd("sim", "judge")
     assert code == 0
-    assert "stock: 5,241 of 5,241 item-days older than a week are right" in said
-    assert "sales: 0 of 1,139 units older than a week are on a wrong day" in said
+    assert "stock: 5,413 of 5,413 item-days older than a week are right" in said
+    assert "sales: 0 of 1,147 units older than a week are on a wrong day" in said
 
 
 def test_the_catalogue_is_up_to_date(axd: Axd, built: Chain, tmp_path: Path) -> None:

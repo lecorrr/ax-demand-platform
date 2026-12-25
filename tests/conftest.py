@@ -5,19 +5,14 @@ import os
 import shutil
 import time
 from collections.abc import Callable, Iterator
-from datetime import date
 from pathlib import Path
 
 import pytest
 from hypothesis import settings
-from support import SEED, Chain
+from support import EARLIER_NIGHT, LAST_NIGHT, SEED, Chain
 
 from axdemand.ml.registry import MLFLOW_SETTINGS
 from axdemand.simulator.world import World, build_world
-
-LAST_NIGHT = date(2026, 3, 30)
-# On this Monday a receipt of the week before is still missing. It comes on Wednesday.
-EARLIER_NIGHT = date(2026, 3, 23)
 
 # Before any test imports MLflow itself, or it would report the tests to its makers.
 os.environ.update(MLFLOW_SETTINGS)
@@ -85,7 +80,7 @@ def built(tiny_world: World, tmp_path_factory: pytest.TempPathFactory) -> Chain:
 
 @pytest.fixture(scope="session")
 def built_earlier(built: Chain, tmp_path_factory: pytest.TempPathFactory) -> Chain:
-    """The same chain as it was built a week before its last night. Not to be changed."""
+    """The same chain as it was built two weeks before its last night. Not to be changed."""
 
     def make(folder: Path) -> None:
         chain = built.copy_to(folder)

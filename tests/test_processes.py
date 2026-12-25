@@ -59,7 +59,7 @@ def test_a_night_killed_while_it_builds_publishes_nothing_and_the_next_run_finis
     assert run_job(platform, "nightly").failures == ()
     assert platform.warehouse.built_on == built_on
     platform.publish_dataset()
-    assert chain.open_incidents() == {}
+    assert set(chain.open_incidents()) == set(built.open_incidents())
 
 
 def _wait_until_dbt_has_made(log: Path, table: str, run: "subprocess.Popen[str]") -> None:

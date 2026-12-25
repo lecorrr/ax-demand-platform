@@ -29,8 +29,8 @@ DATABASE = f"AxTest_{os.environ.get('PYTEST_XDIST_WORKER', 'alone')}"
 READER = f"{DATABASE}_reader"
 # Of a login that is made for the test, with everything a connection string could trip over.
 READER_PASSWORD = 'Reader-{Only}-5521;"'  # noqa: S105
-# In this chain AX deletes rows on the 23rd: web orders that were cancelled.
-BEFORE_DELETIONS = date(2026, 3, 21)
+# In this chain AX deletes a row on the 14th: a web order that was cancelled.
+BEFORE_DELETIONS = date(2026, 3, 12)
 
 
 @dataclass

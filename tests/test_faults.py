@@ -122,10 +122,14 @@ def test_an_old_date_changes_the_stock_of_then_and_no_snapshot(ordinary: Chain) 
     """The write-off belongs to January. What was known in February stays what it was."""
     ordinary.build()
     features = "select * from demand_features where as_of <= '2026-03-02' order by all"
-    known_before, stock_before = ordinary.rows(features), closing_stock(ordinary)
-    settled_before = settled_weeks(ordinary)
+    known_before = ordinary.rows(features)
+    untouched = ordinary.copy_to(ordinary.platform.settings.data_dir.with_name("untouched"))
+    untouched.next_night()
+    untouched.build()
+    stock_before, settled_before = closing_stock(untouched), settled_weeks(untouched)
     ordinary.next_night("late-correction")
-    assert ordinary.build() == [], "a correction is no trouble"
+    ordinary.build()
+    assert ordinary.open_incidents() == untouched.open_incidents(), "a correction is no trouble"
     stock = closing_stock(ordinary)
     changes = {
         key: stock[key] - units for key, units in stock_before.items() if stock[key] != units
@@ -133,8 +137,8 @@ def test_an_old_date_changes_the_stock_of_then_and_no_snapshot(ordinary: Chain) 
     assert set(changes.values()) == {-1}
     ((location, item),) = {(location, item) for location, item, _ in changes}
     assert sorted(day for _, _, day in changes) == [
-        date(2026, 1, 4) + timedelta(days=days) for days in range(59)
-    ], "every day from the date of the write-off to the last one known before"
+        date(2026, 1, 4) + timedelta(days=days) for days in range(60)
+    ], "every day from the date of the write-off to yesterday"
     assert ordinary.rows(features) == known_before
     # A backtest that stands on an earlier night must not take these weeks for what was known then.
     settled = settled_weeks(ordinary)

@@ -25,6 +25,8 @@ from axdemand.warehouse import CHECK_TABLES, MAKE_TABLES, Finding, findings
 SEED = 7
 # The tiny chain is half a year old when it goes live, so its features need less history.
 HISTORY_DAYS = 56
+# On the first of these Mondays two receipts of the day before are missing. They come that week.
+EARLIER_NIGHT, LAST_NIGHT = date(2026, 3, 16), date(2026, 3, 30)
 
 
 @dataclass(frozen=True)

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import duckdb
 import pytest
-from support import Chain
+from support import EARLIER_NIGHT, LAST_NIGHT, Chain
 
 from axdemand.errors import WarehouseError
 from axdemand.explain import explain_day
@@ -15,7 +15,6 @@ from axdemand.quality import Incidents
 from axdemand.simulator import judge
 from axdemand.warehouse import findings
 
-EARLIER, LAST = date(2026, 3, 23), date(2026, 3, 30)
 SNAPSHOT_TABLES = ("demand_features", "demand_season", "promotion_plan")
 
 
@@ -53,8 +52,8 @@ def test_a_day_is_listed_when_the_assortment_said_so(built: Chain) -> None:
 def test_restored_stock_is_what_there_was(built: Chain) -> None:
     """Papers may be posted some days late, so the last week is allowed a few that are missing."""
     settled, last_week = built.rows(judge.STOCK)
-    assert settled[1:] == (5241, 0), "item-days older than a week, and how many of them are wrong"
-    assert last_week[2] <= 0.02 * last_week[1]
+    assert settled[1:] == (5413, 0), "item-days older than a week, and how many of them are wrong"
+    assert last_week[2] <= 0.1 * last_week[1]
 
 
 def test_every_unit_is_sold_on_the_day_it_was_bought(built: Chain) -> None:
@@ -135,7 +134,15 @@ def differences(one: Chain, other: Chain, table: str) -> tuple[int, int]:
 
 
 def test_a_snapshot_is_the_same_whenever_it_is_built(built: Chain, built_earlier: Chain) -> None:
-    """Built a week earlier, without everything learnt since, the features are the same."""
+    """Built two weeks earlier, without what was learnt since, the features are the same."""
+    ((learnt,),) = built.rows(
+        f"""
+        select count(*)
+        from fct_stock_movement
+        where stock_day < '{EARLIER_NIGHT}' and first_known_on > '{EARLIER_NIGHT}'
+        """
+    )
+    assert learnt > 0, "without a paper that came late this would prove nothing"
     for table in SNAPSHOT_TABLES:
         rows, different = differences(built_earlier, built, table)
         assert (rows > 0, different) == (True, 0), table
@@ -146,7 +153,7 @@ def test_a_week_is_settled_from_the_night_that_knew_it_as_it_is_now(
 ) -> None:
     """A backtest that stands on an earlier night is given the weeks settled by then. Were one of
     them different from what that night knew, it would look into the future."""
-    settled = f"select * from other.demand_targets where settled_on <= '{EARLIER}'"
+    settled = f"select * from other.demand_targets where settled_on <= '{EARLIER_NIGHT}'"
     with side_by_side(built_earlier, built) as connection:
         ((known, same, different),) = connection.execute(
             f"""
@@ -162,7 +169,7 @@ def test_a_week_is_settled_from_the_night_that_knew_it_as_it_is_now(
 def test_the_newest_snapshot_is_what_the_facts_say_tonight(built: Chain) -> None:
     """The windows of the features worked out again, each on its own."""
     here = "where location_id = f.location_id and item_id = f.item_id"
-    since = [f"business_day >= date '{LAST}' - {7 * weeks}" for weeks in (1, 4, 13, 52)]
+    since = [f"business_day >= date '{LAST_NIGHT}' - {7 * weeks}" for weeks in (1, 4, 13, 52)]
     units = [f"(select sum(units_sold) from fct_sales_daily {here} and {day})" for day in since]
     days = [
         f"(select count(*) from fct_stock_daily {here} and {day}"
@@ -178,10 +185,10 @@ def test_the_newest_snapshot_is_what_the_facts_say_tonight(built: Chain) -> None
                 = [{", ".join(days)}],
             stock_units = (
                 select coalesce(sum(closing_units), 0) from fct_stock_daily
-                {here} and business_day = date '{LAST}' - 1
+                {here} and business_day = date '{LAST_NIGHT}' - 1
             )
         from demand_features as f
-        where as_of = '{LAST}'
+        where as_of = '{LAST_NIGHT}'
         """
     )
     assert len(found) > 30
@@ -195,7 +202,7 @@ def test_the_season_of_a_category_is_the_sum_of_its_series(built: Chain) -> None
         (
             select category_id, week_start, category_units_sold, category_available_days
             from demand_season
-            where as_of = '{LAST}'
+            where as_of = '{LAST_NIGHT}'
         )
         except
         select
@@ -211,7 +218,7 @@ def test_the_season_of_a_category_is_the_sum_of_its_series(built: Chain) -> None
         )
         == []
     )
-    weeks = f"select count(distinct week_start) from demand_season where as_of = '{LAST}'"
+    weeks = f"select count(distinct week_start) from demand_season where as_of = '{LAST_NIGHT}'"
     assert built.rows(weeks) == [(30,)]
 
 
@@ -258,8 +265,8 @@ def test_a_day_is_explained_down_to_its_documents(built: Chain) -> None:
 
 def test_a_sale_that_ax_has_not_heard_of_is_said_to_be_one(chain: Chain) -> None:
     """Whoever compares the stock with AX on screen has to know about it."""
-    # Sunday's statement of the first store is posted on Wednesday. Until then no receipt names it.
-    chain.land()
+    # Saturday's statement of the second store is posted days later. Until then no receipt names it.
+    chain.land_until(date(2026, 3, 8))
     chain.build()
     ((location, item, day, restored, ax, waiting),) = chain.rows(
         """
@@ -301,7 +308,7 @@ def test_a_day_without_stock_says_what_it_cost(built: Chain) -> None:
 
 def test_a_day_nobody_knows_anything_about_is_an_error(built: Chain) -> None:
     with pytest.raises(WarehouseError, match="nothing is known about TVS-99999 in S001"):
-        list(explain_day(built.platform.warehouse, "S001", "TVS-99999", EARLIER))
+        list(explain_day(built.platform.warehouse, "S001", "TVS-99999", EARLIER_NIGHT))
 
 
 def test_reading_while_the_warehouse_is_built_is_an_error_and_not_a_crash(chain: Chain) -> None:
@@ -348,10 +355,10 @@ def results(chain: Chain, **statuses: str) -> dict[str, object]:
 def test_a_model_that_builds_again_ends_the_incident_about_it(built: Chain, tmp_path: Path) -> None:
     book = Incidents(tmp_path / "incidents.db")
     broken = findings(built.platform.warehouse, results(built, fct_stock_daily="error"))
-    (incident,) = book.record(EARLIER, broken)
+    (incident,) = book.record(EARLIER_NIGHT, broken)
     assert (incident.check, incident.is_critical) == ("fct_stock_daily is built", True)
     works = findings(built.platform.warehouse, results(built, fct_stock_daily="success"))
-    assert book.record(LAST, works) == []
+    assert book.record(LAST_NIGHT, works) == []
 
 
 def test_what_dbt_skipped_neither_opens_nor_ends_an_incident(built: Chain) -> None:

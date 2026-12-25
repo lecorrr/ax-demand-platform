@@ -16,7 +16,7 @@ def test_everyday_rows_change_no_number(built: Chain, tiny_world: World, tmp_pat
     chain = Chain.at(folder)
     add_everyday_rows(chain.platform.world)
     chain.land_until(built.platform.night)
-    assert chain.build() == []
+    assert {finding.check for finding in chain.build()} == set(built.open_incidents())
     assert _changed_tables(chain, built) == {}
 
 

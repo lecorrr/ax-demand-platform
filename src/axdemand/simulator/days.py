@@ -25,6 +25,7 @@ OFFLINE_TILL_SHARE = 0.012  # of store days reach AX a day or two late
 LATE_DELIVERY_NOTE_SHARE = 0.05  # of deliveries, for each of the two ways to be late
 BUSINESS_WEEK = 7
 SALES_MEMORY_DAYS = 28
+FURNISHING_DAYS = 14  # before a store opens, its first goods are ordered
 
 # How a delivery to a store is written down in AX.
 ON_TIME, REGISTERED_FIRST, BACKDATED = 0, 1, 2
@@ -127,14 +128,20 @@ class ChainPlayer:
 
     def _stock_up(self) -> None:
         """The stock the chain starts with: two weeks of sales in stores, six in the warehouse."""
-        state, expected = self.state, self.chain.expected(0)
-        state.shelf += np.ceil(expected * 14 + self.chain.listed(0)).astype(np.int64)
+        state = self.state
+        state.shelf += self._two_weeks_of_sales(0)
         state.book += state.shelf
-        state.warehouse += np.ceil(expected.sum(axis=0) * 42).astype(np.int64)
+        state.warehouse += np.ceil(self.chain.expected(0).sum(axis=0) * 42).astype(np.int64)
         store, item = np.nonzero(state.shelf)
         self.log.add("opening", store=store, item=item, units=state.shelf[store, item])
         (item,) = np.nonzero(state.warehouse)
         self.log.add("opening", store=-1, item=item, units=state.warehouse[item])
+
+    def _two_weeks_of_sales(self, day: int) -> Ints:
+        """Stores x items: what an open store has on its shelves to begin with."""
+        return np.asarray(
+            np.ceil(self.chain.expected(day) * 14 + self.chain.listed(day)).astype(np.int64)
+        )
 
     def _morning(self, day: int) -> None:
         state = self.state
@@ -256,6 +263,7 @@ class ChainPlayer:
         target = np.ceil(daily * 11 + 0.9 * np.sqrt(daily * 11)) + 1
         wanted = np.maximum(target.astype(np.int64) - state.book - state.in_transit, 0)
         wanted = wanted * listed * orders_today
+        wanted += self._first_order(day)
         if not wanted.any():
             return
         sent = self._share(wanted)
@@ -286,6 +294,14 @@ class ChainPlayer:
             chosen = day + 1 + journey == arrival
             load = state.deliveries.setdefault(int(arrival), np.zeros_like(state.shelf))
             np.add.at(load, (store[chosen], item[chosen]), units[chosen])
+
+    def _first_order(self, day: int) -> Ints:
+        """What a store that opens soon is to have on its shelves by then."""
+        opens = day + FURNISHING_DAYS
+        new = self.chain.stores.opened == opens
+        if not new.any():
+            return np.zeros_like(self.state.shelf)
+        return np.asarray(self._two_weeks_of_sales(opens) * new[:, None])
 
     def _share(self, wanted: Ints) -> Ints:
         """Give stores what the warehouse has, first come first served in a random order."""
