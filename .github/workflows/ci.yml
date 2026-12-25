@@ -36,6 +36,7 @@ jobs:
         timeout-minutes: 5
       # A service that is missing fails the tests here, and does not skip them.
       - run: make check-all
+      - run: make drill
       - name: The services' logs
         if: failure()
         run: docker compose --profile bigquery logs --no-color --tail 200
