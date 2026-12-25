@@ -1,7 +1,9 @@
 """What several tests need."""
 
+from pathlib import Path
 from typing import Any
 
+from axdemand.config import PROJECT_ROOT
 from axdemand.simulator.world import World
 
 SEED = 7
@@ -18,3 +20,7 @@ def digests(world: World) -> dict[str, Any]:
             ).fetchall()[0]
             for (name,) in [*sorted(names), ("truth",)]
         }
+
+
+def project_file(*parts: str) -> Path:
+    return PROJECT_ROOT.joinpath(*parts)

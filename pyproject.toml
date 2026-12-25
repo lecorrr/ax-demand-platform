@@ -12,6 +12,8 @@ dependencies = [
     "numpy>=2.5,<3",
     "pyarrow>=26.0.1,<28",
     "pydantic>=2.14,<3",
+    "pydantic-settings>=2.16,<3",
+    "python-dotenv>=1.2,<2",
 ]
 
 [dependency-groups]
@@ -80,9 +82,17 @@ exhaustive = true
 layers = [
     "simulator",
     "sources",
-    "contracts | folders | nights",
+    "config | contracts | folders | nights",
     "errors",
 ]
+
+[[tool.importlinter.contracts]]
+name = "Settings are read where the parts are put together, and passed on as values"
+type = "forbidden"
+source_modules = [
+    "axdemand.simulator", "axdemand.sources",
+]
+forbidden_modules = ["axdemand.config", "pydantic_settings"]
 
 [tool.pytest.ini_options]
 addopts = [
