@@ -1,5 +1,6 @@
 """The warehouse: the dbt project, the DuckDB file it fills, and what a dbt run says of itself."""
 
+import hashlib
 import json
 import os
 import shutil
@@ -10,13 +11,14 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import cached_property
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
 import duckdb
 
 from axdemand.errors import WarehouseError
-from axdemand.folders import folder_lock
+from axdemand.folders import flush, folder_lock, sha256_of
 
 DBT_TIMEOUT_S = 3600
 SAMPLE_ROWS = 5
@@ -107,25 +109,42 @@ class Warehouse:
 
     # Reading ----------------------------------------------------------------------------------
 
-    def manifest_path(self) -> Path:
-        """dbt's description of the project, parsed again when a file of the project is newer."""
-        path = self.target / "manifest.json"
-        if not path.is_file() or path.stat().st_mtime < self._last_change():
-            self.target.mkdir(parents=True, exist_ok=True)
-            # Beside it first, so that nobody who starts at the same time reads half of it.
-            with tempfile.TemporaryDirectory(dir=self.target) as folder:
-                self.dbt("parse", "--target-path", folder)
-                Path(folder, path.name).replace(path)
-        return path
-
-    def _last_change(self) -> float:
-        folders = ("models", "macros", "tests", "seeds")
-        files = [file for name in folders for file in (self.dbt_dir / name).rglob("*")]
-        return max(file.stat().st_mtime for file in [*files, self.dbt_dir / "dbt_project.yml"])
-
     @cached_property
     def manifest(self) -> dict[str, Any]:
-        found: dict[str, Any] = json.loads(self.manifest_path().read_text(encoding="utf-8"))
+        """dbt's description of the project, kept because it takes seconds to make."""
+        path = self.target / f"manifest-{self._project_digest()}.json"
+        try:
+            found: dict[str, Any] = json.loads(path.read_bytes())
+        except (FileNotFoundError, ValueError):
+            found = self._describe_project(path)
+        return found
+
+    def _project_digest(self) -> str:
+        """What the description depends on, as one hash.
+
+        The times of the files would not do: an older version of the code has older files.
+        """
+        parts = [version("dbt-core"), json.dumps(self.environment), *self.variables]
+        for name in ("dbt_project.yml", "profiles.yml", "models", "macros", "tests", "seeds"):
+            path = self.dbt_dir / name
+            for file in sorted(path.rglob("*")) if path.is_dir() else [path]:
+                if file.is_file():
+                    parts += [str(file.relative_to(self.dbt_dir)), sha256_of(file)]
+        return hashlib.sha256("\n".join(parts).encode()).hexdigest()[:16]
+
+    def _describe_project(self, path: Path) -> dict[str, Any]:
+        """Let dbt describe the project, and keep that as `path` in place of older descriptions."""
+        self.target.mkdir(parents=True, exist_ok=True)
+        # Beside it first, so that nobody who starts at the same time reads half of it.
+        with tempfile.TemporaryDirectory(dir=self.target) as folder:
+            self.dbt("parse", "--target-path", folder)
+            made = Path(folder, "manifest.json")
+            found: dict[str, Any] = json.loads(made.read_bytes())
+            flush(made)
+            made.replace(path)
+        for other in self.target.glob("manifest*.json"):
+            if other != path:
+                other.unlink(missing_ok=True)
         return found
 
     @contextmanager

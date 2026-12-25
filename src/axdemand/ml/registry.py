@@ -14,6 +14,8 @@ from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from sqlalchemy.exc import SQLAlchemyError
+
 from axdemand.errors import ForecastError
 from axdemand.folders import sha256_of
 from axdemand.ml.backtest import Backtest
@@ -60,6 +62,9 @@ def _errors_as_ours() -> Iterator[None]:
         yield
     except _mlflow().exceptions.MlflowException as error:
         raise ForecastError(f"MLflow: {error}") from error
+    except SQLAlchemyError as error:
+        # A trouble with the file of the runs comes through as it is, with a statement after it.
+        raise ForecastError(f"MLflow: {str(error).splitlines()[0]}") from error
 
 
 def _plain(name: str) -> str:

@@ -37,6 +37,10 @@ class WarehouseError(AxDemandError):
     """dbt could not build the warehouse."""
 
 
+class RecordsError(AxDemandError):
+    """Dagster cannot read or write its own records of what has run."""
+
+
 class QualityError(AxDemandError):
     """An incident cannot be found or changed the way it was asked."""
 

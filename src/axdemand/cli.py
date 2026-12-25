@@ -147,20 +147,25 @@ def web(platform: Platform, arguments: Arguments) -> int:
 
 
 def status(platform: Platform, _: Arguments) -> int:
-    night = platform.night
-    rows = {
-        "night": night,
-        "AX landed": _last(platform.lake.nights("ax")),
-        "carrier landed": _last(platform.lake.nights("carrier")),
-        "warehouse built": _built(platform),
-        "dataset published": _last(platform.dataset.dates()),
-        "forecast published": _last(platform.forecasts.dates()),
-        "next forecast by": _forecaster(platform),
+    """Each part is asked by itself: one that is broken must not hide how the others are."""
+    print(f"{'night':20} {platform.night}")
+    parts: dict[str, Callable[[], str]] = {
+        "AX landed": lambda: _last(platform.lake.nights("ax")),
+        "carrier landed": lambda: _last(platform.lake.nights("carrier")),
+        "warehouse built": lambda: _built(platform),
+        "dataset published": lambda: _last(platform.dataset.dates()),
+        "forecast published": lambda: _last(platform.forecasts.dates()),
+        "next forecast by": lambda: _forecaster(platform),
     }
-    for name, value in rows.items():
-        print(f"{name:20} {value}")
+    code = 0
+    for name, ask in parts.items():
+        try:
+            print(f"{name:20} {ask()}")
+        except AxDemandError as error:
+            print(f"{name:20} unknown: {error}")
+            code = 1
     _print_open_incidents(platform)
-    return 0
+    return code
 
 
 def _built(platform: Platform) -> str:

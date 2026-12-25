@@ -245,9 +245,10 @@ that is not in the list.
 - **Check** the log printed with the failure. *Another process is writing to* means that a second
   build has waited for the first for an hour. *Could not set lock on file* means that a program has had
   the warehouse open for more than half a minute: close it. *MB are free in* means that the disk has no
-  room for the new tables beside the old ones. After a power cut there is no log and nothing to look for.
+  room for the new tables beside the old ones. *Not a valid DuckDB database file* means that the file is
+  damaged: delete it. After a power cut there is no log and nothing to look for.
 - **Fix** the cause and run `axd night`. `data/warehouse.duckdb` may be deleted at any time, because it
-  is made from the lake. `data/lake` may not: AX cannot say again what it knew then.
+  is made from the lake.
 
 ### dataset-not-published
 
@@ -260,6 +261,8 @@ that is not in the list.
     a model was trained on. Usually somebody edited a feature model. Undo it, or publish a new
     version of the contract (see `changing-models.md`).
   - *there is no snapshot yet*: the first one needs a year of history behind it.
+  - *not a readable manifest*, *is not the file that was published*: a published folder is damaged. See
+    [below](#the-files-in-data).
 - **Fix** it and run `axd night --job publish`.
 
 ### model-not-trained
@@ -283,6 +286,20 @@ that is not in the list.
   - *The model was trained on other features* means that the code has changed since: `axd night --job
     monday` trains again, `axd model rule` does without a model.
 - **Fix** it and run `axd night --job publish`.
+
+## The files in `data/`
+
+What a message names as damaged or *cannot be used* is one of these. After any change here run `axd
+night`, which makes the tables anew and checks all of them.
+
+| In `data/` | Delete it? | Because |
+| ---------- | ---------- | ------- |
+| `lake/` | never | AX cannot say again what it knew then. See *lake-damaged* |
+| `published/` | never | models were trained on it. A damaged folder comes from the backup; the newest one may be deleted, and `axd night --job publish` makes it again |
+| `incidents.db` | if there is no backup | the history of troubles is lost. What is wrong now is found again, and nothing is published before |
+| `mlflow/` | if there is no backup | the runs and models are lost. The planner's rule makes the forecast until the next training is better |
+| `dagster/` | yes | only the history of runs is lost |
+| `warehouse.duckdb`, `dbt/`, `logs/` | yes | the next night makes them again |
 
 ## A model that forecasts badly
 

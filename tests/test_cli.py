@@ -24,6 +24,7 @@ from axdemand.warehouse import Finding
 
 Axd = Callable[..., tuple[int, str]]
 LONG_AGO = datetime(2000, 1, 1, tzinfo=UTC)
+GARBAGE = b"this was a database once" * 1000
 
 
 @pytest.fixture
@@ -151,6 +152,26 @@ def test_what_was_built_can_be_explained_and_judged(axd: Axd, built: Chain, tmp_
     assert code == 0
     assert "stock: 5,413 of 5,413 item-days older than a week are right" in said
     assert "sales: 0 of 1,147 units older than a week are on a wrong day" in said
+
+
+def test_status_says_what_it_can_when_a_part_is_broken(
+    axd: Axd, built: Chain, tmp_path: Path
+) -> None:
+    data = built.copy_to(tmp_path / "data").platform.settings.data_dir
+    (data / "mlflow").mkdir(exist_ok=True)
+    (data / "mlflow" / "mlflow.db").write_bytes(GARBAGE)
+    code, said = axd("status")
+    assert code == 1
+    assert re.search(r"^AX landed +2026-03-30$", said, re.MULTILINE)
+    assert re.search(r"^next forecast by +unknown: MLflow: .*not a database$", said, re.MULTILINE)
+    assert "stock_is_not_negative" in said
+
+    (data / "incidents.db").write_bytes(GARBAGE)
+    code, said = axd("status")
+    assert code == 1
+    assert re.search(r"^warehouse built +unknown: the incident book .*", said, re.MULTILINE)
+    assert re.search(r"^dataset published +never$", said, re.MULTILINE)
+    assert re.search(r"^axd: the incident book .* cannot be used: ", said, re.MULTILINE)
 
 
 def test_the_catalogue_is_up_to_date(axd: Axd, built: Chain, tmp_path: Path) -> None:

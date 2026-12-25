@@ -17,10 +17,11 @@ from typing import Any, NoReturn
 
 import dagster as dg
 from dagster_dbt import DbtCliResource, dbt_assets
+from sqlalchemy.exc import SQLAlchemyError
 
 from axdemand.config import load_settings
 from axdemand.contracts import ax_tables
-from axdemand.errors import AxDemandError, SourceError, WarehouseError
+from axdemand.errors import AxDemandError, RecordsError, SourceError, WarehouseError
 from axdemand.nights import KYIV, LANDING_AT, ONE_DAY, is_week_start
 from axdemand.platform import ChecksFailed, Platform
 from axdemand.quality.steps import BUILD, Missed
@@ -198,7 +199,7 @@ def _warning(missed: Missed) -> dg.AssetCheckResult:
 
 
 def _warehouse_asset(platform: Platform, days: dg.PartitionsDefinition[str]) -> dg.AssetsDefinition:
-    @dbt_assets(manifest=platform.warehouse.manifest_path(), name="warehouse")
+    @dbt_assets(manifest=platform.warehouse.manifest, name="warehouse")
     def warehouse(context: dg.AssetExecutionContext, dbt: DbtCliResource) -> Iterator[Any]:
         # The resource hands dbt the environment of this process and takes no other.
         os.environ.update(platform.warehouse.environment)
@@ -359,25 +360,33 @@ def run_job(platform: Platform, job: str, *, show: bool = False) -> Run:
 
     It is kept beside the runs Dagster starts itself, so the web page shows both.
     """
-    prepare_home(platform)
+    home = prepare_home(platform)
     output = platform.settings.data_dir / "logs" / f"{platform.night}-{job}.log"
     output.parent.mkdir(parents=True, exist_ok=True)
-    level = "INFO" if show else "CRITICAL"
-    with dg.DagsterInstance.get() as instance, output.open("w", encoding="utf-8") as file:
-        resolved = build_definitions(platform).resolve_job_def(job)
-        # What is published belongs to the newest snapshot, whatever night it is.
-        is_of_a_day = resolved.partitions_def is not None
-        with contextlib.nullcontext() if show else contextlib.redirect_stdout(file):
-            result = resolved.execute_in_process(
-                instance=instance,
-                partition_key=business_day_of(platform.night) if is_of_a_day else None,
-                raise_on_error=False,
-                run_config={"loggers": {"console": {"config": {"log_level": level}}}},
-            )
+    with output.open("w", encoding="utf-8") as file:
+        try:
+            with contextlib.nullcontext() if show else contextlib.redirect_stdout(file):
+                result = _execute(platform, job, "INFO" if show else "CRITICAL")
+        except SQLAlchemyError as error:
+            why = str(error).splitlines()[0]
+            raise RecordsError(f"Dagster's records in {home} cannot be used: {why}") from error
     failures = tuple(_why(event) for event in result.all_events if event.is_step_failure)
     if not result.success and not failures:
         failures = (f"the job {job} failed before any of its steps",)
     return Run(failures, output)
+
+
+def _execute(platform: Platform, job: str, level: str) -> dg.ExecuteInProcessResult:
+    resolved = build_definitions(platform).resolve_job_def(job)
+    # What is published belongs to the newest snapshot, whatever night it is.
+    is_of_a_day = resolved.partitions_def is not None
+    with dg.DagsterInstance.get() as instance:
+        return resolved.execute_in_process(
+            instance=instance,
+            partition_key=business_day_of(platform.night) if is_of_a_day else None,
+            raise_on_error=False,
+            run_config={"loggers": {"console": {"config": {"log_level": level}}}},
+        )
 
 
 def _why(event: Any) -> str:
