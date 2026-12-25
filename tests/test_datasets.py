@@ -1,5 +1,6 @@
 """Published files: complete, never changed, and refused when they would tell another story."""
 
+import shutil
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -16,7 +17,7 @@ from axdemand.datasets import (
     check_published,
     publish_forecast_dataset,
 )
-from axdemand.errors import DatasetError
+from axdemand.errors import DatasetError, WarehouseError
 from axdemand.nights import landing_moment
 from axdemand.warehouse import Finding, Warehouse
 
@@ -190,6 +191,29 @@ def test_nothing_is_published_from_a_build_that_did_not_come_to_its_end(chain: C
     with pytest.raises(DatasetError, match="was not built to its end: run `axd night` again"):
         platform.publish_dataset()
     assert "the dataset is published" in chain.open_incidents()
+
+
+def test_a_build_without_room_for_its_tables_does_not_begin(
+    chain: Chain, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It would take the last of the disk, and nothing could be written down about it."""
+    warehouse = chain.platform.warehouse
+    warehouse.begin_build()
+    warehouse.end_build(chain.platform.night)
+    with warehouse.database.open("wb") as file:
+        file.truncate(300 * 2**20)
+    usage = shutil.disk_usage(warehouse.data_dir)
+
+    def leave(megabytes: int) -> None:
+        free = usage._replace(free=megabytes * 2**20)
+        monkeypatch.setattr(shutil, "disk_usage", lambda _: free)
+
+    leave(399)
+    with pytest.raises(WarehouseError, match=r"399 MB are free in .*, and a build takes 400"):
+        warehouse.begin_build()
+    assert warehouse.built_on == chain.platform.night, "what is there is still of one night"
+    leave(400)
+    warehouse.begin_build()
 
 
 def test_nothing_is_published_while_the_data_is_known_to_be_wrong(chain: Chain) -> None:

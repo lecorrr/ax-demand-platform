@@ -120,7 +120,7 @@ def test_a_folder_without_a_chain_says_what_to_do(tmp_path: Path) -> None:
     (tmp_path / "world.json").write_text('{"size": "tiny"}')
     with pytest.raises(SimulationError, match="not a saved chain"):
         World(tmp_path).open_journal()
-    with pytest.raises(SimulationError, match="no size 'huge': choose from tiny, demo"):
+    with pytest.raises(SimulationError, match="no size 'huge': choose from tiny, demo, large"):
         build_world(tmp_path, "huge", SEED)
 
 

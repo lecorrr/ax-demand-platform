@@ -22,6 +22,8 @@ SIZES = {
     "tiny": Size(3, 18, date(2025, 9, 1), date(2026, 3, 2), date(2026, 3, 30)),
     # Four years, so that a forecast a year ahead can be trained and then checked.
     "demo": Size(12, 120, date(2022, 11, 7), date(2026, 11, 2), date(2026, 11, 30)),
+    # For stress tests: ten times the demo.
+    "large": Size(100, 150, date(2022, 11, 7), date(2026, 11, 2), date(2026, 11, 30)),
 }
 
 

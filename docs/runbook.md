@@ -178,8 +178,8 @@ that is not in the list.
   published from them.
 - **Check** the log printed with the failure. *Another process is writing to* means that a second
   build has waited for the first for an hour. *Could not set lock on file* means that a program has had
-  the warehouse open for more than half a minute: close it. A full disk says so. After a power cut there
-  is no log and nothing to look for.
+  the warehouse open for more than half a minute: close it. *MB are free in* means that the disk has no
+  room for the new tables beside the old ones. After a power cut there is no log and nothing to look for.
 - **Fix** the cause and run `axd night`. `data/warehouse.duckdb` may be deleted at any time, because it
   is made from the lake. `data/lake` may not: AX cannot say again what it knew then.
 

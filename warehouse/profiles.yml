@@ -13,6 +13,7 @@ axdemand:
         connect_attempts: 6
       settings:
         preserve_insertion_order: false
+        memory_limit: "{{ env_var('AXD_MEMORY_LIMIT', '4GB') }}"
     bigquery:
       type: bigquery
       method: oauth

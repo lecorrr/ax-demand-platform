@@ -30,6 +30,7 @@ x-platform: &platform
       COMMIT: ${COMMIT:-}
   volumes:
     - data:/data
+  # Room for DuckDB's share, AXD_MEMORY_LIMIT, and a gigabyte for the processes around it.
   mem_limit: ${PLATFORM_MEMORY:-3g}
   memswap_limit: ${PLATFORM_MEMORY:-3g}
 
@@ -41,6 +42,7 @@ x-settings: &settings
   AXD_AX_TRUST_CERTIFICATE: "true"
   AXD_CARRIER_URL: http://carrier:8765
   AXD_MLFLOW_TRACKING_URI: http://mlflow:5000
+  AXD_MEMORY_LIMIT: ${AXD_MEMORY_LIMIT:-2GB}
   # The tiny chain is half a year old, so CHAIN_SIZE=tiny needs 56 here.
   AXD_DAYS_BEFORE_FIRST_SNAPSHOT: ${AXD_DAYS_BEFORE_FIRST_SNAPSHOT:-364}
 

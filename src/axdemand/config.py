@@ -50,6 +50,8 @@ class Settings(BaseSettings):
 
     # Empty: a SQLite file in the data folder.
     mlflow_tracking_uri: str = ""
+    # What DuckDB may take of the machine. What needs more goes on in files, and more slowly.
+    memory_limit: str = Field(default="4GB", pattern=r"^[1-9][0-9]*(MB|GB)$")
     # LightGBM is slowest when it has to share its cores, so half of them is the default.
     model_threads: int = Field(default=max(1, (os.cpu_count() or 2) // 2), ge=1)
 

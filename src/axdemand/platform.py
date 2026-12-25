@@ -64,7 +64,9 @@ class Platform:
             SimulatedClock(self.world) if settings.clock == "simulated" else SystemClock()
         )
         self.lake = Lake(data / "lake")
-        self.warehouse = Warehouse(settings.dbt_dir, data, settings.days_before_first_snapshot)
+        self.warehouse = Warehouse(
+            settings.dbt_dir, data, settings.days_before_first_snapshot, settings.memory_limit
+        )
         self.incidents = Incidents(data / "incidents.db")
         self.registry = ModelRegistry(settings.mlflow_tracking_uri, data / "mlflow")
         self.catalogue = CatalogueFiles(

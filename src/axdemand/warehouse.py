@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -20,6 +21,9 @@ from axdemand.folders import flush, folder_lock, write_whole
 
 DBT_TIMEOUT_S = 3600
 SAMPLE_ROWS = 5
+# What a build writes besides its tables, and what is written about it.
+ROOM_FOR_LOGS = 100 * 2**20
+
 # A build is two runs of dbt: first the tables, each after the unit tests of its model, then the
 # checks of what is in them. dbt would do it in one, but then a failed check keeps back what depends
 # on it, and the warehouse is left with tables of two different nights.
@@ -34,6 +38,8 @@ class Warehouse:
     dbt_dir: Path
     data_dir: Path
     days_before_first_snapshot: int = 364
+    # What DuckDB may take of the machine. What needs more goes on in files beside the database.
+    memory_limit: str = "4GB"
 
     @property
     def database(self) -> Path:
@@ -48,6 +54,7 @@ class Warehouse:
         """What dbt has to be told besides its arguments."""
         return {
             "AXD_DATA_DIR": str(self.data_dir.resolve()),
+            "AXD_MEMORY_LIMIT": self.memory_limit,
             "AXD_WAREHOUSE": "duckdb",
             "DBT_PROFILES_DIR": str(self.dbt_dir),
             "DBT_TARGET_PATH": str(self.target.resolve()),
@@ -103,9 +110,23 @@ class Warehouse:
 
     def begin_build(self) -> None:
         """From here on the tables may be of two nights, whatever becomes of this process."""
+        self._require_room()
         self.target.mkdir(parents=True, exist_ok=True)
         self._built.unlink(missing_ok=True)
         flush(self.target)
+
+    def _require_room(self) -> None:
+        """A build writes its tables beside the old ones, so it takes the same room again.
+
+        On a disk that filled up meanwhile there would be none for the incident either.
+        """
+        old = self.database.stat().st_size if self.database.is_file() else 0
+        free = shutil.disk_usage(self.data_dir).free
+        if free < old + ROOM_FOR_LOGS:
+            raise WarehouseError(
+                f"{free >> 20} MB are free in {self.data_dir}, and a build takes"
+                f" {(old + ROOM_FOR_LOGS) >> 20}"
+            )
 
     def end_build(self, night: date) -> None:
         """Every table is of this night, and every check has had its say."""
@@ -140,7 +161,9 @@ class Warehouse:
         if not self.database.is_file():
             raise WarehouseError(f"no warehouse at {self.database}: run `axd night` first")
         try:
-            connection = duckdb.connect(str(self.database), read_only=True)
+            connection = duckdb.connect(
+                str(self.database), read_only=True, config={"memory_limit": self.memory_limit}
+            )
         except duckdb.Error as error:
             raise WarehouseError(f"the warehouse cannot be read now: {error}") from error
         try:
