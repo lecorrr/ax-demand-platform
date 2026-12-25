@@ -11,6 +11,7 @@ from known_answer import LAST_SNAPSHOT, as_known_on, tables_with
 from support import service
 
 from axdemand.datasets import Provenance, PublishedDataset
+from axdemand.errors import ForecastError
 from axdemand.ml import registry
 from axdemand.ml.design import design
 from axdemand.ml.forecasting import SEED, Training, publish_forecast, train
@@ -103,6 +104,43 @@ def test_a_model_that_is_no_better_is_kept_and_not_used(office: Office) -> None:
     assert office.registry.champion_name() is None
 
 
+def test_going_back_to_an_earlier_model_is_one_step(office: Office) -> None:
+    assert (office.registry.champion(), office.registry.chosen_by()) == (None, None)
+    office.publish(uplift=1.0)
+    first, second = office.train(), office.train(code="0.1.1+test")
+    assert (first.registered, second.registered) != (None, None)
+    assert office.registry.champion_name() == "demand-forecast/2"
+    office.registry.choose(1, "planner")
+    champion = office.registry.champion()
+    assert champion is not None
+    assert first.registered is not None
+    assert (champion.version, champion.run_id) == (1, first.registered.run_id)
+    with pytest.raises(ForecastError, match="there is no version 7 of demand-forecast"):
+        office.registry.choose(7, "somebody else")
+    assert office.registry.champion_name() == "demand-forecast/1"
+    assert office.registry.chosen_by() == "planner"
+
+
+def test_what_a_person_chose_stands_until_they_say_otherwise(office: Office) -> None:
+    """Every Monday trains before it forecasts, so a choice that gave way would never matter."""
+    registry = office.registry
+    registry.choose(None, "planner")
+    office.publish(uplift=1.0)
+    training = office.train()
+    assert "demand-forecast/1 is not used, planner has chosen by hand" in training.decision
+    assert (training.is_used, registry.champion_name()) == (False, None)
+    registry.choose(1, "planner")
+    early = date(2025, 3, 3)
+    office.publish(uplift=1.0, as_of=early)
+    assert office.train(early).registered is None
+    assert registry.champion_name() == "demand-forecast/1", "too little history changes nothing"
+    registry.ask_backtest_again()
+    registry.ask_backtest_again()
+    assert (registry.chosen_by(), registry.champion_name()) == (None, "demand-forecast/1")
+    assert office.train(code="0.1.1+test").is_used
+    assert registry.champion_name() == "demand-forecast/2"
+
+
 @pytest.mark.mlflow
 def test_a_tracking_server_keeps_the_same_records(
     office: Office, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -119,6 +157,10 @@ def test_a_tracking_server_keeps_the_same_records(
     assert (champion.version, training.is_used) == (1, True)
     rows = design(tables_with(1.0), [LAST_SNAPSHOT])
     assert np.array_equal(champion.model.forecast(rows), training.registered.model.forecast(rows))
-    assert office.train(code="0.1.1+test").is_used
-    assert (office.registry.champion_name() or "").endswith("/2")
+    office.registry.choose(None, "Olena")
+    office.train(code="0.1.1+test")
+    assert (office.registry.champion(), office.registry.chosen_by()) == (None, "Olena")
+    office.registry.ask_backtest_again()
+    assert office.train(code="0.1.2+test").is_used
+    assert (office.registry.champion_name() or "").endswith("/3")
     assert list((tmp_path / "unused").iterdir()) == []

@@ -36,6 +36,8 @@ MLFLOW_SETTINGS = {
 
 NAME = "demand-forecast"
 CHAMPION = "champion"
+# On the registered model while a person's choice stands: who made it.
+CHOSEN_BY = "chosen_by"
 # On every run: a digest of what it was made from and what came out, by which it is found again.
 IDENTITY = "identity"
 
@@ -156,8 +158,33 @@ class ModelRegistry:
 
     @_errors_as_ours()
     def follow_backtest(self, version: int | None) -> None:
-        """Forecast with this version from now on; None is the planner's rule alone."""
+        """Forecast with this version from now on, unless a person has chosen another."""
+        if self.chosen_by() is None:
+            self._use(version)
+
+    @_errors_as_ours()
+    def choose(self, version: int | None, who: str) -> None:
+        """A person's choice, which stands whatever later backtests say."""
         self._use(version)
+        self._create_if_missing()
+        self._client.set_registered_model_tag(NAME, CHOSEN_BY, who)
+
+    @_errors_as_ours()
+    def ask_backtest_again(self) -> None:
+        """End a person's choice: the next training decides."""
+        if self.chosen_by() is not None:
+            self._client.delete_registered_model_tag(NAME, CHOSEN_BY)
+
+    @_errors_as_ours()
+    def chosen_by(self) -> str | None:
+        """Who chose what forecasts are made with, or None when a backtest did."""
+        try:
+            who: str | None = self._client.get_registered_model(NAME).tags.get(CHOSEN_BY)
+        except _mlflow().exceptions.MlflowException as error:
+            if error.error_code == "RESOURCE_DOES_NOT_EXIST":
+                return None  # no model yet
+            raise
+        return who
 
     def _use(self, version: int | None) -> None:
         """Make a version the one forecasts are made with; None is the planner's rule alone."""

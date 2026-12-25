@@ -44,7 +44,8 @@ def train(
     """Train on a published dataset, record the run, and use the model if it earns its place.
 
     The backtest trains the same way as of past dates. When its models did not beat everything
-    simpler, or there is too little to learn from, no model is used.
+    simpler, or there is too little to learn from, no model is used. What a person has chosen by
+    hand stays as it is.
     """
     tables = read_dataset(dataset, as_of)
     try:
@@ -67,14 +68,18 @@ def train(
     }
     registered = registry.register(f"as of {as_of}", facts, backtest, model)
     registry.follow_backtest(registered.version if backtest.model_is_better else None)
-    decision = f"{registered.name} {_verdict(backtest)}"
+    who = registry.chosen_by()
+    is_used = backtest.model_is_better and who is None
+    decision = f"{registered.name} {_verdict(backtest, who)}"
     log.info("%s", decision)
-    return Training(registered, backtest, backtest.model_is_better, decision)
+    return Training(registered, backtest, is_used, decision)
 
 
-def _verdict(backtest: Backtest) -> str:
+def _verdict(backtest: Backtest, who: str | None) -> str:
     model, rule = (backtest.score(method, PROMOTIONS).wape for method in (MODEL, RULE))
     verdict = "is in use" if backtest.model_is_better else "is not used, the rule is as good"
+    if who is not None:
+        verdict = f"is not used, {who} has chosen by hand"
     return f"{verdict}: error in promotion weeks {model:.3f}, planner's rule {rule:.3f}"
 
 

@@ -9,7 +9,8 @@ that is a little better on average can still be worse where nobody looks.
 
 **Decision.** The rule makes the forecast for every item and week. A LightGBM model corrects only weeks
 with a promotion, where the rule knows nothing. Each training is judged on past Mondays with what was
-known on them, against four simpler ways. The model is used only if it beats all of them.
+known on them, against four simpler ways. The model is used only if it beats all of them, and a person
+can overrule that.
 
 **Consequences.** Weeks with a promotion hold one unit in thirteen of what the demo chain sold in the
 backtest, and only there does the model have a say. The forecast exists even when nothing could be
