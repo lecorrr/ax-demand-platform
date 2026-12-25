@@ -40,6 +40,13 @@
   ({{ day }} + cast({{ number }} as integer))
 {%- endmacro %}
 
+{# The Monday of the week a day is in. #}
+{% macro week_start(day) %}{{ return(adapter.dispatch('week_start', 'axdemand')(day)) }}{% endmacro %}
+
+{% macro default__week_start(day) -%}
+  cast(date_trunc('week', {{ day }}) as date)
+{%- endmacro %}
+
 {# Every day from the first to the last, as rows of one column `day`. #}
 {% macro all_days(first, last) %}{{ return(adapter.dispatch('all_days', 'axdemand')(first, last)) }}{% endmacro %}
 

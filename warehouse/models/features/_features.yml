@@ -1,0 +1,122 @@
+# What data science reads. These columns are a promise: adding one is free, and anything else needs a
+# new version of the dataset.
+anchors:
+  - &as_of
+    name: as_of
+    description: The morning the row describes. Nothing learnt later is in it.
+    data_type: date
+    data_tests: [not_null]
+  - &item_id
+    name: item_id
+    description: The item, by its AX item number in upper case.
+    data_type: string
+    data_tests: [not_null]
+  - &location_id
+    name: location_id
+    description: The store, by its AX warehouse code.
+    data_type: string
+    data_tests: [not_null]
+  - &week_start
+    name: week_start
+    description: The Monday a week starts on.
+    data_type: date
+    data_tests: [not_null]
+
+models:
+  - name: int_known_days
+    description: The 52 weeks before each snapshot, day by day, as that night knew them.
+    config: {access: private}
+
+  - name: demand_features
+    description: >
+      What was known about each listed series on the morning of a snapshot. Snapshots are the first
+      Monday of each month before the first landing, and every Monday since.
+    config:
+      contract: {enforced: true}
+      meta:
+        fact: features by snapshot
+        grain: [as_of, location_id, item_id]
+        measures:
+          - units_1w
+          - units_4w
+          - units_13w
+          - units_52w
+          - available_days_1w
+          - available_days_4w
+          - available_days_13w
+          - available_days_52w
+          - unreported_days_1w
+          - item_units_4w
+          - item_units_52w
+          - item_available_days_4w
+          - item_available_days_52w
+          - promotion_days_4w
+          - stock_units
+          - list_price_uah
+          - days_listed
+    data_tests:
+      - one_row_per:
+          arguments: {columns: [as_of, location_id, item_id]}
+    columns:
+      - *as_of
+      - *location_id
+      - *item_id
+      - name: category_id
+        description: The item's buyer group.
+        data_type: string
+      - name: is_recorded
+        description: >
+          False for snapshots older than the first landing. What was known then is worked out from
+          AX's own dates, and is right except for papers posted late.
+        data_type: boolean
+      - name: days_listed
+        description: Days since the store was first to carry the item.
+        data_type: bigint
+      - name: units_1w
+        description: Units sold in the 7 days before.
+        data_type: bigint
+      - name: available_days_1w
+        description: Of those 7 days, the ones on which the item could be bought.
+        data_type: bigint
+      - name: units_4w
+        description: Units sold in the 28 days before.
+        data_type: bigint
+      - name: available_days_4w
+        description: Of those 28 days, the ones on which the item could be bought.
+        data_type: bigint
+      - name: units_13w
+        description: Units sold in the 91 days before.
+        data_type: bigint
+      - name: available_days_13w
+        description: Of those 91 days, the ones on which the item could be bought.
+        data_type: bigint
+      - name: units_52w
+        description: Units sold in the 364 days before.
+        data_type: bigint
+      - name: available_days_52w
+        description: Of those 364 days, the ones on which the item could be bought.
+        data_type: bigint
+      - name: unreported_days_1w
+        description: Days of the last 7 whose sales had not reached AX that morning.
+        data_type: bigint
+      - name: item_units_4w
+        description: Units of the item sold in all stores in the 28 days before.
+        data_type: bigint
+      - name: item_available_days_4w
+        description: Store days on which it could be bought, over the same 28 days.
+        data_type: bigint
+      - name: item_units_52w
+        description: Units of the item sold in all stores in the 364 days before.
+        data_type: bigint
+      - name: item_available_days_52w
+        description: Store days on which it could be bought, over the same 364 days.
+        data_type: bigint
+      - name: promotion_days_4w
+        description: Days of the last 28 on which the item was on promotion.
+        data_type: bigint
+      - name: stock_units
+        description: Units for sale in the store that morning.
+        data_type: bigint
+      - name: list_price_uah
+        description: The list price that morning.
+        data_type: numeric(18, 2)

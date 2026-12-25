@@ -15,4 +15,4 @@ models:
   - name: int_reported_store_days
     description: The first night a store's tills were heard from for a business day.
   - name: int_nights
-    description: The night the facts are worked out for, and how far back it looks.
+    description: The nights stock and features are worked out for, and how far back each looks.

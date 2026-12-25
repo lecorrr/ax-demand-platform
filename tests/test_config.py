@@ -36,6 +36,7 @@ def test_without_settings_the_invented_chain_runs_inside_the_project(env_file: P
         ({"AXD_AX_PORT": "0"}, "AXD_AX_PORT: Input should be greater than or equal to 1"),
         ({"AXD_AX_PORT": "65536"}, "AXD_AX_PORT: Input should be less than or equal to 65535"),
         ({"AXD_AX_PORT": "sql"}, "AXD_AX_PORT: Input should be a valid integer"),
+        ({"AXD_DAYS_BEFORE_FIRST_SNAPSHOT": "27"}, "AXD_DAYS_BEFORE_FIRST_SNAPSHOT: Input should"),
         ({"AXD_AX": "sqlserver"}, "AXD_AX=sqlserver needs AXD_AX_PASSWORD"),
         ({"AXD_CLOCK": "system"}, "AXD_AX=replay lives in the invented chain"),
         ({"AXD_AX_SERVR": "ax-sql"}, "no such setting: AXD_AX_SERVR. See .env.example"),

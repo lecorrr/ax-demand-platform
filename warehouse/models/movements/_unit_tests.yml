@@ -33,7 +33,7 @@ unit_tests:
     given:
       - input: ref('int_nights')
         rows:
-          - {purpose: last night, as_of: 2026-01-07, first_day: 2026-01-01}
+          - {purpose: last night, as_of: 2026-01-07, first_day: 2026-01-01, is_recorded: true}
       - input: ref('int_movement_versions')
         rows:
           - {movement_id: a, movement_type: transfer receipt, location_id: S1, item_id: X, stock_day: 2026-01-01, units: 2, known_from: 2026-01-02, known_to: 9999-12-31}

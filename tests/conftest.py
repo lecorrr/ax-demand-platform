@@ -14,6 +14,9 @@ from support import SEED, Chain
 from axdemand.simulator.world import World, build_world
 
 LAST_NIGHT = date(2026, 3, 30)
+# On this Monday a receipt of the week before is still missing. It comes on Wednesday.
+EARLIER_NIGHT = date(2026, 3, 23)
+
 # Half a day from Kyiv and from UTC: a moment that has lost its zone lands on another date.
 os.environ["TZ"] = "Pacific/Auckland"
 time.tzset()
@@ -62,3 +65,21 @@ def built(tiny_world: World, tmp_path_factory: pytest.TempPathFactory) -> Chain:
         chain.build()
 
     return Chain.at(_once(tmp_path_factory, "built", make))
+
+
+@pytest.fixture(scope="session")
+def built_earlier(built: Chain, tmp_path_factory: pytest.TempPathFactory) -> Chain:
+    """The same chain as it was built a week before its last night. Not to be changed."""
+
+    def make(folder: Path) -> None:
+        chain = built.copy_to(folder)
+        lake, world = chain.platform.lake, chain.platform.world
+        for source in ("ax", "carrier"):
+            for night in lake.nights(source):
+                if night > EARLIER_NIGHT:
+                    shutil.rmtree(lake.folder(source, night))
+        world.save_state(world.state().model_copy(update={"night": EARLIER_NIGHT}))
+        chain.platform.warehouse.database.unlink()
+        chain.build()
+
+    return Chain.at(_once(tmp_path_factory, "built_earlier", make))

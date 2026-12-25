@@ -31,7 +31,7 @@ class Platform:
             SimulatedClock(self.world) if settings.clock == "simulated" else SystemClock()
         )
         self.lake = Lake(data / "lake")
-        self.warehouse = Warehouse(settings.dbt_dir, data)
+        self.warehouse = Warehouse(settings.dbt_dir, data, settings.days_before_first_snapshot)
 
     # What time it is --------------------------------------------------------------------------
 

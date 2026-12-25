@@ -1,5 +1,6 @@
 """The warehouse: the dbt project and the DuckDB file it fills."""
 
+import json
 import os
 import subprocess
 import sys
@@ -21,6 +22,7 @@ class Warehouse:
 
     dbt_dir: Path
     data_dir: Path
+    days_before_first_snapshot: int = 364
 
     @property
     def database(self) -> Path:
@@ -40,10 +42,16 @@ class Warehouse:
             "DBT_LOG_PATH": str((self.target / "logs").resolve()),
         }
 
+    @property
+    def variables(self) -> list[str]:
+        """The arguments that carry this installation's variables to dbt."""
+        values = {"days_before_first_snapshot": self.days_before_first_snapshot}
+        return ["--vars", json.dumps(values)]
+
     def dbt(self, *arguments: str) -> None:
         """Run dbt and wait. Its output is shown only when it fails."""
         self.target.mkdir(parents=True, exist_ok=True)
-        command = [sys.executable, "-m", "dbt.cli.main", *arguments]
+        command = [sys.executable, "-m", "dbt.cli.main", *arguments, *self.variables]
         try:
             done = subprocess.run(  # noqa: S603  # our own arguments, no shell
                 command,

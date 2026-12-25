@@ -18,6 +18,10 @@ vars:
   # A ledger row found by the first landing was posted at its last change, but no later than this
   # many days after its date: AX's inventory close touches old rows too.
   longest_posting_delay_days: 14
+  # Features look this far back.
+  history_weeks: 52
+  # The first features are made when this much history is behind them.
+  days_before_first_snapshot: 364
 
 models:
   axdemand:
@@ -32,6 +36,10 @@ models:
     facts:
       +materialized: table
       +access: protected
+    features:
+      +materialized: table
+      +group: demand_data
+      +access: public
 
 data_tests:
   axdemand:

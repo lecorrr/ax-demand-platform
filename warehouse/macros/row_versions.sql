@@ -163,6 +163,12 @@ group by {{ key }}, version, {{ content | join(', ') }}
 {%- endmacro %}
 
 
+{# The condition that a version was known on a night. #}
+{% macro known_on(night, versions) -%}
+  {{ versions }}.known_from <= {{ night }} and {{ night }} < {{ versions }}.known_to
+{%- endmacro %}
+
+
 {# The condition that a version is what AX says now. #}
 {% macro is_current(versions) -%}
   {{ versions }}.known_to = {{ forever() }}

@@ -45,6 +45,9 @@ class Settings(BaseSettings):
     # Empty: the invented carrier answers inside the process.
     carrier_url: str = ""
 
+    # The first features are made when this many days of history are behind them.
+    days_before_first_snapshot: int = Field(default=364, ge=28)
+
     @model_validator(mode="after")
     def _is_consistent(self) -> Self:
         if self.ax == "sqlserver" and not self.ax_password.get_secret_value():

@@ -16,6 +16,8 @@ from axdemand.simulator.faults import begin_next_night
 from axdemand.simulator.world import World
 
 SEED = 7
+# The tiny chain is half a year old when it goes live, so its features need less history.
+HISTORY_DAYS = 56
 
 
 @dataclass(frozen=True)
@@ -26,7 +28,8 @@ class Chain:
 
     @classmethod
     def at(cls, folder: Path) -> "Chain":
-        return cls(Platform(Settings(data_dir=folder)))
+        settings = Settings(data_dir=folder, days_before_first_snapshot=HISTORY_DAYS)
+        return cls(Platform(settings))
 
     def copy_to(self, folder: Path) -> "Chain":
         """The same chain at the same moment, free to go another way."""

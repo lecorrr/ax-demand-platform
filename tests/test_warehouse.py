@@ -1,6 +1,8 @@
-"""The warehouse beside what truly happened in the invented chain."""
+"""The warehouse beside what truly happened in the invented chain, and beside itself later."""
 
-from datetime import UTC, datetime
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, date, datetime
 
 import duckdb
 import pytest
@@ -8,6 +10,10 @@ from support import Chain
 
 from axdemand.errors import WarehouseError
 from axdemand.simulator import judge
+
+LAST = date(2026, 3, 30)
+SNAPSHOT_TABLES = ("demand_features",)
+
 
 # Beside the truth ------------------------------------------------------------------------------
 
@@ -85,6 +91,91 @@ def test_a_day_ends_with_what_it_began_with_and_what_moved(built: Chain) -> None
         )
         == []
     )
+
+
+# Beside itself ---------------------------------------------------------------------------------
+
+
+@contextmanager
+def side_by_side(one: Chain, other: Chain) -> Iterator[duckdb.DuckDBPyConnection]:
+    """Both warehouses in one connection, as `one` and `other`."""
+    with duckdb.connect() as connection:
+        for name, chain in (("one", one), ("other", other)):
+            path = chain.platform.warehouse.database
+            connection.execute(f"attach '{path}' as {name} (read_only)")
+        yield connection
+
+
+def differences(one: Chain, other: Chain, table: str) -> tuple[int, int]:
+    """Rows of the snapshots both chains have, and how many of them are not the same."""
+    rows = f"""
+        select * exclude (is_recorded) from {{}}.{table} where as_of in (
+            select as_of from one.demand_features intersect select as_of from other.demand_features
+        )
+    """
+    if table != "demand_features":
+        rows = rows.replace("exclude (is_recorded)", "")
+    a, b = rows.format("one"), rows.format("other")
+    with side_by_side(one, other) as connection:
+        found = connection.execute(
+            f"""
+            select
+                (select count(*) from ({a})),
+                (select count(*) from (({a}) except all ({b})))
+                + (select count(*) from (({b}) except all ({a})))
+            """
+        ).fetchall()
+    return found[0][0], found[0][1]
+
+
+def test_a_snapshot_is_the_same_whenever_it_is_built(built: Chain, built_earlier: Chain) -> None:
+    """Built a week earlier, without everything learnt since, the features are the same."""
+    for table in SNAPSHOT_TABLES:
+        rows, different = differences(built_earlier, built, table)
+        assert (rows > 0, different) == (True, 0), table
+
+
+def test_the_newest_snapshot_is_what_the_facts_say_tonight(built: Chain) -> None:
+    """The windows of the features worked out again, each on its own."""
+    here = "where location_id = f.location_id and item_id = f.item_id"
+    since = [f"business_day >= date '{LAST}' - {7 * weeks}" for weeks in (1, 4, 13, 52)]
+    units = [f"(select sum(units_sold) from fct_sales_daily {here} and {day})" for day in since]
+    days = [
+        f"(select count(*) from fct_stock_daily {here} and {day}"
+        " and is_listed and availability in ('in_stock', 'sold_out'))"
+        for day in since
+    ]
+    found = built.rows(
+        f"""
+        select
+            [nullif(units, 0) for units in [units_1w, units_4w, units_13w, units_52w]]
+                is not distinct from [{", ".join(units)}],
+            [available_days_1w, available_days_4w, available_days_13w, available_days_52w]
+                = [{", ".join(days)}],
+            stock_units = (
+                select coalesce(sum(closing_units), 0) from fct_stock_daily
+                {here} and business_day = date '{LAST}' - 1
+            )
+        from demand_features as f
+        where as_of = '{LAST}'
+        """
+    )
+    assert len(found) > 30
+    assert set(found) == {(True, True, True)}
+
+
+def test_a_platform_that_starts_later_works_out_the_same_past(built: Chain, chain: Chain) -> None:
+    """What is worked out from AX's own dates is what was recorded, for whoever was there."""
+    world = chain.platform.world
+    world.save_state(world.state().model_copy(update={"night": date(2026, 3, 30)}))
+    chain.land()
+    chain.build()
+    recorded = "select count(*) from demand_features where is_recorded and as_of < '2026-03-30'"
+    assert built.rows(recorded) == [(168,)]
+    assert chain.rows(recorded) == [(0,)]
+    for table in SNAPSHOT_TABLES:
+        rows, different = differences(chain, built, table)
+        assert (rows > 0, different) == (True, 0), table
 
 
 def test_reading_while_the_warehouse_is_built_is_an_error_and_not_a_crash(chain: Chain) -> None:
