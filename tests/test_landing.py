@@ -1,0 +1,172 @@
+"""Landing: a night appears whole or not at all, and the next one goes on where it stopped."""
+
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+import duckdb
+import pyarrow as pa
+import pytest
+from support import Chain
+
+from axdemand.contracts import Table, ax_tables
+from axdemand.errors import LandingError, SourceError
+from axdemand.landing import Lake, Manifest, check_lake, land_ax
+from axdemand.sources.ax import AxSnapshot, AxSource
+
+TABLES = list(ax_tables().values())
+
+
+def land(chain: Chain, ax: AxSource | None = None) -> Manifest:
+    platform = chain.platform
+    return land_ax(ax or platform.ax, TABLES, platform.lake, platform.night, platform.clock)
+
+
+def query(text: str) -> list[tuple[Any, ...]]:
+    with duckdb.connect() as connection:
+        return connection.execute(text).fetchall()
+
+
+class Changed:
+    """AX with something wrong with it."""
+
+    def __init__(self, ax: AxSource, *, breaks_at: str) -> None:
+        self._ax, self._breaks_at = ax, breaks_at
+
+    def check(self, tables: list[Table]) -> None:
+        assert tables == TABLES, "every table is compared with the contract before it is read"
+
+    @contextmanager
+    def snapshot(self) -> Iterator[AxSnapshot]:
+        with self._ax.snapshot() as snapshot:
+            read = snapshot.rows
+
+            def rows(table: Table) -> pa.RecordBatchReader:
+                if table.name == self._breaks_at:
+                    raise SourceError("the line is dead")
+                return read(table)
+
+            snapshot.rows = rows  # type: ignore[method-assign]
+            yield snapshot
+
+
+def test_a_night_is_a_folder_with_every_table_and_what_the_manifest_says(chain: Chain) -> None:
+    manifest = land(chain)
+    folder = chain.platform.lake.folder("ax", manifest.night)
+    assert manifest.source == "ax"
+    assert set(manifest.tables) == {*ax_tables(), "landed_tables"}
+    for name, table in manifest.tables.items():
+        found = query(f"select count(*), min(_night), max(_night) from '{folder}/{name}.parquet'")
+        assert found == [(table.rows, manifest.night, manifest.night)], name
+    assert manifest.tables["INVENTTRANS"].rows > 1000
+    listed = query(f"select table_name, mode, row_count from '{folder}/landed_tables.parquet'")
+    assert listed == [(name, "full", manifest.tables[name].rows) for name in ax_tables()]
+
+
+def test_landing_a_night_again_changes_nothing(chain: Chain) -> None:
+    first = land(chain)
+    path = chain.platform.lake.folder("ax", first.night) / "INVENTTRANS.parquet"
+    before = path.stat().st_mtime_ns
+    assert land(chain) == first
+    assert path.stat().st_mtime_ns == before
+
+
+def test_landings_of_one_night_at_the_same_time_are_one_landing(chain: Chain) -> None:
+    """Whoever comes second waits, and must look again what is there when it is let in."""
+    with ThreadPoolExecutor(3) as pool:
+        manifests = list(pool.map(land, [chain] * 3))
+    assert manifests == [manifests[0]] * 3
+    assert chain.platform.lake.nights("ax") == [chain.platform.night]
+
+
+def test_the_first_night_reads_everything_and_the_next_only_what_changed(chain: Chain) -> None:
+    first = land(chain)
+    chain.next_night()
+    second = chain.platform.lake.manifest("ax", chain.platform.night)
+    by_changes = {table.name for table in TABLES if table.load == "changes"}
+    for name in ax_tables():
+        assert first.tables[name].mode == "full"
+        assert second.tables[name].mode == ("changes" if name in by_changes else "full"), name
+    assert 0 < second.tables["INVENTTRANS"].rows < first.tables["INVENTTRANS"].rows / 10
+    assert _operations(chain, first) == {"F"}
+    assert _operations(chain, second) == {"I", "U"}
+
+
+def _operations(chain: Chain, night: Manifest) -> set[object]:
+    """What the rows of the ledger say was done to them. F is a row of a whole table."""
+    folder = chain.platform.lake.folder("ax", night.night)
+    return {row[0] for row in query(f"select distinct _op from '{folder}/INVENTTRANS.parquet'")}
+
+
+def test_a_landing_that_breaks_off_leaves_nothing_behind(chain: Chain) -> None:
+    platform = chain.platform
+    with pytest.raises(SourceError, match="the line is dead"):
+        land(chain, Changed(platform.ax, breaks_at=TABLES[-1].name))
+    assert platform.lake.nights("ax") == []
+    left = [path.name for path in (platform.lake.root / "ax").iterdir() if path.name != ".lock"]
+    assert left == []
+    assert land(chain).night == platform.night
+
+
+def test_what_a_killed_landing_left_is_not_taken_for_a_night(chain: Chain) -> None:
+    platform = chain.platform
+    left = platform.lake.root / "ax" / f".incoming-night={platform.night}"
+    left.mkdir(parents=True)
+    (left / "OLD.parquet").write_bytes(b"half a file")
+    assert platform.lake.nights("ax") == []
+    manifest = land(chain)
+    assert "OLD" not in manifest.tables
+    assert not (platform.lake.folder("ax", manifest.night) / "OLD.parquet").exists()
+
+
+def test_nights_that_were_missed_come_with_the_next_one(chain: Chain) -> None:
+    """After an outage the lake says the same about AX as if there had been none."""
+    from axdemand.simulator.faults import begin_next_night
+
+    chain.land()
+    other = chain.copy_to(chain.platform.settings.data_dir.with_name("after-an-outage"))
+    for _ in range(4):
+        chain.next_night()
+        begin_next_night(other.platform.world)
+    other.land()
+    assert len(other.platform.lake.nights("ax")) == 2
+    assert _known(other, "INVENTTRANS") == _known(chain, "INVENTTRANS")
+    assert _known(other, "SALESLINE") == _known(chain, "SALESLINE")
+
+
+def _known(chain: Chain, table: str) -> set[tuple[object, ...]]:
+    """The rows AX has now, put together from every landed night."""
+    files = chain.platform.lake.root / "ax" / "*" / f"{table}.parquet"
+    return set(
+        query(
+            f"""
+            select columns(lambda c: c not in ('_night', '_op'))
+            from read_parquet('{files}', hive_partitioning = false)
+            qualify row_number() over (partition by RECID order by _night desc) = 1 and _op <> 'D'
+            """
+        )
+    )
+
+
+def test_every_damaged_file_is_found(chain: Chain) -> None:
+    manifest = land(chain)
+    lake = chain.platform.lake
+    assert check_lake(lake, "ax") == 1
+    folder = lake.folder("ax", manifest.night)
+    gone, changed = folder / "INVENTDIM.parquet", folder / "INVENTTRANS.parquet"
+    gone.unlink()
+    changed.write_bytes(changed.read_bytes()[:-1] + b"x")
+    named = r"night=2026-03-02/INVENTDIM\.parquet, night=2026-03-02/INVENTTRANS\.parquet$"
+    with pytest.raises(LandingError, match=f"ax: damaged files: {named}"):
+        check_lake(lake, "ax")
+
+
+def test_a_manifest_that_cannot_be_read_is_named(tmp_path: Path) -> None:
+    folder = tmp_path / "ax" / "night=2026-03-02"
+    folder.mkdir(parents=True)
+    (folder / "manifest.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(LandingError, match=r"night=2026-03-02/manifest\.json: not a readable"):
+        Lake(tmp_path).manifest("ax", date(2026, 3, 2))

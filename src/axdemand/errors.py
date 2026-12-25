@@ -21,5 +21,13 @@ class FolderError(AxDemandError):
     """A landed or published folder cannot be written."""
 
 
+class LandingError(AxDemandError):
+    """A night cannot be landed, or what was landed is damaged."""
+
+
+class WrongNight(LandingError):
+    """A night other than the present one was asked for: a mistake in the asking, not the data."""
+
+
 class SimulationError(AxDemandError):
     """The invented chain is not in the state a command needs."""

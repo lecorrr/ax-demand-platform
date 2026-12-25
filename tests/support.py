@@ -1,12 +1,41 @@
-"""What several tests need."""
+"""What several tests need: a small chain, and a way through its nights."""
 
+import shutil
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from axdemand.config import PROJECT_ROOT
+from axdemand.config import PROJECT_ROOT, Settings
+from axdemand.platform import Platform
+from axdemand.simulator.faults import begin_next_night
 from axdemand.simulator.world import World
 
 SEED = 7
+
+
+@dataclass(frozen=True)
+class Chain:
+    """An invented chain and the platform that serves it, in a folder of their own."""
+
+    platform: Platform
+
+    @classmethod
+    def at(cls, folder: Path) -> "Chain":
+        return cls(Platform(Settings(data_dir=folder)))
+
+    def copy_to(self, folder: Path) -> "Chain":
+        """The same chain at the same moment, free to go another way."""
+        shutil.copytree(self.platform.settings.data_dir, folder, dirs_exist_ok=True)
+        return Chain.at(folder)
+
+    def land(self) -> None:
+        """Land the present night."""
+        self.platform.land_ax(self.platform.night)
+
+    def next_night(self) -> None:
+        """Let a day pass and land it."""
+        begin_next_night(self.platform.world)
+        self.land()
 
 
 def digests(world: World) -> dict[str, Any]:

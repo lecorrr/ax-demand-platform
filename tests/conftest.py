@@ -8,7 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from support import SEED
+from support import SEED, Chain
 
 from axdemand.simulator.world import World, build_world
 
@@ -37,3 +37,14 @@ def _once(factory: pytest.TempPathFactory, name: str, make: Callable[[Path], obj
 def tiny_world(tmp_path_factory: pytest.TempPathFactory) -> World:
     """Three stores and eighteen items on the night of their first landing. Not to be changed."""
     return World(_once(tmp_path_factory, "world", lambda folder: build_world(folder, "tiny", SEED)))
+
+
+@pytest.fixture
+def chain(tiny_world: World, tmp_path: Path) -> Chain:
+    """A chain of one's own on the night of its first landing, with nothing landed yet."""
+    return _started(tiny_world, tmp_path / "data")
+
+
+def _started(world: World, folder: Path) -> Chain:
+    shutil.copytree(world.folder, folder / "sim")
+    return Chain.at(folder)
