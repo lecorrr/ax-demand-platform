@@ -313,7 +313,7 @@ def test_reading_while_the_warehouse_is_built_is_an_error_and_not_a_crash(chain:
 
 def test_reading_a_warehouse_that_is_not_there_says_what_to_do(chain: Chain) -> None:
     with (
-        pytest.raises(WarehouseError, match="build it first"),
+        pytest.raises(WarehouseError, match="run `axd night` first"),
         chain.platform.warehouse.read(),
     ):
         pytest.fail("there is nothing to read")

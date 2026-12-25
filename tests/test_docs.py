@@ -1,19 +1,37 @@
 """The documents beside what they describe: links and settings."""
 
 import re
+import shlex
 from pathlib import Path
 
 import pytest
 from support import project_file
 
+from axdemand.cli import _parser
 from axdemand.config import PREFIX, Settings
 
 PAGES = sorted([*project_file().glob("*.md"), *project_file("docs").rglob("*.md")])
 SETTINGS = {PREFIX + name.upper() for name in Settings.model_fields}
+# What stands for a value in a command, and a value that would do.
+EXAMPLES = {
+    "STORE": "ST-S001",
+    "ITEM": "AUD-00001",
+    "DAY": "2026-11-08",
+    "NUMBER": "1",
+    "VERSION": "1",
+}
+AXD = re.compile(r"^(?:uv run |docker compose run --rm )?axd (.+)$")
 
 
 def text_of(*parts: str) -> str:
     return project_file(*parts).read_text(encoding="utf-8")
+
+
+def typed_in(page: Path) -> list[str]:
+    """The lines of the blocks that are meant to be typed."""
+    blocks = re.findall(r"^```bash\n(.*?)^```", page.read_text("utf-8"), re.DOTALL | re.MULTILINE)
+    lines = [line.partition(" # ")[0].strip() for block in blocks for line in block.splitlines()]
+    return [line for line in lines if line]
 
 
 def named_in(page: Path) -> list[str]:
@@ -46,6 +64,41 @@ def test_every_file_a_page_names_is_there(page: Path) -> None:
     folders = ("src/", "tests/", "docs/", "warehouse/", ".github/")
     named = [name for name in named_in(page) if name.startswith(folders) and " " not in name]
     assert [name for name in named if not project_file(name.partition("#")[0]).exists()] == []
+
+
+def refusal(command: str, capsys: pytest.CaptureFixture[str]) -> str:
+    """What `axd` or `make` says against a command; empty when it would do."""
+    if command.startswith("make "):
+        targets = re.findall(r"^([a-z-]+):", text_of("Makefile"), re.MULTILINE)
+        goals = [word for word in command.split()[1:] if "=" not in word]
+        return ", ".join(f"no target {goal}" for goal in goals if goal not in targets)
+    found = AXD.match(command)
+    if found is None:
+        return ""
+    try:
+        _parser().parse_args([EXAMPLES.get(word, word) for word in shlex.split(found[1])])
+    except SystemExit:
+        return capsys.readouterr().err
+    return ""
+
+
+@pytest.mark.parametrize("page", PAGES, ids=lambda page: page.name)
+def test_every_command_in_a_page_can_be_typed(
+    page: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    refused = {command: refusal(command, capsys) for command in typed_in(page) + named_in(page)}
+    # In the text a command may go by its name, without the values it needs.
+    names = {command for command in named_in(page) if "are required" in refused[command]}
+    wrong = {command: said for command, said in refused.items() if said and command not in names}
+    assert wrong == {}
+
+
+def test_every_command_the_code_names_can_be_typed(capsys: pytest.CaptureFixture[str]) -> None:
+    """An error often ends with what to run next."""
+    code = "\n".join(path.read_text("utf-8") for path in project_file("src").rglob("*.py"))
+    refused = {command: refusal(command, capsys) for command in re.findall(r"`(axd [^`]+)`", code)}
+    assert refused
+    assert {command: said for command, said in refused.items() if said} == {}
 
 
 def test_make_explains_every_target_it_has() -> None:

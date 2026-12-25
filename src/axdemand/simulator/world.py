@@ -67,7 +67,9 @@ class World:
         try:
             return WorldState.model_validate_json(path.read_bytes())
         except FileNotFoundError as error:
-            raise SimulationError(f"no invented chain in {self.folder}") from error
+            raise SimulationError(
+                f"no invented chain in {self.folder}: run `axd sim build`"
+            ) from error
         except ValidationError as error:
             raise SimulationError(f"{path}: not a saved chain") from error
 

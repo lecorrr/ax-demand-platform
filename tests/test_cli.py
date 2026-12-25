@@ -1,0 +1,137 @@
+"""The command line, run as `axd` runs: what it prints, and the exit code a cron job sees."""
+
+import os
+import subprocess
+import sys
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+from support import HISTORY_DAYS, Chain, service
+
+from axdemand import cli
+from axdemand.contracts import COMPANY
+from axdemand.sources.ax import SqlServerAx, SqlServerDatabase
+
+Axd = Callable[..., tuple[int, str]]
+
+
+@pytest.fixture
+def axd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> Axd:
+    """Run a command in a data folder of its own. Returns the exit code and what was printed."""
+    monkeypatch.setenv("AXD_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("AXD_DAYS_BEFORE_FIRST_SNAPSHOT", str(HISTORY_DAYS))
+
+    def run(*arguments: str) -> tuple[int, str]:
+        monkeypatch.setattr(sys, "argv", ["axd", *arguments])
+        code = cli.main()
+        printed = capsys.readouterr()
+        return code, printed.out + printed.err
+
+    return run
+
+
+def test_a_chain_is_built_landed_and_looked_at(axd: Axd, tmp_path: Path) -> None:
+    code, said = axd("status")
+    assert (code, said) == (
+        1,
+        f"axd: no invented chain in {tmp_path}/data/sim: run `axd sim build`\n",
+    )
+    assert axd("sim", "build", "--size", "tiny") == (
+        0,
+        "built the tiny chain: first landing 2026-03-02, last night 2026-03-30\n",
+    )
+    assert "AX landed            never" in axd("status")[1]
+    code, said = axd("night", "--job", "landing")
+    assert (code, said) == (0, "landing, night of 2026-03-02\ndone\n"), said
+    assert axd("sim", "advance") == (0, "it is the night of 2026-03-03\n")
+    assert axd("night", "--job", "landing")[0] == 0
+    code, said = axd("status")
+    assert (code, "AX landed            2026-03-03" in said) == (0, True)
+    assert "next forecast by     the planner's rule alone" in said
+    code, said = axd("sim", "build", "--size", "tiny")
+    assert code == 1
+    assert "holds lake of another chain" in said
+    # What Compose runs at every start: the chain that is there stays as it is.
+    assert axd("sim", "build", "--size", "demo", "--keep") == (
+        0,
+        "the tiny chain is there, at the night of 2026-03-03\n",
+    )
+    assert axd("sim", "build", "--size", "tiny", "--anew")[0] == 0
+    assert "AX landed            never" in axd("status")[1]
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        [],
+        ["sim", "advance", "--fault", "flood"],
+    ],
+)
+def test_a_command_that_makes_no_sense_is_refused(axd: Axd, arguments: list[str]) -> None:
+    with pytest.raises(SystemExit) as caught:
+        axd(*arguments)
+    assert caught.value.code == 2
+
+
+def test_who_stops_reading_gets_no_traceback(chain: Chain) -> None:
+    """`axd status | head -1`, where nobody is there any more to print for."""
+    settings = {"AXD_DATA_DIR": str(chain.platform.settings.data_dir)}
+    read_end, write_end = os.pipe()
+    os.close(read_end)
+    done = subprocess.run(
+        [sys.executable, "-m", "axdemand.cli", "status"],
+        env={**os.environ, **settings},
+        stdout=write_end,
+        stderr=subprocess.PIPE,
+        text=True,
+        check=False,
+    )
+    os.close(write_end)
+    assert (done.returncode, done.stderr) == (cli.CLOSED_PIPE, "")
+
+
+def test_a_wrong_setting_stops_every_command(axd: Axd, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AXD_CLOK", "system")
+    assert axd("status") == (1, "axd: no such setting: AXD_CLOK. See .env.example\n")
+
+
+@pytest.mark.sqlserver
+def test_the_chain_in_a_real_sql_server_from_the_command_line(
+    axd: Axd, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    address = service("AXD_TEST_SQLSERVER", "SQL Server")
+    host, _, port = address.partition(":")
+    worker = getattr(request.config, "workerinput", {}).get("workerid", "alone")
+    for name, value in {
+        "AXD_AX": "sqlserver",
+        "AXD_AX_SERVER": host,
+        "AXD_AX_PORT": port or "1433",
+        "AXD_AX_DATABASE": f"AxCli_{worker}",
+        "AXD_AX_USER": f"AxCli_{worker}_reader",
+        "AXD_AX_PASSWORD": "Only-For-Tests-1",
+        "AXD_AX_TRUST_CERTIFICATE": "true",
+        "AXD_SIM_SA_PASSWORD": service("AXD_TEST_SQLSERVER_PASSWORD", "SQL Server"),
+    }.items():
+        monkeypatch.setenv(name, value)
+    code, said = axd("sim", "build", "--size", "tiny")
+    assert (code, f"AxCli_{worker} holds the chain as of 2026-03-02" in said) == (0, True), said
+    code, said = axd("night", "--job", "landing")
+    assert (code, said) == (0, "landing, night of 2026-03-02\ndone\n"), said
+    assert axd("sim", "advance")[0] == 0
+    assert axd("night", "--job", "landing") == (0, "landing, night of 2026-03-03\ndone\n")
+    assert "AX landed            2026-03-03" in axd("status")[1]
+    # A database that is there is left alone, and one that was lost is made anew, as of tonight.
+    kept, loaded = "the tiny chain is there, at the night of 2026-03-03\n", "holds the chain as of"
+    assert axd("sim", "build", "--keep") == (0, kept)
+    administrator = SqlServerDatabase(
+        host, int(port or 1433), "master", "sa", os.environ["AXD_SIM_SA_PASSWORD"], True
+    )
+    with SqlServerAx(administrator, COMPANY).connect() as connection:
+        connection.setautocommit(value=True)
+        connection.cursor().execute(
+            f"alter database AxCli_{worker} set single_user with rollback immediate;"
+            f" drop database AxCli_{worker}"
+        )
+    code, said = axd("sim", "build", "--keep")
+    assert (code, f"{kept}AxCli_{worker} {loaded} 2026-03-03" in said) == (0, True), said

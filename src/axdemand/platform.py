@@ -1,9 +1,10 @@
 """Wiring: which implementation of each part is used, and the steps of a night.
 
-The settings decide here and nowhere else. Dagster works through this class, and a step
-works without Dagster.
+The settings decide here and nowhere else. Dagster and the command line both work through this
+class, so a step does the same thing whoever starts it.
 """
 
+import shutil
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date, timedelta
@@ -29,6 +30,7 @@ from axdemand.errors import (
     DatasetError,
     LandingError,
     QualityError,
+    SimulationError,
     SourceError,
     WrongNight,
 )
@@ -41,6 +43,7 @@ from axdemand.quality import Incidents, steps
 from axdemand.quality.steps import LAND_AX, LAND_CARRIER, PUBLISH, TRAIN, Missed, Step
 from axdemand.simulator.carrier_api import CarrierStandIn
 from axdemand.simulator.replay import ReplayAx
+from axdemand.simulator.sqlserver import AxStandIn
 from axdemand.simulator.world import SimulatedClock, World
 from axdemand.sources.ax import AxSource, SqlServerAx, SqlServerDatabase
 from axdemand.sources.carrier import CarrierClient
@@ -104,6 +107,13 @@ class Platform:
             password=password.get_secret_value(),
             trust_certificate=settings.ax_trust_certificate,
         )
+
+    def stand_in(self) -> AxStandIn | None:
+        """The SQL Server the invented chain lives in, when the settings say it does."""
+        if self.settings.ax == "replay":
+            return None
+        admin = self._database("sa", self.settings.sim_sa_password)
+        return AxStandIn(self.world, list(ax_tables().values()), admin)
 
     @cached_property
     def carrier(self) -> CarrierClient:
@@ -214,12 +224,21 @@ class Platform:
                 made_from[source] = f"night {last.night}{version_read}"
         return made_from
 
+    def reset(self) -> None:
+        """Delete all that was made from an invented chain, before another one takes its place."""
+        if self.settings.clock != "simulated":
+            raise SimulationError("only what was made from an invented chain is ever deleted")
+        for name in ("lake", "published", "mlflow", "dagster", "dbt"):
+            shutil.rmtree(self.settings.data_dir / name, ignore_errors=True)
+        for name in ("warehouse.duckdb", "incidents.db"):
+            (self.settings.data_dir / name).unlink(missing_ok=True)
+
     # Incidents --------------------------------------------------------------------------------
 
     def require_sound_data(self) -> None:
         """Raise DatasetError unless the warehouse is whole and nothing critical is known of it."""
         if self.warehouse.built_on is None:
-            raise DatasetError("the warehouse was not built to its end: build it again")
+            raise DatasetError("the warehouse was not built to its end: run `axd night` again")
         later = {step.name for step in steps.STEPS if not step.is_about_data}
         blocking = [
             incident

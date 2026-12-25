@@ -37,7 +37,7 @@ class Settings(BaseSettings):
     ax_user: str = "axd_reader"
     ax_password: SecretStr = SecretStr("")
     ax_trust_certificate: bool = False
-    # Only for the stand-in, whose database is made as the administrator.
+    # Only for the stand-in: `axd sim load-sqlserver` makes its database as the administrator.
     sim_sa_password: SecretStr = SecretStr("")
 
     # `simulated` is the invented chain's calendar. A real AX needs `system`.

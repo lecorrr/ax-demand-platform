@@ -107,7 +107,7 @@ def _schedule(platform: Platform, job: Any, weekdays: str) -> dg.ScheduleDefinit
         job=job,
         cron_schedule=f"{LANDING_AT.minute} {LANDING_AT.hour} * * {weekdays}",
         execution_timezone=str(KYIV),
-        # The invented chain has its own calendar, which does not move by itself.
+        # The invented chain has its own calendar, which only `axd sim advance` moves.
         default_status=(
             dg.DefaultScheduleStatus.RUNNING if lives_now else dg.DefaultScheduleStatus.STOPPED
         ),

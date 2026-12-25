@@ -137,7 +137,7 @@ class Warehouse:
     def read(self) -> Iterator[duckdb.DuckDBPyConnection]:
         """A connection that cannot change anything."""
         if not self.database.is_file():
-            raise WarehouseError(f"no warehouse at {self.database}: build it first")
+            raise WarehouseError(f"no warehouse at {self.database}: run `axd night` first")
         try:
             connection = duckdb.connect(str(self.database), read_only=True)
         except duckdb.Error as error:

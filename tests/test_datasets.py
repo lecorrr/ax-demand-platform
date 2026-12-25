@@ -187,7 +187,7 @@ def test_nothing_is_published_from_a_build_that_did_not_come_to_its_end(chain: C
     platform.require_sound_data()
     platform.warehouse.begin_build()
     assert platform.warehouse.built_on is None
-    with pytest.raises(DatasetError, match="was not built to its end: build it again"):
+    with pytest.raises(DatasetError, match="was not built to its end: run `axd night` again"):
         platform.publish_dataset()
     assert "the dataset is published" in chain.open_incidents()
 

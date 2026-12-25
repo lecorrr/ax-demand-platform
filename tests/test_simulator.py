@@ -115,7 +115,7 @@ def test_a_text_that_does_not_fit_into_ax_is_refused(chain: Chain) -> None:
 
 
 def test_a_folder_without_a_chain_says_what_to_do(tmp_path: Path) -> None:
-    with pytest.raises(SimulationError, match="no invented chain in"):
+    with pytest.raises(SimulationError, match="run `axd sim build`"):
         World(tmp_path).state()
     (tmp_path / "world.json").write_text('{"size": "tiny"}')
     with pytest.raises(SimulationError, match="not a saved chain"):

@@ -123,7 +123,7 @@ class AxStandIn:
             if reached != night - ONE_DAY:
                 raise SimulationError(
                     f"the SQL Server database is of the night {reached}, and {night} comes next in"
-                    " the chain: build it anew"
+                    " the chain: run `axd sim load-sqlserver`"
                 )
             for table in self._tables:
                 for operation, rows in _rounds(journal, table, night):
