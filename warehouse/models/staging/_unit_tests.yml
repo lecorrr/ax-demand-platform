@@ -474,6 +474,134 @@ unit_tests:
         - {statement_id: A, known_from: 2026-01-04, known_to: 9999-12-31}
         - {statement_id: B, known_from: 2026-01-06, known_to: 2026-01-07}
 
+  - name: what_was_posted_and_is_gone_was_archived
+    model: stg_ax__statements
+    description: >
+      A and B are posted. A is archived by the 6th and brought back on the 8th, B is missing when the
+      table is read whole on the 7th, and C is there all the time. D had not been posted when it was
+      deleted: it never was.
+    given:
+      - input: source('ax', 'landed_tables')
+        format: sql
+        rows: |
+          select 'RETAILSTATEMENTTABLE' as table_name, 'full' as mode, date '2026-01-05' as _night
+          union all select 'RETAILSTATEMENTTABLE', 'changes', date '2026-01-06'
+          union all select 'RETAILSTATEMENTTABLE', 'full', date '2026-01-07'
+          union all select 'RETAILSTATEMENTTABLE', 'changes', date '2026-01-08'
+      - input: source('ax', 'RETAILSTATEMENTTABLE')
+        format: sql
+        rows: |
+          select
+              RECID, STATEMENTID, 'UA-101' as STOREID, timestamp '2026-01-02' as STATEMENTDATE,
+              POSTEDDATE, timestamp '2026-01-03 10:00:00' as MODIFIEDDATETIME, _op, _night
+          from (
+              select
+                  1 as RECID, 'A' as STATEMENTID, timestamp '2026-01-03' as POSTEDDATE, 'F' as _op,
+                  date '2026-01-05' as _night
+              union all select 1, null, null, 'D', date '2026-01-06'
+              union all select 1, 'A', timestamp '2026-01-03', 'I', date '2026-01-08'
+              union all select 2, 'B', timestamp '2026-01-03', 'F', date '2026-01-05'
+              union all select 3, 'C', timestamp '2026-01-03', 'F', date '2026-01-05'
+              union all select 3, 'C', timestamp '2026-01-03', 'F', date '2026-01-07'
+              union all select 4, 'D', timestamp '1900-01-01', 'F', date '2026-01-05'
+              union all select 4, null, null, 'D', date '2026-01-06'
+          ) as landed
+      - input: ref('stg_ax__locations')
+        rows:
+          - {location_id: S001, store_number: UA-101}
+    expect:
+      rows:
+        - {statement_id: A, known_from: 2026-01-04, known_to: 2026-01-08, gone_since: 2026-01-06}
+        - {statement_id: A, known_from: 2026-01-08, known_to: 9999-12-31, gone_since: null}
+        - {statement_id: B, known_from: 2026-01-04, known_to: 9999-12-31, gone_since: 2026-01-07}
+        - {statement_id: C, known_from: 2026-01-04, known_to: 9999-12-31, gone_since: null}
+        - {statement_id: D, known_from: 2026-01-04, known_to: 2026-01-06, gone_since: null}
+
+  - name: a_receipt_that_is_gone_was_archived_when_a_statement_had_it
+    model: stg_ax__till_lines
+    given:
+      - input: source('ax', 'landed_tables')
+        format: sql
+        rows: |
+          select 'RETAILTRANSACTIONSALESTRANS' as table_name, 'full' as mode, date '2026-01-05' as _night
+          union all select 'RETAILTRANSACTIONSALESTRANS', 'changes', date '2026-01-06'
+      - input: source('ax', 'RETAILTRANSACTIONSALESTRANS')
+        format: sql
+        rows: |
+          select
+              RECID, 'UA-101' as STORE, 'A' as ITEMID, -1 as QTY, -100 as NETAMOUNT,
+              timestamp '2026-01-03' as TRANSDATE, 0 as TRANSACTIONSTATUS, STATEMENTID,
+              timestamp '2026-01-03 18:00:00' as CREATEDDATETIME, _op, _night
+          from (
+              select 1 as RECID, 'ST-1' as STATEMENTID, 'F' as _op, date '2026-01-05' as _night
+              union all select 1, null, 'D', date '2026-01-06'
+              union all select 2, '', 'F', date '2026-01-05'
+              union all select 2, null, 'D', date '2026-01-06'
+          ) as landed
+      - input: ref('stg_ax__locations')
+        rows:
+          - {location_id: S001, store_number: UA-101}
+      - input: ref('stg_ax__services')
+        rows: []
+      - input: ref('till_statuses')
+        rows:
+          - {code: 0, status: none, is_sale: true}
+    expect:
+      rows:
+        - {till_line_id: 1, units_sold: 1, known_to: 9999-12-31, gone_since: 2026-01-06}
+        - {till_line_id: 2, units_sold: 1, known_to: 2026-01-06, gone_since: null}
+
+  - name: a_movement_that_is_gone_was_archived_when_it_had_been_posted
+    model: stg_ax__stock_transactions
+    description: >
+      One was sold and invoiced, one bought and invoiced, one left the store without an invoice yet, and
+      one was only promised to a customer. The next night none of them is in AX.
+    given:
+      - input: source('ax', 'landed_tables')
+        format: sql
+        rows: |
+          select 'INVENTTRANSORIGIN' as table_name, 'full' as mode, date '2026-01-05' as _night
+          union all select 'INVENTTRANS', 'full', date '2026-01-05'
+          union all select 'INVENTTRANS', 'full', date '2026-01-06'
+      - input: source('ax', 'INVENTTRANSORIGIN')
+        format: sql
+        rows: |
+          select 10 as RECID, 'LOT-1' as INVENTTRANSID, 0 as REFERENCECATEGORY, 'SO-1' as REFERENCEID, 'F' as _op, date '2026-01-05' as _night
+      - input: source('ax', 'INVENTTRANS')
+        format: sql
+        rows: |
+          select
+              transactions.*, 10 as INVENTTRANSORIGIN, 'A' as ITEMID, 'D1' as INVENTDIMID, 1 as QTY,
+              timestamp '2026-01-03' as DATEPHYSICAL, timestamp '1900-01-01' as DATEFINANCIAL,
+              timestamp '1900-01-01' as DATEINVENT, timestamp '2026-01-03' as DATEEXPECTED,
+              timestamp '2026-01-03 12:00:00' as MODIFIEDDATETIME, 'F' as _op, date '2026-01-05' as _night
+          from (
+              select 1 as RECID, 1 as STATUSISSUE, 0 as STATUSRECEIPT
+              union all select 2, 0, 1
+              union all select 3, 2, 0
+              union all select 4, 4, 0
+          ) as transactions
+      - input: ref('stg_ax__places')
+        rows:
+          - {place_id: D1, location_id: S001, is_for_sale: true}
+      - input: ref('movement_types')
+        rows:
+          - {code: 0, movement_type: sales order}
+      - input: ref('stock_statuses')
+        rows:
+          - {side: issue, code: 1, status: sold, is_physical: true}
+          - {side: issue, code: 2, status: deducted, is_physical: true}
+          - {side: issue, code: 4, status: reserved, is_physical: false}
+          - {side: receipt, code: 1, status: purchased, is_physical: true}
+      - input: ref('stg_ax__services')
+        rows: []
+    expect:
+      rows:
+        - {transaction_id: 1, status: sold, known_to: 9999-12-31, gone_since: 2026-01-06}
+        - {transaction_id: 2, status: purchased, known_to: 9999-12-31, gone_since: 2026-01-06}
+        - {transaction_id: 3, status: deducted, known_to: 2026-01-06, gone_since: null}
+        - {transaction_id: 4, status: reserved, known_to: 2026-01-06, gone_since: null}
+
   - name: a_shipment_is_as_the_carrier_last_told_it
     model: stg_carrier__shipments
     description: >

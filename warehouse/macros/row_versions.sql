@@ -11,8 +11,12 @@
   A landing holds the rows that changed (_op I, U, D) or the whole table (_op F). A row missing from
   a whole read is gone. A row whose columns are the same as before is the same version, whatever AX
   did to its other columns.
+
+  A row that is gone was taken back, unless it satisfies `kept_when`, a condition on its columns. What
+  was posted did happen, and AX lets go of it only when old papers are archived. Such a row stays, and
+  `gone_since` is the first landing that missed it.
 #}
-{% macro row_versions(table, columns, first_known="date '1900-01-01'") %}
+{% macro row_versions(table, columns, first_known="date '1900-01-01'", kept_when=none) %}
 with images as (
 
     select
@@ -21,6 +25,9 @@ with images as (
         {{ column }},
         {% endfor %}
         {{ first_known }} as first_known,
+        {% if kept_when %}
+        coalesce({{ kept_when }}, false) as is_kept,
+        {% endif %}
         _op,
         _night
     from {{ source('ax', table) }}
@@ -50,6 +57,15 @@ compared as (
         landings.first_night,
         landings.next_whole_read,
         coalesce(lead(images._night) over history, {{ forever() }}) as next_image,
+        {% if kept_when %}
+        coalesce(
+            min(case when images._op <> 'D' then images._night end) over (
+                partition by images.rec_id
+                order by images._night rows between 1 following and unbounded following
+            ),
+            {{ forever() }}
+        ) as next_content,
+        {% endif %}
         case
             when lag(images._op) over history is null then 1
             when lag(images._op) over history = 'D' then 1
@@ -102,7 +118,15 @@ select
         when first_seen > first_night then first_seen
         else least(first_night, known_when_found)
     end as known_from,
+    {% if kept_when %}
+    case when is_kept then next_content else least(next_image, next_whole_read) end as known_to,
+    case
+        when is_kept and least(next_image, next_whole_read) < next_content
+            then least(next_image, next_whole_read)
+    end as gone_since,
+    {% else %}
     least(next_image, next_whole_read) as known_to,
+    {% endif %}
     first_seen,
     first_seen > first_night as is_recorded
 from spans

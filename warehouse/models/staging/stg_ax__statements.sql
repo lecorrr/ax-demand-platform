@@ -4,7 +4,8 @@ with versions as (
     {{ row_versions(
         'RETAILSTATEMENTTABLE',
         ['STATEMENTID', 'STOREID', 'STATEMENTDATE', 'POSTEDDATE'],
-        first_known=first_night_after('MODIFIEDDATETIME')
+        first_known=first_night_after('MODIFIEDDATETIME'),
+        kept_when=ax_date('POSTEDDATE') ~ ' is not null'
     ) }}
 
 ),
@@ -24,6 +25,7 @@ select
     {{ ax_date('statements.POSTEDDATE') }} as posted_on,
     statements.known_from,
     statements.known_to,
+    statements.gone_since,
     statements.is_recorded
 from statements
 left join {{ ref('stg_ax__locations') }} as locations

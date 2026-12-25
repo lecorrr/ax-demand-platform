@@ -7,7 +7,8 @@ with versions as (
             'INVENTTRANSORIGIN', 'ITEMID', 'INVENTDIMID', 'QTY', 'STATUSISSUE', 'STATUSRECEIPT',
             'DATEPHYSICAL', 'DATEFINANCIAL', 'DATEINVENT', 'DATEEXPECTED'
         ],
-        first_known=ledger_first_known()
+        first_known=ledger_first_known(),
+        kept_when='STATUSISSUE = 1 or STATUSRECEIPT = 1'
     ) }}
 
 ),
@@ -52,7 +53,8 @@ select
     transactions.stated_on,
     {{ ax_date('transactions.DATEEXPECTED') }} as expected_on,
     transactions.known_from,
-    transactions.known_to
+    transactions.known_to,
+    transactions.gone_since
 from transactions
 left join origins
     on transactions.INVENTTRANSORIGIN = origins.rec_id

@@ -152,6 +152,19 @@ with a day that cannot be true: after the landing that saw it, or more than half
   stock here is right: it takes the sale from the till.
 - **Fix**: the back office posts the statement, or says what blocks it.
 
+### posted-rows-gone
+
+*Warning.* Posted receipts, statements or movements are no longer in AX.
+
+- **It means** most often that old papers were archived. What was posted did happen, so these rows still
+  count here, and no number changes. The incident ends after two weeks.
+- **Check** the days in the sample against what was archived. If nobody archived anything, or the days are
+  recent, somebody has deleted posted papers, and the people who answer for the books want to know.
+- **Fix** nothing after an archive: `axd incidents acknowledge NUMBER --note "archived 2024"`. From then on
+  the lake holds the only copy that the platform can read, so look after its backup.
+- When *stock-differs-from-ax* is open for the same items, AX's balance went down with the rows: they were
+  taken back by deleting them, which AX itself never does. Have them restored and reversed there.
+
 ### unknown-shipment
 
 *Warning*. The carrier speaks of a shipment that belongs to no purchase order in AX, or gives it a

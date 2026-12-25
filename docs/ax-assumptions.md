@@ -64,6 +64,8 @@ grant view change tracking on dbo.INVENTTRANS to axd_reader;
 | Till sales reach the ledger only when a statement is posted, through sales orders AX creates | published | `select top 10 * from RETAILSALESTABLE where STATEMENTID <> ''` | `stg_ax__web_order_lines`, `int_movement_versions` |
 | A statement posted twice, and the reversal of it, use the inventory lots of the first posting | believed | post and reverse one on a test company | `is_sale` in `stg_ax__stock_transactions` |
 | Closing the inventory touches `MODIFIEDDATETIME` of old rows | believed | `select max(MODIFIEDDATETIME) from INVENTTRANS where DATEPHYSICAL < dateadd(month, -3, getdate())` | `longest_posting_delay_days` in `dbt_project.yml` |
+| A posted movement, receipt or statement that is gone was archived. AX takes a posting back with another row and never by deleting one | published for the archive (the data management framework moves old orders with all their rows) | ask who archives, when and how | *posted-rows-gone* names what went, and *stock-differs-from-ax* the items whose balance went with it. An archive that leaves one row with the sum of many would count twice |
+| Nothing had been archived before the first landing | believed | `select min(DATEPHYSICAL) from INVENTTRANS where DATEPHYSICAL > '1900-01-01'` beside the day the company went live | *stock-differs-from-ax* names every item with older stock on the first night. Each place and item then needs a movement for what it began with, in `int_movement_versions` |
 | `INVENTTRANS` has a `MODIFIEDDATETIME`; `INVENTTRANSORIGIN` has none | published for the second | the contract check | without the first, history before the first landing takes the movement's own day as the day it was known |
 
 ## Sales

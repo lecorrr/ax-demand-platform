@@ -5,7 +5,8 @@ with versions as (
     {{ row_versions(
         'RETAILTRANSACTIONSALESTRANS',
         ['STORE', 'ITEMID', 'QTY', 'NETAMOUNT', 'TRANSDATE', 'TRANSACTIONSTATUS', 'STATEMENTID'],
-        first_known=first_night_after('CREATEDDATETIME')
+        first_known=first_night_after('CREATEDDATETIME'),
+        kept_when="STATEMENTID <> ''"
     ) }}
 
 ),
@@ -32,6 +33,7 @@ select
     nullif({{ code('lines.STATEMENTID') }}, '') as statement_id,
     lines.known_from,
     lines.known_to,
+    lines.gone_since,
     lines.is_recorded
 from lines
 left join {{ ref('stg_ax__locations') }} as locations
