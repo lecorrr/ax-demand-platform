@@ -120,3 +120,70 @@ models:
       - name: list_price_uah
         description: The list price that morning.
         data_type: numeric(18, 2)
+
+  - name: demand_season
+    description: How each category sold through the 52 weeks before a snapshot, as known then.
+    config:
+      contract: {enforced: true}
+      meta:
+        fact: category season by snapshot
+        grain: [as_of, category_id, week_start]
+        measures: [category_units_sold, category_available_days]
+    data_tests:
+      - one_row_per:
+          arguments: {columns: [as_of, category_id, week_start]}
+    columns:
+      - *as_of
+      - name: category_id
+        description: The buyer group.
+        data_type: string
+        data_tests: [not_null]
+      - *week_start
+      - name: category_units_sold
+        description: Units sold in all stores in the week.
+        data_type: bigint
+      - name: category_available_days
+        description: Days on which an item of the category could be bought in a store, added up.
+        data_type: bigint
+
+  - name: promotion_plan
+    description: Promotions of the 52 weeks ahead, as planned on the morning of a snapshot.
+    config:
+      contract: {enforced: true}
+      meta:
+        fact: planned promotions by snapshot
+        grain: [as_of, item_id, week_start]
+        measures: [promotion_days, planned_discount_percent]
+    data_tests:
+      - one_row_per:
+          arguments: {columns: [as_of, item_id, week_start]}
+    columns:
+      - *as_of
+      - *item_id
+      - *week_start
+      - name: promotion_days
+        description: Days of the week with a promotion.
+        data_type: bigint
+      - name: planned_discount_percent
+        description: The largest discount of the week, in percent.
+        data_type: numeric(18, 2)
+
+  - name: calendar_weeks
+    description: Weeks and the days in them on which everybody shops, known years ahead.
+    config:
+      contract: {enforced: true}
+      meta:
+        fact: calendar
+        grain: [week_start]
+        measures: [black_friday_days, december_gift_days]
+    data_tests:
+      - one_row_per:
+          arguments: {columns: [week_start]}
+    columns:
+      - *week_start
+      - name: black_friday_days
+        description: Days from the Thursday to the Sunday around the last Friday of November.
+        data_type: bigint
+      - name: december_gift_days
+        description: Days from 5 to 31 December.
+        data_type: bigint

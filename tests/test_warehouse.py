@@ -12,7 +12,7 @@ from axdemand.errors import WarehouseError
 from axdemand.simulator import judge
 
 LAST = date(2026, 3, 30)
-SNAPSHOT_TABLES = ("demand_features",)
+SNAPSHOT_TABLES = ("demand_features", "demand_season", "promotion_plan")
 
 
 # Beside the truth ------------------------------------------------------------------------------
@@ -162,6 +162,33 @@ def test_the_newest_snapshot_is_what_the_facts_say_tonight(built: Chain) -> None
     )
     assert len(found) > 30
     assert set(found) == {(True, True, True)}
+
+
+def test_the_season_of_a_category_is_the_sum_of_its_series(built: Chain) -> None:
+    assert (
+        built.rows(
+            f"""
+        (
+            select category_id, week_start, category_units_sold, category_available_days
+            from demand_season
+            where as_of = '{LAST}'
+        )
+        except
+        select
+            category_id, cast(date_trunc('week', business_day) as date),
+            sum(coalesce(units_sold, 0)),
+            count(*) filter (availability in ('in_stock', 'sold_out'))
+        from fct_stock_daily
+        left join fct_sales_daily using (location_id, item_id, business_day)
+        inner join dim_item using (item_id)
+        where is_listed
+        group by all
+        """
+        )
+        == []
+    )
+    weeks = f"select count(distinct week_start) from demand_season where as_of = '{LAST}'"
+    assert built.rows(weeks) == [(30,)]
 
 
 def test_a_platform_that_starts_later_works_out_the_same_past(built: Chain, chain: Chain) -> None:

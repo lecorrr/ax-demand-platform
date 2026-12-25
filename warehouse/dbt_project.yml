@@ -20,6 +20,8 @@ vars:
   longest_posting_delay_days: 14
   # Features look this far back.
   history_weeks: 52
+  # How many weeks ahead the planners look.
+  horizon_weeks: 52
   # The first features are made when this much history is behind them.
   days_before_first_snapshot: 364
 
