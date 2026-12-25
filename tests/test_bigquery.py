@@ -31,7 +31,7 @@ from axdemand.simulator.chain import Size
 SMALLEST = Size(3, 9, date(2026, 1, 5), date(2026, 3, 2), date(2026, 3, 9))
 WEEK = (
     "late-correction", "unknown-code", "lost-changes", "inventory-close", "balance-drift",
-    "double-posting", None,
+    "double-posting", "archived-papers",
 )  # fmt: skip
 # A profile with a token asks nobody for credentials, and compiling does not use it.
 PROFILE = f"""
@@ -174,5 +174,6 @@ def test_bigquery_makes_the_same_tables_and_finds_the_same_trouble(
                 different.append(check["name"])
     assert different == []
     assert troubles == {
-        "ledger_codes_are_known", "restored_stock_matches_ax", "till_sales_match_the_ledger",
+        "ledger_codes_are_known", "posted_rows_are_still_in_ax", "restored_stock_matches_ax",
+        "till_sales_match_the_ledger",
     }  # fmt: skip

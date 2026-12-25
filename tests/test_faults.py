@@ -185,7 +185,12 @@ def test_an_old_date_changes_the_stock_of_then_and_no_snapshot(ordinary: Chain) 
 
 @pytest.mark.parametrize(
     ("fault", "warnings"),
-    [("inventory-close", []), ("lost-changes", []), ("lost-clock", ["days_are_believable"])],
+    [
+        ("inventory-close", []),
+        ("lost-changes", []),
+        ("lost-clock", ["days_are_believable"]),
+        ("archived-papers", ["posted_rows_are_still_in_ax"]),
+    ],
 )
 def test_what_changes_no_quantity_changes_no_number(
     ordinary: Chain, fault: str, warnings: list[str]

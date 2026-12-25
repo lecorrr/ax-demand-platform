@@ -16,7 +16,7 @@
 - A forecast 52 weeks ahead: a planner's rule, and a LightGBM model for weeks with a promotion that has to
   beat four simpler ways. Runs and models in MLflow.
 - Dagster with four jobs and two schedules, and `axd`, the command line for all of it.
-- An invented chain in three sizes with seven kinds of trouble, answered out of a file or by a real SQL
+- An invented chain in three sizes with ten kinds of trouble, answered out of a file or by a real SQL
   Server, and `axd sim judge`, which compares the platform's numbers with the truth.
 - Any process can be killed at any moment, and two can run at once: the next run finishes what was begun, and
   nothing half made is ever published. `make drill` shows it.

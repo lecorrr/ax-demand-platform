@@ -9,7 +9,7 @@ what has been tried, how to run it and what is missing.
 | What | Where |
 |---|---|
 | Every model and every check compiles to BigQuery's SQL | in every run of the tests, without a connection |
-| Every model makes the same rows as on DuckDB, value by value, and the checks find the same three troubles | [an emulator](https://github.com/goccy/bigquery-emulator), with a chain of 3 stores and 9 items after a week with six faults in it: `tests/test_bigquery.py` |
+| Every model makes the same rows as on DuckDB, value by value, and the checks find the same four troubles | [an emulator](https://github.com/goccy/bigquery-emulator), with a chain of 3 stores and 9 items after a week with six faults in it: `tests/test_bigquery.py` |
 | dbt's unit tests | DuckDB only |
 | BigQuery itself | never |
 

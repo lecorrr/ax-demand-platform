@@ -18,9 +18,18 @@ from axdemand.simulator.world import World
 # After this many nights somebody in the back office has found and undone what was wrong.
 NIGHTS_UNTIL_REPAIRED = 2
 CORRECTED_DAYS_BACK = 60
+ARCHIVED_AFTER_DAYS = 28
 STATEMENT_ORDERS = 0  # InventTransType: a sales order, which is how a till statement is posted
 COUNTING = 13
 PRODUCTION = 2
+# What is archived together, once it is posted and old.
+ARCHIVED = {
+    "RETAILTRANSACTIONSALESTRANS": "STATEMENTID <> '' and TRANSDATE < $before",
+    "RETAILSTATEMENTTABLE": "year(POSTEDDATE) > 1900 and STATEMENTDATE < $before",
+    "SALESLINE": "SALESSTATUS = 3 and CREATEDDATETIME < $before",
+    "SALESTABLE": "SALESSTATUS = 3 and CREATEDDATETIME < $before",
+    "INVENTTRANS": "(STATUSISSUE = 1 or STATUSRECEIPT = 1) and DATEPHYSICAL < $before",
+}
 
 Journal = duckdb.DuckDBPyConnection
 
@@ -295,6 +304,7 @@ def _close_inventory(journal: Journal, night: date) -> str:
         where t.night < $night and t.DATEFINANCIAL >= $month and t.DATEFINANCIAL < $night
         qualify
             row_number() over (partition by t.RECID order by t.night desc, t.moment desc) = 1
+            and t.op <> 'D'
             and t.RECID not in (select RECID from j_INVENTTRANS where night = $night)
         """,
         {"night": night, "month": month},
@@ -358,6 +368,29 @@ def _process_assortments(journal: Journal, night: date) -> str:
     return f"{lines} lines are missing from the assortments, and will be back by six"
 
 
+def _archive(journal: Journal, night: date) -> str:
+    """Old papers go to an archive: AX deletes the rows, and its balances stay as they are."""
+    before = night - timedelta(days=ARCHIVED_AFTER_DAYS)
+    archived = 0
+    for table, is_done in ARCHIVED.items():
+        ((rows,),) = journal.execute(
+            f"""
+            insert into j_{table} by name
+            select * replace ('D' as op, $night as night, $night + interval 3 hour as moment)
+            from j_{table}
+            -- The journal goes on after this night, and what still changes is not done.
+            qualify
+                row_number() over (partition by RECID order by night desc, moment desc) = 1
+                and night < $night
+                and op <> 'D'
+                and {is_done}
+            """,  # noqa: S608
+            {"night": night, "before": before},
+        ).fetchall()
+        archived += rows
+    return f"AX has archived {archived:,} posted rows from before {before}"
+
+
 def _nothing_in_ax(said: str) -> Callable[[Journal, date], str]:
     """A fault that is not in the rows of AX: the world's state carries it."""
     return lambda _journal, _night: said
@@ -373,6 +406,7 @@ FAULTS = {
         "AX is writing its assortments anew while they are read", _process_assortments
     ),
     "lost-clock": Fault("the tills of a store date their receipts 2000-01-01", _lose_clock),
+    "archived-papers": Fault("AX archives what was posted more than four weeks ago", _archive),
     "lost-changes": Fault(
         "SQL Server has dropped the history of changes since the last landing",
         _nothing_in_ax("the changes since the last landing are gone"),
