@@ -45,5 +45,9 @@ class CatalogueError(AxDemandError):
     """A model breaks a rule of the catalogue, or a published contract would change."""
 
 
+class DatasetError(AxDemandError):
+    """A dataset cannot be published, or a published one is not what its manifest says."""
+
+
 class SimulationError(AxDemandError):
     """The invented chain is not in the state a command needs."""
