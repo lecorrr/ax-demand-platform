@@ -26,6 +26,12 @@ machine was off or Dagster's daemon had stopped, leaves no trace. `axd status --
 what is due by now is not there, and when an incident is critical. Have something that does not run on
 this machine ask it, at an hour when the night is over.
 
+Then start what was missed by hand. `axd night` takes every change since the last night that was landed.
+After a missed Monday, `axd night --job publish` makes the dataset and the forecast of that Monday from
+what had been known by then: without the sales and the stock of Sunday, so that a rate per day is right.
+Dagster will show a run for the missed night that failed, because rows that are read now cannot be filed
+under a night that had not seen them. It can stay like that.
+
 ## The data
 
 ### stock-differs-from-ax

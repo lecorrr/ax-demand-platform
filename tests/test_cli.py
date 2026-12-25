@@ -9,10 +9,11 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
+import duckdb
 import httpx
 import pytest
 from support import HISTORY_DAYS, Chain, project_file, service
@@ -107,6 +108,22 @@ def test_a_night_that_never_ran_is_noticed_from_outside(axd: Axd, chain: Chain) 
     assert axd("status")[0] == 0
     code, said = axd("status", "--check")
     assert (code, said.splitlines()[-1]) == (1, "late: AX landed, warehouse built")
+
+
+def test_a_monday_that_was_slept_through_is_published_on_tuesday(axd: Axd, chain: Chain) -> None:
+    chain.land_until(date(2026, 3, 8))
+    for _ in ("monday", "tuesday"):
+        assert axd("sim", "advance")[0] == 0
+    assert axd("night")[0] == 0
+    code, said = axd("status", "--check")
+    assert (code, said.splitlines()[-1]) == (1, "late: dataset published, forecast published")
+    assert axd("night", "--job", "publish")[0] == 0
+    assert axd("status", "--check")[0] == 0
+    # Nobody knew on that Monday what Sunday had been like: neither its sales nor its stock.
+    features = chain.platform.dataset.folder_of(date(2026, 3, 9)) / "demand_features.parquet"
+    most_days = f"select as_of, max(available_days_1w) from '{features}' group by 1 order by 1"
+    found = duckdb.connect().execute(most_days).fetchall()
+    assert found[-2:] == [(date(2026, 3, 2), 7), (date(2026, 3, 9), 6)]
 
 
 def test_a_full_disk_is_said_in_one_line(
