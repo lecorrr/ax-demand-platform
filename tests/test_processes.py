@@ -1,5 +1,6 @@
 """Processes that are killed in the middle, and processes that work at the same time."""
 
+import gc
 import itertools
 import os
 import shutil
@@ -17,10 +18,10 @@ import mlflow
 import pyarrow.parquet as pq
 import pytest
 from known_answer import LAST_SNAPSHOT, tables_with
-from support import Chain, Killed, KilledAfter
+from support import Chain, Killed, KilledAfter, digests
 
 from axdemand.contracts import Table, ax_tables
-from axdemand.errors import DatasetError
+from axdemand.errors import DatasetError, SourceError
 from axdemand.landing import Lake, land_ax
 from axdemand.ml import registry
 from axdemand.ml.backtest import backtest_dates, rows_known_on, run_backtest
@@ -28,6 +29,7 @@ from axdemand.ml.model import PromotionModel
 from axdemand.ml.registry import ModelRegistry
 from axdemand.orchestration import run_job
 from axdemand.simulator.faults import begin_next_night
+from axdemand.simulator.sqlserver import AxStandIn
 from axdemand.sources.ax import AxSource
 
 FIRST_NIGHT, SECOND_NIGHT = date(2026, 3, 2), date(2026, 3, 3)
@@ -121,6 +123,59 @@ def _landed(lake: Lake, night: date) -> tuple[Any, ...]:
         for name, table in manifest.tables.items()
     }
     return manifest.position, manifest.read_at, rows
+
+
+class ServerWithAMemory(AxStandIn):
+    """A SQL Server that knows how far it is, like the real one, and has nothing else."""
+
+    def __init__(self) -> None:
+        self.nights: list[date] = []
+
+    def advance(self, journal: Any, night: date, *, changes_are_lost: bool) -> None:
+        if night not in self.nights:
+            self.nights.append(night)
+
+
+def test_a_day_of_the_chain_killed_anywhere_passes_once(chain: Chain, tmp_path: Path) -> None:
+    """It begins in three places. A second try must not add the trouble to the journal again."""
+    whole = chain.copy_to(tmp_path / "whole").platform.world
+    happened = begin_next_night(whole, "double-posting", ServerWithAMemory())
+    for calls in itertools.count(1):
+        world = chain.copy_to(tmp_path / str(calls)).platform.world
+        server = ServerWithAMemory()
+        dying: Any = KilledAfter(world, calls)
+        was_killed = False
+        try:
+            begin_next_night(dying, "double-posting", server)
+        except Killed:
+            was_killed = True
+        gc.collect()  # the files a dead process had open are closed
+        if world.state().night == FIRST_NIGHT:
+            assert begin_next_night(world, "double-posting", server) == happened
+        assert (world.state(), digests(world)) == (whole.state(), digests(whole)), calls
+        assert server.nights == [SECOND_NIGHT]
+        if not was_killed:
+            break  # every call has been the last one
+    assert calls > FEWEST_CALLS
+
+
+def test_a_day_that_sql_server_did_not_take_goes_on_with_the_trouble_it_began_with(
+    chain: Chain, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*_: Any, **__: Any) -> None:
+        raise SourceError("no room left")
+
+    world, server = chain.platform.world, ServerWithAMemory()
+    with monkeypatch.context() as patch:
+        patch.setattr(ServerWithAMemory, "advance", refuse)
+        with pytest.raises(SourceError, match="no room left"):
+            begin_next_night(world, "late-correction", server)
+    assert world.state().night == FIRST_NIGHT
+    begun = digests(world)
+    happened = begin_next_night(world, None, server)
+    assert happened is not None
+    assert "is written off as of" in happened
+    assert (server.nights, digests(world)) == ([SECOND_NIGHT], begun)
 
 
 def test_a_training_killed_anywhere_is_one_run_and_one_version(
