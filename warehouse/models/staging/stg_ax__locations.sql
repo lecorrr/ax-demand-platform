@@ -1,14 +1,19 @@
--- Places with a stock of their own: stores, warehouses, and goods on the road between them.
+-- Places with a stock of their own: stores, warehouses, and goods on the road between them. As AX last
+-- told of them: a store that has closed for good may be deleted there, and what it sold stays sold.
 with warehouses as (
 
-    {{ row_versions('INVENTLOCATION', ['INVENTLOCATIONID', 'NAME', 'INVENTLOCATIONTYPE']) }}
+    {{ last_versions(
+        'INVENTLOCATION', ['INVENTLOCATIONID', 'NAME', 'INVENTLOCATIONTYPE'],
+        key=code('INVENTLOCATIONID')
+    ) }}
 
 ),
 
 stores as (
 
-    {{ row_versions(
-        'RETAILCHANNELTABLE', ['STORENUMBER', 'INVENTLOCATION', 'CHANNELTYPE', 'OMOPERATINGUNITID']
+    {{ last_versions(
+        'RETAILCHANNELTABLE', ['STORENUMBER', 'INVENTLOCATION', 'CHANNELTYPE', 'OMOPERATINGUNITID'],
+        key=code('STORENUMBER')
     ) }}
 
 )
@@ -29,5 +34,3 @@ left join stores
     on {{ code('warehouses.INVENTLOCATIONID') }} = {{ code('stores.INVENTLOCATION') }}
     -- A store with tills (0). A web store names a warehouse that is not its own.
     and stores.CHANNELTYPE = 0
-    and {{ is_current('stores') }}
-where {{ is_current('warehouses') }}

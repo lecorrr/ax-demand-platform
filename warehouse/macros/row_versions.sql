@@ -111,14 +111,16 @@ where images_after = 1
 
 
 {#
-  The last version of every row, deleted ones included. For rows that never change but may be deleted
-  with their order, while older versions of what refers to them still need them.
+  The last version of every row, deleted ones included. For rows that may be deleted, an order or a
+  store that has closed, while older versions of what refers to them still need them. With a `key`
+  one for each of its values, since AX can write the same thing anew as another row.
 #}
-{% macro last_versions(table, columns) %}
+{% macro last_versions(table, columns, key='rec_id') %}
 select *
 from ({{ row_versions(table, columns) }}) as versions
 where true
-qualify row_number() over (partition by rec_id order by known_to desc) = 1
+qualify
+    row_number() over (partition by {{ key }} order by known_to desc, known_from desc, rec_id desc) = 1
 {% endmacro %}
 
 

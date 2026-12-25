@@ -41,35 +41,42 @@ unit_tests:
 
   - name: a_store_is_a_warehouse_that_a_channel_with_tills_sells_from
     model: stg_ax__locations
-    description: The web store names the warehouse of the chain, which does not make it a store.
+    description: >
+      The web store names the warehouse of the chain, which does not make it a store. S009 has closed for
+      good and is deleted in AX. What it sold stays sold.
     given:
       - input: source('ax', 'landed_tables')
         format: sql
         rows: |
           select 'INVENTLOCATION' as table_name, 'full' as mode, date '2026-01-05' as _night
           union all select 'RETAILCHANNELTABLE', 'full', date '2026-01-05'
+          union all select 'INVENTLOCATION', 'full', date '2026-01-06'
+          union all select 'RETAILCHANNELTABLE', 'full', date '2026-01-06'
       - input: source('ax', 'INVENTLOCATION')
         format: sql
         rows: |
           select
               's001 ' as INVENTLOCATIONID, 'Lvivska' as NAME, 0 as INVENTLOCATIONTYPE, 1 as RECID,
-              'F' as _op, date '2026-01-05' as _night
-          union all select 'DC01', 'Warehouse', 0, 2, 'F', date '2026-01-05'
-          union all select 'Q001', 'Quarantine', 1, 3, 'F', date '2026-01-05'
-          union all select 'TRANSIT', 'On the road', 2, 4, 'F', date '2026-01-05'
+              'F' as _op, date '2026-01-06' as _night
+          union all select 'DC01', 'Warehouse', 0, 2, 'F', date '2026-01-06'
+          union all select 'Q001', 'Quarantine', 1, 3, 'F', date '2026-01-06'
+          union all select 'TRANSIT', 'On the road', 2, 4, 'F', date '2026-01-06'
+          union all select 'S009', 'Closed', 0, 5, 'F', date '2026-01-05'
       - input: source('ax', 'RETAILCHANNELTABLE')
         format: sql
         rows: |
           select
               'ua-101' as STORENUMBER, 'S001' as INVENTLOCATION, 0 as CHANNELTYPE,
-              77 as OMOPERATINGUNITID, 1 as RECID, 'F' as _op, date '2026-01-05' as _night
-          union all select '', 'DC01', 1, 78, 2, 'F', date '2026-01-05'
+              77 as OMOPERATINGUNITID, 1 as RECID, 'F' as _op, date '2026-01-06' as _night
+          union all select '', 'DC01', 1, 78, 2, 'F', date '2026-01-06'
+          union all select 'UA-109', 'S009', 0, 79, 3, 'F', date '2026-01-05'
     expect:
       rows:
         - {location_id: S001, location_name: Lvivska, location_kind: store, store_number: UA-101, operating_unit_id: 77}
         - {location_id: DC01, location_name: Warehouse, location_kind: warehouse, store_number: null, operating_unit_id: null}
         - {location_id: Q001, location_name: Quarantine, location_kind: quarantine, store_number: null, operating_unit_id: null}
         - {location_id: TRANSIT, location_name: On the road, location_kind: transit, store_number: null, operating_unit_id: null}
+        - {location_id: S009, location_name: Closed, location_kind: store, store_number: UA-109, operating_unit_id: 79}
 
   - name: what_is_posted_on_a_sale_later_belongs_to_the_sale
     model: stg_ax__stock_transactions
