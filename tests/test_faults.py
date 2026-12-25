@@ -91,6 +91,54 @@ def test_after_a_failed_check_every_table_is_still_of_last_night(
     assert ordinary.rows("select max(as_of) from demand_features") == [(date(2026, 3, 2),)]
 
 
+def closing_stock(chain: Chain) -> dict[tuple[str, str, date], int]:
+    query = "select location_id, item_id, business_day, closing_units from fct_stock_daily"
+    return {(location, item, day): units for location, item, day, units in chain.rows(query)}
+
+
+def settled_weeks(chain: Chain) -> dict[tuple[str, str, date], date]:
+    query = "select location_id, item_id, week_start, settled_on from demand_targets"
+    return {(location, item, week): night for location, item, week, night in chain.rows(query)}
+
+
+def test_an_old_date_changes_the_stock_of_then_and_no_snapshot(ordinary: Chain) -> None:
+    """The write-off belongs to January. What was known in February stays what it was."""
+    ordinary.build()
+    features = "select * from demand_features where as_of <= '2026-03-02' order by all"
+    known_before, stock_before = ordinary.rows(features), closing_stock(ordinary)
+    settled_before = settled_weeks(ordinary)
+    ordinary.next_night("late-correction")
+    assert ordinary.build() == [], "a correction is no trouble"
+    stock = closing_stock(ordinary)
+    changes = {
+        key: stock[key] - units for key, units in stock_before.items() if stock[key] != units
+    }
+    assert set(changes.values()) == {-1}
+    ((location, item),) = {(location, item) for location, item, _ in changes}
+    assert sorted(day for _, _, day in changes) == [
+        date(2026, 1, 4) + timedelta(days=days) for days in range(59)
+    ], "every day from the date of the write-off to the last one known before"
+    assert ordinary.rows(features) == known_before
+    # A backtest that stands on an earlier night must not take these weeks for what was known then.
+    settled = settled_weeks(ordinary)
+    settled_anew = {key for key, night in settled.items() if night != settled_before[key]}
+    weeks = [date(2025, 12, 29) + timedelta(days=7 * week) for week in range(9)]
+    assert settled_anew == {(location, item, week) for week in weeks}
+    assert {settled[key] for key in settled_anew} == {ordinary.platform.night}
+
+
+@pytest.mark.parametrize("fault", ["inventory-close", "lost-changes"])
+def test_what_changes_no_quantity_changes_no_number(ordinary: Chain, fault: str) -> None:
+    untouched = ordinary.copy_to(ordinary.platform.settings.data_dir.with_name("untouched"))
+    ordinary.next_night(fault)
+    untouched.next_night()
+    assert ordinary.build() == []
+    untouched.build()
+    for table in ("fct_stock_daily", "fct_sales_daily", "demand_features", "demand_targets"):
+        query = f"select * from {table} order by all"
+        assert ordinary.rows(query) == untouched.rows(query), table
+
+
 def test_every_fault_says_what_it_did_and_an_unknown_one_is_refused(chain: Chain) -> None:
     for name in FAULTS:
         world = chain.copy_to(chain.platform.settings.data_dir.with_name(name)).platform.world

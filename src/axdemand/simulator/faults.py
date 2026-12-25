@@ -17,7 +17,9 @@ from axdemand.simulator.world import World
 
 # After this many nights somebody in the back office has found and undone what was wrong.
 NIGHTS_UNTIL_REPAIRED = 2
+CORRECTED_DAYS_BACK = 60
 STATEMENT_ORDERS = 0  # InventTransType: a sales order, which is how a till statement is posted
+COUNTING = 13
 PRODUCTION = 2
 
 Journal = duckdb.DuckDBPyConnection
@@ -217,6 +219,92 @@ def _use_unknown_code(journal: Journal, night: date) -> str:
     return f"a movement has reference category {PRODUCTION}, production, which has no meaning yet"
 
 
+def _correct_old_day(journal: Journal, night: date) -> str:
+    """Somebody finds a mistake from two months ago and posts the correction with the old date."""
+    day = night - timedelta(days=CORRECTED_DAYS_BACK)
+    row = journal.execute(
+        """
+        select ITEMID, INVENTDIMID, RECID
+        from j_INVENTSUM
+        group by all
+        -- Then and ever after there is more than what is taken away.
+        having min(night) < $night and min(PHYSICALINVENT) >= 2
+        order by RECID
+        limit 1
+        """,
+        {"night": night},
+    ).fetchall()
+    if not row:
+        raise SimulationError("no balance has always been large enough to correct")
+    item, dimension, balance = row[0]
+    journal.execute(
+        """
+        insert into j_INVENTTRANSORIGIN by name
+        select
+            $night as night, 'I' as op, $night + interval 1 hour as moment,
+            max(RECID) + 1 as RECID, 1 as RECVERSION, 'LOT-CNT-' || $night as INVENTTRANSID,
+            $item as ITEMID, $counting as REFERENCECATEGORY, 'CNT-' || $night as REFERENCEID
+        from j_INVENTTRANSORIGIN
+        """,
+        {"night": night, "item": item, "counting": COUNTING},
+    )
+    journal.execute(
+        """
+        insert into j_INVENTTRANS by name
+        select
+            $night as night, 'I' as op, $night + interval 1 hour as moment,
+            max(RECID) + 1 as RECID, 1 as RECVERSION,
+            (select max(RECID) from j_INVENTTRANSORIGIN) as INVENTTRANSORIGIN,
+            $item as ITEMID, $dimension as INVENTDIMID, -1 as QTY, 1 as STATUSISSUE,
+            0 as STATUSRECEIPT, $day::timestamp as DATEPHYSICAL, $day::timestamp as DATEFINANCIAL,
+            $day::timestamp as DATEINVENT, $day::timestamp as DATEEXPECTED,
+            $night + interval 1 hour as MODIFIEDDATETIME
+        from j_INVENTTRANS
+        """,
+        {"night": night, "item": item, "dimension": dimension, "day": day},
+    )
+    journal.execute(
+        "create or replace temp table shift as select ? as RECID, -1 as units", [balance]
+    )
+    _shift_balances(journal, night)
+    # This one is right, so nobody undoes it.
+    journal.execute(
+        "update j_INVENTSUM as b"
+        " set RECEIVED = b.RECEIVED - 1, PHYSICALINVENT = b.PHYSICALINVENT - 1"
+        " from shift as s where s.RECID = b.RECID and b.night >= ?",
+        [night + timedelta(days=NIGHTS_UNTIL_REPAIRED)],
+    )
+    return (
+        f"one unit of {item} at {dimension} is written off as of {day}; the chain's truth does not"
+        " know of it"
+    )
+
+
+def _close_inventory(journal: Journal, night: date) -> str:
+    """The month is closed: AX touches every movement of it, and no quantity changes."""
+    month = night - timedelta(days=31)
+    journal.execute(
+        """
+        insert into j_INVENTTRANS by name
+        select t.* replace (
+            $night as night, 'U' as op, $night + interval 90 minute as moment,
+            t.RECVERSION + 1 as RECVERSION, $night + interval 90 minute as MODIFIEDDATETIME
+        )
+        from j_INVENTTRANS as t
+        where t.night < $night and t.DATEFINANCIAL >= $month and t.DATEFINANCIAL < $night
+        qualify
+            row_number() over (partition by t.RECID order by t.night desc, t.moment desc) = 1
+            and t.RECID not in (select RECID from j_INVENTTRANS where night = $night)
+        """,
+        {"night": night, "month": month},
+    )
+    count = journal.execute(
+        "select count(*) from j_INVENTTRANS where night = ? and moment = ? + interval 90 minute",
+        [night, night],
+    ).fetchall()
+    return f"the inventory close touched {count[0][0]} movements and changed no quantity"
+
+
 def _nothing_in_ax(said: str) -> Callable[[Journal, date], str]:
     """A fault that is not in the rows of AX: the world's state carries it."""
     return lambda _journal, _night: said
@@ -226,6 +314,8 @@ FAULTS = {
     "balance-drift": Fault("InventSum disagrees with the ledger for two nights", _drift_balance),
     "double-posting": Fault("a till statement is posted twice, then reversed", _post_twice),
     "unknown-code": Fault("a movement has a type nobody has given a meaning", _use_unknown_code),
+    "late-correction": Fault("a write-off dated two months back is posted", _correct_old_day),
+    "inventory-close": Fault("AX touches a month of movements, changing nothing", _close_inventory),
     "lost-changes": Fault(
         "SQL Server has dropped the history of changes since the last landing",
         _nothing_in_ax("the changes since the last landing are gone"),
