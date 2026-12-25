@@ -115,7 +115,7 @@ How much of an item a place had to sell at the start and the end of a business d
 - One row is: location_id, item_id, business_day
 - Owner: Demand data (data engineering), demand-data@example.com
 - Measures defined here and nowhere else: opening_units, closing_units
-- Checks: sold_items_are_listed, stock_is_not_negative
+- Checks: sold_items_are_listed, stock_is_not_negative, stores_reported_yesterday
 - Read by: Weekly stockout review
 
 | Column | Type | Meaning |

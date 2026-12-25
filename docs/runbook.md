@@ -116,7 +116,8 @@ with a day that cannot be true: after the landing that saw it, or more than half
 - **It means** that sales of that day are unknown, not zero. The day is marked *not reported* and
   left out of features and outcomes, so no forecast learns that nobody came.
 - **Check** whether the store was closed, or its till server has no connection.
-- **Fix** the connection. The receipts come with their own date and fill the day in.
+- **Fix** the connection. The receipts come with their own date and fill the day in. A day on which the
+  store was closed is named for two weeks. For a store that has closed for good, end its assortment.
 
 ### statement-not-posted
 

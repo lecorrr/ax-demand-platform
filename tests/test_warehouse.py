@@ -49,6 +49,25 @@ def test_a_day_is_listed_when_the_assortment_said_so(built: Chain) -> None:
     assert (days > 3000, different) == (True, 0)
 
 
+def test_a_day_a_store_was_closed_is_named_for_two_weeks(chain: Chain) -> None:
+    """Nobody will ever tell of that day, so a warning that waited for it would never end."""
+    closed = {"S001": date(2026, 2, 10), "S002": date(2026, 2, 24)}
+    with chain.platform.world.open_journal(to_change=True) as journal:
+        for store, day in closed.items():
+            for table, column, place in (
+                ("RETAILTRANSACTIONSALESTRANS", "TRANSDATE", "STORE"),
+                ("RETAILSTATEMENTTABLE", "STATEMENTDATE", "STOREID"),
+            ):
+                journal.execute(
+                    f"delete from j_{table} where {column} = ? and {place} = (select STORENUMBER"
+                    " from j_RETAILCHANNELTABLE where INVENTLOCATION = ? limit 1)",
+                    [day, store],
+                )
+    chain.land()
+    (warning,) = (one for one in chain.build() if one.check == "stores_reported_yesterday")
+    assert warning.sample == [{"location_id": "S002", "business_day": "2026-02-24"}]
+
+
 def test_restored_stock_is_what_there_was(built: Chain) -> None:
     """Papers may be posted some days late, so the last week is allowed a few that are missing."""
     settled, last_week = built.rows(judge.STOCK)
