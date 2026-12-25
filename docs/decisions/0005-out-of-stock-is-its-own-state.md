@@ -11,5 +11,7 @@ reported*: the tills have not been heard from. Everything else is *in stock*. Ra
 by days on which the item could be bought. Days out of stock and days not reported are not in the
 divisor, and neither are they outcomes a model is judged on.
 
-**Consequences.** A day on which an item sold out counts in full, though customers
+**Consequences.** On the invented chain the rule's bias against true demand is about a third of what it
+is without the marks, and for items that ran out before it falls from more than a third to less than a
+tenth (`README.md` has the numbers). A day on which an item sold out counts in full, though customers
 who came later were lost, so demand of the fastest items is still a little too low.

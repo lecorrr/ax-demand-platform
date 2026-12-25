@@ -6,13 +6,19 @@ from pathlib import Path
 from typing import Any
 
 import duckdb
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
+from known_answer import LAST_SNAPSHOT, tables_with
 from support import SEED, Chain, digests
 
+from axdemand.datasets import Provenance, PublishedDataset
 from axdemand.errors import SimulationError
+from axdemand.nights import landing_moment
 from axdemand.simulator.ax_rows import require_fitting
 from axdemand.simulator.chain import Size
 from axdemand.simulator.faults import begin_next_night
+from axdemand.simulator.judge import judge_marks
 from axdemand.simulator.world import World, build_world
 
 MONDAY = date(2026, 3, 2)
@@ -116,3 +122,47 @@ def test_a_folder_without_a_chain_says_what_to_do(tmp_path: Path) -> None:
         World(tmp_path).open_journal()
     with pytest.raises(SimulationError, match="no size 'huge': choose from tiny, demo"):
         build_world(tmp_path, "huge", SEED)
+
+
+# What the out-of-stock marks are worth ---------------------------------------------------------
+
+
+def test_a_shelf_that_was_empty_half_the_time_halves_a_forecast_without_marks(
+    tmp_path: Path,
+) -> None:
+    """Customers want the same every day. Half of the days there was nothing to buy."""
+    tables = tables_with(uplift=0.0)
+    with duckdb.connect() as connection:
+        for name, table in tables.items():
+            connection.register(name, table)
+        halved = ", ".join(
+            f"{name} / 2.0 as {name}"
+            for name in tables["demand_features"].column_names
+            if name.startswith(("units_", "available_days_", "item_units_", "item_available_"))
+        )
+        features: pa.Table = connection.sql(
+            f"select * replace ({halved}) from demand_features"
+        ).to_arrow_table()
+        truth = connection.sql(
+            """
+            select
+                location_id, item_id, week_start + cast(d as integer) as day, true as listed,
+                weekly_units_sold / 7 as demand
+            from demand_targets cross join range(7) as days(d)
+            """
+        ).to_arrow_table()
+    world = World(tmp_path)
+    pq.write_table(truth, world.truth)
+    dataset = PublishedDataset(tmp_path, "forecast_dataset", 1)
+    dataset.publish(
+        LAST_SNAPSHOT,
+        {**tables, "demand_features": features},
+        Provenance(landing_moment(LAST_SNAPSHOT), {}),
+    )
+    judged = {
+        what: (with_marks, without) for what, with_marks, without in judge_marks(dataset, world)
+    }
+    assert set(judged) == {"all series", "series that ran out before"}
+    for with_marks, without in judged.values():
+        assert (with_marks.wape, with_marks.bias) == pytest.approx((0, 0), abs=1e-4)
+        assert (without.wape, without.bias) == pytest.approx((0.5, -0.5), abs=1e-4)
