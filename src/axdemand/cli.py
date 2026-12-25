@@ -1,6 +1,7 @@
 """The command line, `axd`. It reads arguments and prints; the work is done elsewhere."""
 
 import argparse
+import errno
 import getpass
 import logging
 import os
@@ -401,7 +402,8 @@ def main() -> int:
     logging.basicConfig(level=logging.INFO, handlers=[handler])
     command: Command = arguments.command
     try:
-        code = command(Platform(load_settings()), arguments)
+        settings = load_settings()
+        code = command(Platform(settings), arguments)
         sys.stdout.flush()
         return code
     except BrokenPipeError:
@@ -411,6 +413,15 @@ def main() -> int:
         return CLOSED_PIPE
     except AxDemandError as error:
         print(f"axd: {error}", file=sys.stderr)
+        return 1
+    except OSError as error:
+        if error.errno not in (errno.ENOSPC, errno.EDQUOT):
+            raise
+        print(
+            f"axd: the disk of {settings.data_dir} is full. Make room and run this again:"
+            " what is landed and published is whole",
+            file=sys.stderr,
+        )
         return 1
     except KeyboardInterrupt:
         return 130

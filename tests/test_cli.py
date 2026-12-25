@@ -1,6 +1,7 @@
 """The command line, run as `axd` runs: what it prints, and the exit code a cron job sees."""
 
 import contextlib
+import errno
 import os
 import re
 import socket
@@ -18,6 +19,7 @@ from support import HISTORY_DAYS, Chain, project_file, service
 
 from axdemand import cli
 from axdemand.contracts import COMPANY
+from axdemand.landing import Lake
 from axdemand.sources.ax import SqlServerAx, SqlServerDatabase
 from axdemand.sources.carrier import CarrierClient
 from axdemand.warehouse import Finding
@@ -105,6 +107,21 @@ def test_a_night_that_never_ran_is_noticed_from_outside(axd: Axd, chain: Chain) 
     assert axd("status")[0] == 0
     code, said = axd("status", "--check")
     assert (code, said.splitlines()[-1]) == (1, "late: AX landed, warehouse built")
+
+
+def test_a_full_disk_is_said_in_one_line(
+    axd: Axd, chain: Chain, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def full(*_: Any) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(Lake, "nights", full)
+    code, said = axd("status")
+    assert (code, said.splitlines()[-1]) == (
+        1,
+        f"axd: the disk of {tmp_path}/data is full. Make room and run this again: what is landed"
+        " and published is whole",
+    )
 
 
 def test_a_landed_file_that_was_changed_is_found(axd: Axd, chain: Chain, tmp_path: Path) -> None:
