@@ -1,0 +1,166 @@
+"""The carrier's API: pages, bad days, and answers that are not as agreed."""
+
+import json
+import socket
+from collections.abc import Callable, Iterator
+from datetime import UTC, date, datetime
+
+import httpx
+import pytest
+
+from axdemand.errors import SourceError
+from axdemand.sources.carrier import ATTEMPTS, CarrierClient, Shipment, shipment_table
+
+LONG_AGO = datetime(2020, 1, 1, tzinfo=UTC)
+
+
+def shipment(number: int, eta: str = "2026-03-10", updated_at: str = "2026-03-01T10:00:00+00:00"):  # type: ignore[no-untyped-def]
+    return {
+        "id": f"SHP-{number}",
+        "purchase_order": f"PO-{number}",
+        "item_code": "TVS-00001",
+        "units": 5,
+        "status": "booked",
+        "eta": eta,
+        "updated_at": updated_at,
+    }
+
+
+def page(*shipments: dict[str, object], next_cursor: str | None = None) -> httpx.Response:
+    return httpx.Response(200, json={"shipments": shipments, "next_cursor": next_cursor})
+
+
+class Carrier:
+    """Gives the answers it was told to give, in order, and remembers what it was asked."""
+
+    def __init__(self, *answers: httpx.Response | Exception) -> None:
+        self._answers: Iterator[httpx.Response | Exception] = iter(answers)
+        self.asked: list[dict[str, str]] = []
+        self.pauses: list[float] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.asked.append(dict(request.url.params))
+        answer = next(self._answers)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    def client(self) -> CarrierClient:
+        transport = httpx.MockTransport(self)
+        return CarrierClient("http://carrier.invalid", transport, self.pauses.append)
+
+
+def test_every_page_is_read() -> None:
+    carrier = Carrier(page(shipment(1), shipment(2), next_cursor="two"), page(shipment(3)))
+    found = carrier.client().shipments(LONG_AGO)
+    assert [one.id for one in found] == ["SHP-1", "SHP-2", "SHP-3"]
+    assert carrier.asked[1] == {"updated_since": "2020-01-01T00:00:00+00:00", "cursor": "two"}
+
+
+def test_a_shipment_that_changes_between_the_pages_is_there_once_as_it_is_now() -> None:
+    carrier = Carrier(
+        page(shipment(1, eta="2026-03-10"), next_cursor="next"),
+        page(shipment(2), shipment(1, eta="2026-03-17", updated_at="2026-03-01T11:00:00+00:00")),
+    )
+    found = {one.id: one.eta for one in carrier.client().shipments(LONG_AGO)}
+    assert found == {"SHP-1": date(2026, 3, 17), "SHP-2": date(2026, 3, 10)}
+
+
+@pytest.mark.parametrize(
+    "trouble", [httpx.Response(503), httpx.Response(429), httpx.ConnectError("refused")]
+)
+def test_a_passing_trouble_is_waited_out(trouble: httpx.Response | Exception) -> None:
+    carrier = Carrier(trouble, trouble, page(shipment(1)))
+    assert len(carrier.client().shipments(LONG_AGO)) == 1
+    assert len(carrier.pauses) == 2
+    assert 0 < carrier.pauses[0] <= 2 < carrier.pauses[1] * 2, "the second pause is longer"
+
+
+@pytest.mark.parametrize(("chosen", "pauses"), [(min, [1, 2, 4]), (max, [2, 4, 8])])
+def test_every_pause_is_twice_as_long_as_the_one_before(
+    chosen: Callable[[float, float], float], pauses: list[float], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Give or take: clients that failed together must not all come back together."""
+    monkeypatch.setattr("random.uniform", chosen)
+    carrier = Carrier(*[httpx.Response(503)] * (ATTEMPTS - 1), page(shipment(1)))
+    carrier.client().shipments(LONG_AGO)
+    assert carrier.pauses == pauses
+
+
+def test_the_pause_is_as_long_as_the_carrier_asks_for_but_not_for_ever() -> None:
+    carrier = Carrier(
+        httpx.Response(429, headers={"Retry-After": "7"}),
+        httpx.Response(429, headers={"Retry-After": "3600"}),
+        page(shipment(1)),
+    )
+    carrier.client().shipments(LONG_AGO)
+    assert carrier.pauses == [7, 30]
+
+
+def test_a_carrier_that_stays_down_is_an_error_that_says_why() -> None:
+    carrier = Carrier(*[httpx.Response(503)] * ATTEMPTS)
+    with pytest.raises(SourceError, match="did not answer: HTTP 503"):
+        carrier.client().shipments(LONG_AGO)
+    assert (len(carrier.asked), len(carrier.pauses)) == (ATTEMPTS, ATTEMPTS - 1)
+
+
+def test_a_carrier_that_takes_the_call_and_says_nothing_is_given_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("axdemand.sources.carrier.TIMEOUT_S", 0.05)
+    pauses: list[float] = []
+    with socket.create_server(("127.0.0.1", 0), backlog=ATTEMPTS) as silent:
+        client = CarrierClient(f"http://127.0.0.1:{silent.getsockname()[1]}", pause=pauses.append)
+        with pytest.raises(SourceError, match="did not answer: ReadTimeout: timed out"):
+            client.shipments(LONG_AGO)
+    assert len(pauses) == ATTEMPTS - 1
+
+
+def test_a_refusal_is_not_asked_again() -> None:
+    carrier = Carrier(httpx.Response(401))
+    with pytest.raises(SourceError, match="refuses to answer: HTTP 401"):
+        carrier.client().shipments(LONG_AGO)
+    assert carrier.pauses == []
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        {"units": 0},
+        {"units": "5"},
+        {"status": "lost at sea"},
+        {"eta": "soon"},
+        {"updated_at": "2026-03-01T10:00:00"},  # without a time zone it could be any hour
+        {"id": ""},
+    ],
+)
+def test_an_answer_that_is_not_as_agreed_is_refused(broken: dict[str, object]) -> None:
+    carrier = Carrier(page({**shipment(1), **broken}))
+    with pytest.raises(SourceError, match="not as agreed"):
+        carrier.client().shipments(LONG_AGO)
+
+
+def test_an_answer_that_is_no_json_is_refused() -> None:
+    carrier = Carrier(httpx.Response(200, text="<html>Service page</html>"))
+    with pytest.raises(SourceError, match="not as agreed"):
+        carrier.client().shipments(LONG_AGO)
+
+
+def test_a_shipment_is_landed_as_the_carrier_tells_it() -> None:
+    said = shipment(1, eta="2026-03-10", updated_at="2026-03-01T12:00:00+02:00")
+    assert shipment_table([Shipment.model_validate_json(json.dumps(said))]).to_pylist() == [
+        {
+            "shipment_id": "SHP-1",
+            "purchase_order": "PO-1",
+            "item_code": "TVS-00001",
+            "units": 5,
+            "status": "booked",
+            "eta": date(2026, 3, 10),
+            "updated_at": datetime(2026, 3, 1, 10),  # noqa: DTZ001  # UTC, as every landed moment
+        }
+    ]
+
+
+def test_a_night_without_news_has_the_same_columns() -> None:
+    (one,) = Carrier(page(shipment(1))).client().shipments(LONG_AGO)
+    assert shipment_table([]).schema == shipment_table([one]).schema

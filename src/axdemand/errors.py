@@ -9,6 +9,10 @@ class ContractError(AxDemandError):
     """A source does not have the tables, columns or types the platform expects."""
 
 
+class SourceError(AxDemandError):
+    """A source could not be read."""
+
+
 class FolderError(AxDemandError):
     """A landed or published folder cannot be written."""
 
