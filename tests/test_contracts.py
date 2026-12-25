@@ -3,6 +3,8 @@
 import re
 
 import pytest
+import yaml
+from support import project_file
 
 from axdemand.contracts import Column, ax_tables, parse_table
 from axdemand.errors import ContractError
@@ -45,3 +47,10 @@ def test_a_type_of_the_contract_is_one_type_everywhere() -> None:
     assert Column("QTY", "numeric").sql == "numeric(32,16)"
     assert str(Column("QTY", "numeric").arrow) == "decimal128(32, 16)"
     assert Column("ITEMID", "text:20").sql == "nvarchar(20)"
+
+
+def test_dbt_reads_exactly_the_tables_that_are_landed() -> None:
+    text = project_file("warehouse", "models", "staging", "_sources.yml").read_text("utf-8")
+    sources = {source["name"]: source for source in yaml.safe_load(text)["sources"]}
+    named = {table["name"] for table in sources["ax"]["tables"]}
+    assert named == {*ax_tables(), "landed_tables"}

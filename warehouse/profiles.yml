@@ -1,0 +1,10 @@
+axdemand:
+  target: duckdb
+  outputs:
+    duckdb:
+      type: duckdb
+      path: "{{ env_var('AXD_DATA_DIR', '../data') }}/warehouse.duckdb"
+      schema: main
+      threads: 4
+      settings:
+        preserve_insertion_order: false

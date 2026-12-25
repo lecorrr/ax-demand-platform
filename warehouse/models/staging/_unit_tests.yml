@@ -1,0 +1,25 @@
+# On a handful of rows that can be checked by eye. They are given in SQL because the sources are
+# files, which have no column types for dbt to look up.
+unit_tests:
+  - name: a_shipment_is_as_the_carrier_last_told_it
+    model: stg_carrier__shipments
+    description: >
+      The first is put off twice and then delivered. Of the second two messages come in one night, and
+      the later one was landed first.
+    given:
+      - input: source('carrier', 'shipments')
+        format: sql
+        rows: |
+          select
+              'SHP-1' as shipment_id, 'PO-1' as purchase_order, 'tvs-1 ' as item_code, 5 as units,
+              'booked' as status, date '2026-03-10' as eta,
+              timestamp '2026-03-01 10:00:00' as updated_at, date '2026-03-02' as _night
+          union all select 'SHP-1', 'PO-1', 'tvs-1 ', 5, 'delayed', date '2026-03-12', timestamp '2026-03-02 10:00:00', date '2026-03-03'
+          union all select 'SHP-1', 'PO-1', 'tvs-1 ', 5, 'delayed', date '2026-03-15', timestamp '2026-03-03 10:00:00', date '2026-03-04'
+          union all select 'SHP-1', 'PO-1', 'tvs-1 ', 5, 'delivered', date '2026-03-15', timestamp '2026-03-15 10:00:00', date '2026-03-16'
+          union all select 'SHP-2', 'PO-2', 'TVS-2', 3, 'delayed', date '2026-03-09', timestamp '2026-03-01 12:00:00', date '2026-03-02'
+          union all select 'SHP-2', 'PO-2', 'TVS-2', 3, 'booked', date '2026-03-08', timestamp '2026-03-01 09:00:00', date '2026-03-02'
+    expect:
+      rows:
+        - {shipment_id: SHP-1, item_id: TVS-1, status: delivered, eta: 2026-03-15, eta_changes: 2, last_updated_night: 2026-03-16}
+        - {shipment_id: SHP-2, item_id: TVS-2, status: delayed, eta: 2026-03-09, eta_changes: 1, last_updated_night: 2026-03-02}

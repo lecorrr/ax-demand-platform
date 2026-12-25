@@ -1,0 +1,27 @@
+{#
+  Everything DuckDB and BigQuery write differently. Models use these macros and are otherwise the
+  same on both.
+#}
+
+{# A code as AX compares it: case and trailing spaces do not count. #}
+{% macro code(column) -%}
+  upper(trim({{ column }}))
+{%- endmacro %}
+
+{#
+  AX keeps pieces and money in numeric(32,16). Pieces are whole, money has two decimals, and a rate
+  has four. The types are written in a way both engines read. The rounding is written out, so that no
+  number depends on what an engine does with the decimals that a type has no place for.
+#}
+{% macro pieces(column) -%}
+  cast({{ column }} as bigint)
+{%- endmacro %}
+
+{% macro money(column) -%}
+  cast(round({{ column }}, 2) as numeric(18, 2))
+{%- endmacro %}
+
+{# Units per day, or null when there were no days. #}
+{% macro rate(units, days) -%}
+  cast(round({{ units }} / nullif({{ days }}, 0), 4) as numeric(18, 4))
+{%- endmacro %}

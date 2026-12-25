@@ -7,6 +7,8 @@ license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.13,<3.14"
 dependencies = [
+    "dbt-core>=1.12.8,<1.13",
+    "dbt-duckdb>=1.12,<1.13",
     "duckdb>=2.0.1,<2.1",
     "httpx>=0.28,<1",
     "mssql-python>=1.19.0,<2",
@@ -26,6 +28,7 @@ dev = [
     "pytest-cov>=7,<8",
     "pytest-xdist>=3.8,<4",
     "ruff>=0.17.8,<0.18",
+    "types-pyyaml",
 ]
 
 [build-system]
@@ -84,6 +87,7 @@ layers = [
     "platform",
     "simulator",
     "landing",
+    "warehouse",
     "sources",
     "config | contracts | folders | nights",
     "errors",
@@ -93,7 +97,7 @@ layers = [
 name = "Settings are read where the parts are put together, and passed on as values"
 type = "forbidden"
 source_modules = [
-    "axdemand.simulator", "axdemand.landing", "axdemand.sources",
+    "axdemand.simulator", "axdemand.landing", "axdemand.warehouse", "axdemand.sources",
 ]
 forbidden_modules = ["axdemand.config", "pydantic_settings"]
 

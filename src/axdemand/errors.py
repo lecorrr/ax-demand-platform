@@ -33,5 +33,9 @@ class ChangesLost(LandingError):
     """SQL Server cannot tell all that changed since the last landing: the table is read whole."""
 
 
+class WarehouseError(AxDemandError):
+    """dbt could not build the warehouse."""
+
+
 class SimulationError(AxDemandError):
     """The invented chain is not in the state a command needs."""

@@ -17,6 +17,7 @@ from axdemand.simulator.replay import ReplayAx
 from axdemand.simulator.world import SimulatedClock, World
 from axdemand.sources.ax import AxSource, SqlServerAx, SqlServerDatabase
 from axdemand.sources.carrier import CarrierClient
+from axdemand.warehouse import Warehouse
 
 
 class Platform:
@@ -30,6 +31,7 @@ class Platform:
             SimulatedClock(self.world) if settings.clock == "simulated" else SystemClock()
         )
         self.lake = Lake(data / "lake")
+        self.warehouse = Warehouse(settings.dbt_dir, data)
 
     # What time it is --------------------------------------------------------------------------
 

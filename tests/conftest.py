@@ -5,6 +5,7 @@ import os
 import shutil
 import time
 from collections.abc import Callable
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,7 @@ from support import SEED, Chain
 
 from axdemand.simulator.world import World, build_world
 
+LAST_NIGHT = date(2026, 3, 30)
 # Half a day from Kyiv and from UTC: a moment that has lost its zone lands on another date.
 os.environ["TZ"] = "Pacific/Auckland"
 time.tzset()
@@ -48,3 +50,15 @@ def chain(tiny_world: World, tmp_path: Path) -> Chain:
 def _started(world: World, folder: Path) -> Chain:
     shutil.copytree(world.folder, folder / "sim")
     return Chain.at(folder)
+
+
+@pytest.fixture(scope="session")
+def built(tiny_world: World, tmp_path_factory: pytest.TempPathFactory) -> Chain:
+    """The tiny chain after its last night, landed and built. Not to be changed."""
+
+    def make(folder: Path) -> None:
+        chain = _started(tiny_world, folder)
+        chain.land_until(LAST_NIGHT)
+        chain.build()
+
+    return Chain.at(_once(tmp_path_factory, "built", make))

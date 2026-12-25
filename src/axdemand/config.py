@@ -23,8 +23,10 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(env_prefix=PREFIX, extra="ignore")
 
-    # The lake.
+    # The lake and the warehouse.
     data_dir: Path = PROJECT_ROOT / "data"
+    dbt_dir: Path = PROJECT_ROOT / "warehouse"
+
     # Where AX is: `replay` is the invented chain without a database, `sqlserver` a real one.
     ax: Literal["replay", "sqlserver"] = "replay"
     ax_server: str = "127.0.0.1"

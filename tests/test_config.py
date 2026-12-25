@@ -25,6 +25,7 @@ def test_without_settings_the_invented_chain_runs_inside_the_project(env_file: P
     settings = load_settings(env_file)
     assert (settings.ax, settings.clock, settings.carrier_url) == ("replay", "simulated", "")
     assert settings.data_dir == project_file("data")
+    assert settings.dbt_dir == project_file("warehouse")
 
 
 @pytest.mark.parametrize(

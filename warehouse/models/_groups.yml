@@ -1,0 +1,5 @@
+groups:
+  - name: demand_data
+    owner:
+      name: Demand data (data engineering)
+      email: demand-data@example.com

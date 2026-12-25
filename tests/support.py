@@ -3,9 +3,11 @@
 import os
 import shutil
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Any
 
+import duckdb
 import pytest
 
 from axdemand.config import PROJECT_ROOT, Settings
@@ -40,6 +42,24 @@ class Chain:
         """Let a day pass, with a fault if one is named, and land it."""
         begin_next_night(self.platform.world, fault)
         self.land()
+
+    def land_until(self, last: date) -> None:
+        """Land every night up to and including this one."""
+        if self.platform.night not in self.platform.lake.nights("ax"):
+            self.land()
+        while self.platform.night < last:
+            self.next_night()
+
+    def build(self) -> None:
+        """Build the warehouse, with its unit tests and its checks."""
+        self.platform.warehouse.dbt("build", "--quiet")
+
+    def rows(self, query: str) -> list[tuple[Any, ...]]:
+        """What a query finds in the warehouse, with the chain's truth at hand as `truth`."""
+        with self.platform.warehouse.read() as connection:
+            truth = str(self.platform.world.truth)
+            connection.register("truth", duckdb.read_parquet(truth, connection=connection))
+            return connection.execute(query).fetchall()
 
 
 def digests(world: World) -> dict[str, Any]:

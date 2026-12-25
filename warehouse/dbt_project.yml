@@ -1,0 +1,20 @@
+name: axdemand
+version: "0.1.0"
+config-version: 2
+profile: axdemand
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+seed-paths: ["seeds"]
+clean-targets: ["target", "logs"]
+
+flags:
+  send_anonymous_usage_stats: false
+
+models:
+  axdemand:
+    staging:
+      +materialized: table
+      +group: demand_data
+      +access: protected

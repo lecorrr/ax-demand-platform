@@ -1,0 +1,38 @@
+sources:
+  - name: ax
+    schema: ax_raw
+    description: >
+      Dynamics AX 2012 R3 as landed each night. The columns and their types are in
+      src/axdemand/contracts/ax.toml and are checked before a landing.
+    config:
+      external_location: "read_parquet('{{ env_var('AXD_DATA_DIR', '../data') }}/lake/ax/night=*/{name}.parquet', hive_partitioning = false, union_by_name = true)"
+    tables:
+      - name: landed_tables
+        description: Which tables a night holds, and whether each was read whole or by its changes.
+      - name: INVENTTABLE
+      - name: INVENTDIM
+      - name: INVENTLOCATION
+      - name: RETAILCHANNELTABLE
+      - name: RETAILASSORTMENTLOOKUP
+      - name: RETAILASSORTMENTLOOKUPCHANNELGROUP
+      - name: PRICEDISCTABLE
+      - name: RETAILPERIODICDISCOUNT
+      - name: RETAILPERIODICDISCOUNTLINE
+      - name: RETAILGROUPMEMBERLINE
+      - name: INVENTSUM
+      - name: INVENTTRANSORIGIN
+      - name: INVENTTRANS
+      - name: RETAILTRANSACTIONSALESTRANS
+      - name: RETAILSTATEMENTTABLE
+      - name: SALESTABLE
+      - name: SALESLINE
+      - name: RETAILSALESTABLE
+
+  - name: carrier
+    schema: carrier_raw
+    description: The carrier's shipments API as landed each night.
+    config:
+      external_location: "read_parquet('{{ env_var('AXD_DATA_DIR', '../data') }}/lake/carrier/night=*/{name}.parquet', hive_partitioning = false, union_by_name = true)"
+    tables:
+      - name: shipments
+        description: Shipments that were new or changed since the landing before.
