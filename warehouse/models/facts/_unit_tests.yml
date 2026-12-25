@@ -23,3 +23,41 @@ unit_tests:
       rows:
         - {location_id: S1, first_day: 2026-01-05, last_day: 2026-01-06, days: 2, is_over: true, usual_units_per_day: 1.0, estimated_missed_units: 2.0}
         - {location_id: S1, first_day: 2026-01-08, last_day: 2026-01-08, days: 1, is_over: false, usual_units_per_day: 0.8, estimated_missed_units: 0.8}
+
+  - name: an_arrival_is_late_by_what_the_carrier_says_until_it_is_there
+    model: fct_arrival
+    description: >
+      The first came a day after the carrier's last estimate, the second is on the way, and the third
+      is brought by the supplier. The fourth is no purchase, and the fifth is what AX said before.
+    given:
+      - input: ref('stg_ax__stock_transactions')
+        rows:
+          - {transaction_id: 1, document_id: PO-1, location_id: DC01, item_id: A, units: 5, movement_type: purchase, is_physical: true, stock_day: 2026-03-09, expected_on: 2026-03-05, known_to: 9999-12-31}
+          - {transaction_id: 2, document_id: PO-2, location_id: DC01, item_id: B, units: 7, movement_type: purchase, is_physical: false, stock_day: null, expected_on: 2026-03-10, known_to: 9999-12-31}
+          - {transaction_id: 3, document_id: PO-3, location_id: DC01, item_id: A, units: 2, movement_type: purchase, is_physical: false, stock_day: null, expected_on: 2026-03-10, known_to: 9999-12-31}
+          - {transaction_id: 4, document_id: TO-1, location_id: DC01, item_id: A, units: 1, movement_type: transfer receipt, is_physical: true, stock_day: 2026-03-09, expected_on: 2026-03-05, known_to: 9999-12-31}
+          - {transaction_id: 1, document_id: PO-1, location_id: DC01, item_id: A, units: 5, movement_type: purchase, is_physical: false, stock_day: null, expected_on: 2026-03-05, known_to: 2026-03-10}
+      - input: ref('stg_carrier__shipments')
+        rows:
+          - {purchase_order: PO-1, item_id: A, eta: 2026-03-08, eta_changes: 1}
+          - {purchase_order: PO-2, item_id: B, eta: 2026-03-12, eta_changes: 2}
+    expect:
+      rows:
+        - {purchase_line_id: 1, promised_on: 2026-03-05, carrier_eta: 2026-03-08, expected_on: 2026-03-08, eta_changes: 1, received_on: 2026-03-09, days_late: 4}
+        - {purchase_line_id: 2, promised_on: 2026-03-10, carrier_eta: 2026-03-12, expected_on: 2026-03-12, eta_changes: 2, received_on: null, days_late: 2}
+        - {purchase_line_id: 3, promised_on: 2026-03-10, carrier_eta: null, expected_on: 2026-03-10, eta_changes: 0, received_on: null, days_late: 0}
+
+  - name: the_better_of_two_offers_counts
+    model: fct_promotion_day
+    description: A day with two offers has the larger discount. An offer that was called off has no day.
+    given:
+      - input: ref('stg_ax__promotions')
+        rows:
+          - {offer_id: SPRING, item_id: A, discount_percent: 10, first_day: 2026-03-01, last_day: 2026-03-03, known_to: 9999-12-31}
+          - {offer_id: ONE-DAY, item_id: A, discount_percent: 20, first_day: 2026-03-02, last_day: 2026-03-02, known_to: 9999-12-31}
+          - {offer_id: CALLED-OFF, item_id: A, discount_percent: 50, first_day: 2026-03-03, last_day: 2026-03-04, known_to: 2026-02-20}
+    expect:
+      rows:
+        - {item_id: A, business_day: 2026-03-01, offer_id: SPRING, discount_percent: 10}
+        - {item_id: A, business_day: 2026-03-02, offer_id: ONE-DAY, discount_percent: 20}
+        - {item_id: A, business_day: 2026-03-03, offer_id: SPRING, discount_percent: 10}

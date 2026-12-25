@@ -27,6 +27,13 @@
   cast(timezone('Europe/Kyiv', timezone('UTC', {{ moment }})) - interval 5 hour as date) + 1
 {%- endmacro %}
 
+{# Whole days from the first date to the second. #}
+{% macro days_between(first, second) %}{{ return(adapter.dispatch('days_between', 'axdemand')(first, second)) }}{% endmacro %}
+
+{% macro default__days_between(first, second) -%}
+  ({{ second }} - {{ first }})
+{%- endmacro %}
+
 {% macro add_days(day, number) %}{{ return(adapter.dispatch('add_days', 'axdemand')(day, number)) }}{% endmacro %}
 
 {% macro default__add_days(day, number) -%}

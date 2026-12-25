@@ -197,3 +197,117 @@ models:
           days times usual_units_per_day. An estimate, and a low one: items run out when they sell
           better than usual.
         data_type: numeric(18, 4)
+
+  - name: fct_arrival
+    description: Purchase order lines for the warehouse, promised, expected and received.
+    config:
+      group: logistics
+      contract: {enforced: true}
+      meta:
+        fact: arrivals
+        grain: [purchase_line_id]
+        measures: [units_ordered, eta_changes, days_late]
+    data_tests:
+      - one_row_per:
+          arguments: {columns: [purchase_line_id]}
+    columns:
+      - name: purchase_line_id
+        description: RECID of the line's row in the inventory ledger.
+        data_type: bigint
+        data_tests: [not_null]
+      - name: purchase_order
+        description: The purchase order number.
+        data_type: string
+      - *location_id
+      - *item_id
+      - name: units_ordered
+        description: Units on the line.
+        data_type: bigint
+      - name: promised_on
+        description: The delivery date in AX.
+        data_type: date
+      - name: carrier_eta
+        description: The carrier's latest estimate. Empty for suppliers who deliver themselves.
+        data_type: date
+      - name: expected_on
+        description: The carrier's estimate, or the promise where there is none.
+        data_type: date
+      - name: eta_changes
+        description: How many times the carrier has moved the date.
+        data_type: bigint
+      - name: received_on
+        description: The day the goods were booked into the warehouse; empty while they are on the way.
+        data_type: date
+      - name: days_late
+        description: Days from the promise to the arrival, or to the expected arrival. Negative is early.
+        data_type: bigint
+
+  - name: fct_promotion_day
+    description: Items on promotion, day by day, planned days included.
+    config:
+      group: commerce
+      contract: {enforced: true}
+      meta:
+        fact: promotion days
+        grain: [item_id, business_day]
+        measures: [discount_percent]
+    data_tests:
+      - one_row_per:
+          arguments: {columns: [item_id, business_day]}
+    columns:
+      - *item_id
+      - *business_day
+      - name: offer_id
+        description: The promotion in AX.
+        data_type: string
+      - name: discount_percent
+        description: What is taken off the list price, in percent.
+        data_type: numeric(18, 2)
+
+  - name: dim_item
+    description: Items as they are now.
+    config:
+      group: demand_data
+      contract: {enforced: true}
+      meta:
+        grain: [item_id]
+    data_tests:
+      - one_row_per:
+          arguments: {columns: [item_id]}
+    columns:
+      - *item_id
+      - name: item_name
+        description: The search name in AX.
+        data_type: string
+      - name: category_id
+        description: The buyer group.
+        data_type: string
+        data_tests: [not_null]
+      - name: launched_on
+        description: The first day any store was to carry it.
+        data_type: date
+      - name: withdrawn_on
+        description: The last such day; empty while no end is set.
+        data_type: date
+
+  - name: dim_location
+    description: Places that hold stock.
+    config:
+      group: demand_data
+      contract: {enforced: true}
+      meta:
+        grain: [location_id]
+    data_tests:
+      - one_row_per:
+          arguments: {columns: [location_id]}
+    columns:
+      - *location_id
+      - name: location_name
+        description: The name of the warehouse in AX.
+        data_type: string
+      - name: location_kind
+        description: store, warehouse or transit.
+        data_type: string
+      - name: opened_on
+        description: The first business day the store's tills reported. Empty for other places.
+        data_type: date

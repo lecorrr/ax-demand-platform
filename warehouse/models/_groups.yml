@@ -7,3 +7,11 @@ groups:
     owner:
       name: Supply Chain planning
       email: supply-chain@example.com
+  - name: logistics
+    owner:
+      name: Logistics
+      email: logistics@example.com
+  - name: commerce
+    owner:
+      name: Commerce
+      email: commerce@example.com
