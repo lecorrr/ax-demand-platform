@@ -49,6 +49,7 @@ grant view change tracking on dbo.INVENTTRANS to axd_reader;
 | Code 4 is an inventory adjustment | published | the same query, and one document of each code | the same file |
 | Goods have moved when `STATUSISSUE` is 1, 2 or 3, or `STATUSRECEIPT` is 1, 2 or 3 | documented (`StatusIssue`, `StatusReceipt`) | the check `restored_stock_matches_ax` | `seeds/stock_statuses.csv` |
 | The day of a movement is `DATEINVENT` when it is filled, otherwise `DATEPHYSICAL` | published | movements where the two differ, against their documents | `stg_ax__stock_transactions` |
+| `ITEMTYPE` 2 is a service, which is sold like goods and has no stock | documented (`ItemType`); the number is believed | `select ITEMTYPE, count(*) from INVENTTABLE group by ITEMTYPE` | `stg_ax__services`, `stg_ax__items` |
 | Every combination of dimensions has a row in `INVENTDIM`, so a warehouse has one for each serial number, batch and colour, and one row names no warehouse | published | `select count(*) from INVENTDIM` | `stg_ax__places` |
 | `INVENTLOCATIONTYPE` 0 is a warehouse one can sell from, 1 quarantine, 2 transit | documented (`InventLocationType`) | `select INVENTLOCATIONTYPE, count(*) from INVENTLOCATION group by INVENTLOCATIONTYPE` | `stg_ax__locations` |
 | `PHYSICALINVENT` in `INVENTSUM` is the sum of the physical transactions, and it can drift from them | believed | the same check, on the first night | the check is the point of having both |

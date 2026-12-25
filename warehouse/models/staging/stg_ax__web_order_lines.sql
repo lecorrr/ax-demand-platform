@@ -37,7 +37,7 @@ web_lines as (
         on lines.SALESID = orders.sales_order_id
     left join {{ ref('stg_ax__places') }} as places
         on lines.INVENTDIMID = places.place_id
-    where orders.statement_id is null
+    where orders.statement_id is null and {{ is_goods('lines.ITEMID') }}
 
 )
 

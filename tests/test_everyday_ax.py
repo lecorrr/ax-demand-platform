@@ -27,7 +27,27 @@ SERIAL_NUMBERS = """
     where INVENTLOCATIONID = 'S002' and WMSLOCATIONID = '';
 """
 
-EVERYDAY = (SERIAL_NUMBERS,)
+SERVICES = """
+    -- A warranty is sold at the till and a delivery on the web, and neither has ever had stock.
+    insert into j_INVENTTABLE by name
+    select items.* replace (RECID + 100 * n as RECID, 'SRV-' || n as ITEMID, 2 as ITEMTYPE)
+    from j_INVENTTABLE as items, range(1, 3) as numbers(n) where ITEMID like 'PHO%';
+
+    insert into j_RETAILTRANSACTIONSALESTRANS by name
+    select * replace (RECID + 1000000 as RECID, LINENUM + 100 as LINENUM, 'SRV-1' as ITEMID)
+    from j_RETAILTRANSACTIONSALESTRANS where RECID % 5 = 0;
+
+    insert into j_SALESLINE by name
+    select * replace (
+        RECID + 1000000 as RECID, LINENUM + 100 as LINENUM, 'SRV-2' as ITEMID, '' as INVENTTRANSID
+    )
+    from j_SALESLINE where RECID % 3 = 0;
+
+    -- What an older AX called a bill of materials is an item like others.
+    update j_INVENTTABLE set ITEMTYPE = 1 where ITEMID like 'TVS%';
+"""
+
+EVERYDAY = (SERIAL_NUMBERS, SERVICES)
 
 
 def test_everyday_rows_change_no_number(built: Chain, tiny_world: World, tmp_path: Path) -> None:

@@ -113,6 +113,8 @@ unit_tests:
         rows:
           - {side: issue, code: 1, status: sold, is_physical: true}
           - {side: receipt, code: 1, status: purchased, is_physical: true}
+      - input: ref('stg_ax__services')
+        rows: []
     expect:
       rows:
         - {transaction_id: 1, lot_id: 10, units: -1, movement_type: sales order, is_sale: true}
@@ -120,6 +122,32 @@ unit_tests:
         - {transaction_id: 3, lot_id: 10, units: 1, movement_type: sales order, is_sale: true}
         - {transaction_id: 4, lot_id: 20, units: 1, movement_type: sales order, is_sale: false}
         - {transaction_id: 5, lot_id: 30, units: -1, movement_type: null, is_sale: false}
+
+  - name: a_warranty_is_sold_and_is_no_goods
+    model: stg_ax__till_lines
+    description: Two lines of one receipt, a phone and the warranty for it.
+    given:
+      - input: source('ax', 'landed_tables')
+        format: sql
+        rows: |
+          select 'RETAILTRANSACTIONSALESTRANS' as table_name, 'full' as mode, date '2026-01-05' as _night
+      - input: source('ax', 'RETAILTRANSACTIONSALESTRANS')
+        format: sql
+        rows: |
+          select
+              1 as RECID, 'UA-101' as STORE, 'PHO-1' as ITEMID, -1 as QTY, -100 as NETAMOUNT,
+              timestamp '2026-01-04' as TRANSDATE, 0 as TRANSACTIONSTATUS, '' as STATEMENTID,
+              timestamp '2026-01-04 15:00:00' as CREATEDDATETIME, 'F' as _op, date '2026-01-05' as _night
+          union all select 2, 'UA-101', 'srv-warranty ', -1, -10, timestamp '2026-01-04', 0, '', timestamp '2026-01-04 15:00:00', 'F', date '2026-01-05'
+      - input: ref('stg_ax__locations')
+        rows:
+          - {location_id: S001, store_number: UA-101}
+      - input: ref('stg_ax__services')
+        rows:
+          - {item_id: SRV-WARRANTY}
+    expect:
+      rows:
+        - {till_line_id: 1, item_id: PHO-1, units_sold: 1}
 
   - name: a_receipt_is_known_from_the_next_landing_at_five
     model: stg_ax__till_lines
@@ -152,6 +180,8 @@ unit_tests:
       - input: ref('stg_ax__locations')
         rows:
           - {location_id: S001, store_number: UA-101}
+      - input: ref('stg_ax__services')
+        rows: []
     expect:
       rows:
         - {till_line_id: 1, location_id: S001, known_from: 2026-01-15}

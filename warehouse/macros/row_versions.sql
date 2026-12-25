@@ -157,6 +157,15 @@ group by {{ key }}, version, {{ content | join(', ') }}
 {% endmacro %}
 
 
+{# The condition that an item is goods, and not a service. #}
+{% macro is_goods(item) -%}
+  not exists (
+      select 1 from {{ ref('stg_ax__services') }} as services
+      where services.item_id = {{ code(item) }}
+  )
+{%- endmacro %}
+
+
 {# The date that stands for "still". A null would need a case of its own in every comparison. #}
 {% macro forever() -%}
   date '9999-12-31'

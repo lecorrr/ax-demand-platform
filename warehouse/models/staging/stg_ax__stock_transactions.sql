@@ -55,3 +55,4 @@ left join {{ ref('movement_types') }} as types
 left join {{ ref('stock_statuses') }} as statuses
     on statuses.side = case when transactions.STATUSISSUE > 0 then 'issue' else 'receipt' end
     and statuses.code = transactions.STATUSISSUE + transactions.STATUSRECEIPT
+where {{ is_goods('transactions.ITEMID') }}

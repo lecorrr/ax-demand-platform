@@ -8,4 +8,4 @@ select
 from ({{ row_versions('INVENTSUM', ['ITEMID', 'INVENTDIMID', 'PHYSICALINVENT']) }}) as versions
 left join {{ ref('stg_ax__places') }} as places
     on versions.INVENTDIMID = places.place_id
-where {{ is_current('versions') }}
+where {{ is_current('versions') }} and {{ is_goods('versions.ITEMID') }}

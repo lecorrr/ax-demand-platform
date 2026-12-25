@@ -22,3 +22,4 @@ from (
 ) as versions
 left join {{ ref('stg_ax__locations') }} as locations
     on {{ code('versions.STORE') }} = locations.store_number
+where {{ is_goods('versions.ITEMID') }}
