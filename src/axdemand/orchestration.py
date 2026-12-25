@@ -20,12 +20,12 @@ from dagster_dbt import DbtCliResource, dbt_assets
 from axdemand.config import load_settings
 from axdemand.contracts import ax_tables
 from axdemand.errors import AxDemandError, SourceError, WarehouseError
-from axdemand.nights import KYIV, LANDING_AT, ONE_DAY
+from axdemand.nights import KYIV, LANDING_AT, ONE_DAY, is_week_start
 from axdemand.platform import ChecksFailed, Platform
 from axdemand.quality.steps import BUILD, Missed
 from axdemand.warehouse import CHECK_TABLES, MAKE_TABLES, Finding
 
-LANDING = "landing"
+LANDING, PUBLISHED = "landing", "published"
 TRY_AGAIN = dg.RetryPolicy(max_retries=2, delay=120, backoff=dg.Backoff.EXPONENTIAL)
 
 
@@ -54,20 +54,34 @@ def build_definitions(platform: Platform) -> dg.Definitions:
     )
     landing = [_ax_asset(platform, days), _carrier_asset(platform, days)]
     warehouse = _warehouse_asset(platform, days)
+    published = _published_assets(platform)
     nightly = dg.define_asset_job(
         "nightly",
         dg.AssetSelection.groups(LANDING) | dg.AssetSelection.assets(warehouse),
-        description="Land the last business day and rebuild the warehouse.",
+        description="Land the last business day and rebuild the warehouse. Tuesday to Sunday.",
+    )
+    monday = dg.define_asset_job(
+        "monday",
+        dg.AssetSelection.all(),
+        description="The nightly work, then the dataset, the model and the forecast of the week.",
     )
     only_landing = dg.define_asset_job(
         "landing",
         dg.AssetSelection.groups(LANDING),
         description="Only bring the sources into the lake, when the warehouse can wait.",
     )
+    publish = dg.define_asset_job(
+        "publish",
+        dg.AssetSelection.groups(PUBLISHED),
+        description="Publish what the warehouse holds, once an incident is resolved by hand.",
+    )
     return dg.Definitions(
-        assets=[*landing, warehouse],
-        jobs=[nightly, only_landing],
-        schedules=[_schedule(platform, nightly, "*")],
+        assets=[*landing, warehouse, *published],
+        jobs=[nightly, monday, only_landing, publish],
+        schedules=[
+            _schedule(platform, nightly, "0,2,3,4,5,6"),
+            _schedule(platform, monday, "1"),
+        ],
         resources={
             "dbt": DbtCliResource(
                 # The dbt of this environment, whether or not the environment is activated.
@@ -77,6 +91,11 @@ def build_definitions(platform: Platform) -> dg.Definitions:
             )
         },
     )
+
+
+def job_for(night: date) -> str:
+    """The job that belongs to a night."""
+    return "monday" if is_week_start(night) else "nightly"
 
 
 def _schedule(platform: Platform, job: Any, weekdays: str) -> dg.ScheduleDefinition:
@@ -232,6 +251,60 @@ def _run_dbt(
     return failed
 
 
+def _published_assets(platform: Platform) -> list[dg.AssetsDefinition]:
+    features = [dg.AssetKey(name) for name in platform.contract.tables]
+
+    @dg.asset(deps=features, group_name=PUBLISHED, kinds={"parquet"})
+    def forecast_dataset() -> dg.MaterializeResult:
+        """The features and outcomes data science trains on, as files that never change."""
+        manifest = platform.publish_dataset()
+        folder = platform.dataset.folder_of(manifest.as_of)
+        return dg.MaterializeResult(
+            metadata={
+                "as_of": manifest.as_of.isoformat(),
+                "path": dg.MetadataValue.path(str(folder)),
+                **{f"rows/{name}": table.rows for name, table in manifest.tables.items()},
+            }
+        )
+
+    @dg.asset(
+        deps=[forecast_dataset],
+        group_name=PUBLISHED,
+        kinds={"lightgbm", "mlflow"},
+        check_specs=[
+            dg.AssetCheckSpec(
+                "training_works",
+                asset="demand_model",
+                description="When it does not, the forecast is made with what was in use before.",
+            )
+        ],
+    )
+    def demand_model() -> dg.MaterializeResult:
+        """The correction for promotion weeks, used only when it beats the planner's rule."""
+        training = platform.train()
+        if isinstance(training, Missed):
+            return dg.MaterializeResult(check_results=[_warning(training)])
+        return dg.MaterializeResult(
+            metadata={"decision": training.decision},
+            check_results=[dg.AssetCheckResult(passed=True)],
+        )
+
+    @dg.asset(deps=[demand_model], group_name=PUBLISHED, kinds={"parquet"})
+    def demand_forecast() -> dg.MaterializeResult:
+        """Units per store, item and week, 52 weeks ahead."""
+        manifest = platform.forecast()
+        folder = platform.forecasts.folder_of(manifest.as_of)
+        return dg.MaterializeResult(
+            metadata={
+                "as_of": manifest.as_of.isoformat(),
+                "path": dg.MetadataValue.path(str(folder)),
+                "made_by": manifest.made_from["model"],
+            }
+        )
+
+    return [forecast_dataset, demand_model, demand_forecast]
+
+
 # Dagster's own home, and running it ------------------------------------------------------------
 
 HOME_SETTINGS = """\
@@ -277,10 +350,12 @@ def run_job(platform: Platform, job: str, *, show: bool = False) -> Run:
     level = "INFO" if show else "CRITICAL"
     with dg.DagsterInstance.get() as instance, output.open("w", encoding="utf-8") as file:
         resolved = build_definitions(platform).resolve_job_def(job)
+        # What is published belongs to the newest snapshot, whatever night it is.
+        is_of_a_day = resolved.partitions_def is not None
         with contextlib.nullcontext() if show else contextlib.redirect_stdout(file):
             result = resolved.execute_in_process(
                 instance=instance,
-                partition_key=business_day_of(platform.night),
+                partition_key=business_day_of(platform.night) if is_of_a_day else None,
                 raise_on_error=False,
                 run_config={"loggers": {"console": {"config": {"log_level": level}}}},
             )
