@@ -31,6 +31,7 @@ class Chain:
     def land(self) -> None:
         """Land the present night."""
         self.platform.land_ax(self.platform.night)
+        self.platform.land_carrier(self.platform.night)
 
     def next_night(self, fault: str | None = None) -> None:
         """Let a day pass, with a fault if one is named, and land it."""

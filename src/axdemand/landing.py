@@ -11,7 +11,7 @@ import json
 import logging
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 
@@ -24,6 +24,7 @@ from axdemand.errors import ChangesLost, LandingError, WrongNight
 from axdemand.folders import folder_lock, new_folder, sha256_of
 from axdemand.nights import Clock, tonight
 from axdemand.sources.ax import AxSnapshot, AxSource, Position
+from axdemand.sources.carrier import CarrierClient, shipment_table
 
 log = logging.getLogger(__name__)
 
@@ -31,6 +32,10 @@ Mode = Literal["full", "changes"]
 
 # A second landing of the same night waits for the first, and then finds it done.
 LANDING_TIMEOUT_S = 3600
+# Asked for again each night, in case the carrier's clock is behind ours.
+CARRIER_OVERLAP = timedelta(hours=2)
+CARRIER_STARTS = datetime(2020, 1, 1, tzinfo=UTC)
+
 CONTENTS_SCHEMA = pa.schema(
     [("table_name", pa.string()), ("mode", pa.string()), ("row_count", pa.int64())]
 )
@@ -224,6 +229,24 @@ def _require_all_changes(snapshot: AxSnapshot, table: Table, since: Position) ->
         raise ChangesLost(
             f"SQL Server remembers changes after {kept_since}, and {since.version} was landed last"
         )
+
+
+def land_carrier(client: CarrierClient, lake: Lake, night: date, clock: Clock) -> Manifest:
+    """Land the shipments that changed since the last landed night."""
+    with folder_lock(lake.root / "carrier", wait_s=LANDING_TIMEOUT_S):
+        landed = _tonight_or_landed(lake, "carrier", night, clock)
+        if landed is not None:
+            return landed
+        last = lake.last("carrier")
+        since = CARRIER_STARTS if last is None else last.read_at - CARRIER_OVERLAP
+        read_at = clock.now()
+        rows = shipment_table(client.shipments(since)).to_reader()
+        with new_folder(lake.folder("carrier", night)) as folder:
+            writer = NightWriter(folder, "carrier", night)
+            writer.add("shipments", "full" if last is None else "changes", rows)
+            manifest = writer.finish(read_at)
+    log.info("carrier, night %s: %d shipments", night, manifest.rows)
+    return manifest
 
 
 def check_lake(lake: Lake, source: str) -> int:

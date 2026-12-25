@@ -8,9 +8,12 @@ from datetime import UTC, date, datetime
 
 import httpx
 import pytest
+from support import Chain
 
 from axdemand.errors import SourceError
+from axdemand.landing import CARRIER_OVERLAP, CARRIER_STARTS, Manifest, land_carrier
 from axdemand.simulator.carrier_api import CarrierStandIn
+from axdemand.simulator.faults import begin_next_night
 from axdemand.simulator.world import SimulatedClock, World
 from axdemand.sources.carrier import ATTEMPTS, CarrierClient, Shipment, shipment_table
 
@@ -167,6 +170,32 @@ def test_a_shipment_is_landed_as_the_carrier_tells_it() -> None:
 def test_a_night_without_news_has_the_same_columns() -> None:
     (one,) = Carrier(page(shipment(1))).client().shipments(LONG_AGO)
     assert shipment_table([]).schema == shipment_table([one]).schema
+
+
+def land(chain: Chain, carrier: Carrier) -> Manifest:
+    platform = chain.platform
+    return land_carrier(carrier.client(), platform.lake, platform.night, platform.clock)
+
+
+def test_a_night_that_is_landed_is_not_asked_for_again(chain: Chain) -> None:
+    carrier = Carrier(page(shipment(1)))
+    assert land(chain, carrier) == land(chain, carrier)
+    assert len(carrier.asked) == 1
+
+
+def test_a_night_asks_for_what_has_changed_since_the_last_one(chain: Chain) -> None:
+    """And for a little more: the carrier's clock need not agree with ours."""
+    carrier = Carrier(page(shipment(1), shipment(2)), page(shipment(2, eta="2026-03-17")))
+    first = land(chain, carrier)
+    begin_next_night(chain.platform.world)
+    second = land(chain, carrier)
+    asked = [datetime.fromisoformat(query["updated_since"]) for query in carrier.asked]
+    assert asked == [CARRIER_STARTS, first.read_at - CARRIER_OVERLAP]
+    landed = [(night.source, night.tables["shipments"]) for night in (first, second)]
+    assert [(source, table.mode, table.rows) for source, table in landed] == [
+        ("carrier", "full", 2),
+        ("carrier", "changes", 1),
+    ]
 
 
 @pytest.fixture

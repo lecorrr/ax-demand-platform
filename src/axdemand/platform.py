@@ -8,11 +8,13 @@ from functools import cached_property
 
 from axdemand.config import Settings
 from axdemand.contracts import ax_tables
-from axdemand.landing import Lake, Manifest, land_ax
+from axdemand.landing import Lake, Manifest, land_ax, land_carrier
 from axdemand.nights import Clock, SystemClock, tonight
+from axdemand.simulator.carrier_api import CarrierStandIn
 from axdemand.simulator.replay import ReplayAx
 from axdemand.simulator.world import SimulatedClock, World
 from axdemand.sources.ax import AxSource
+from axdemand.sources.carrier import CarrierClient
 
 
 class Platform:
@@ -40,9 +42,21 @@ class Platform:
     def ax(self) -> AxSource:
         return ReplayAx(self.world, self.clock)
 
+    @cached_property
+    def carrier(self) -> CarrierClient:
+        if self.settings.carrier_url:
+            return CarrierClient(self.settings.carrier_url)
+        stand_in = CarrierStandIn(self.world, self.clock)
+        # Inside the process nothing gets better by waiting.
+        return CarrierClient("http://carrier.invalid", stand_in.transport(), lambda _seconds: None)
+
     # The steps of a night ---------------------------------------------------------------------
 
     def land_ax(self, night: date) -> Manifest:
         """Bring the night's changes of AX into the lake."""
         tables = list(ax_tables().values())
         return land_ax(self.ax, tables, self.lake, night, self.clock)
+
+    def land_carrier(self, night: date) -> Manifest:
+        """Bring the shipments that are new or changed at the carrier."""
+        return land_carrier(self.carrier, self.lake, night, self.clock)
