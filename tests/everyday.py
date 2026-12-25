@@ -56,6 +56,18 @@ DRAFTS = """
 """
 
 
+NO_SALES = """
+    -- Receipts that were cancelled, put on hold, or typed in the training mode.
+    insert into j_RETAILTRANSACTIONSALESTRANS by name
+    select * replace (
+        RECID + 3000000 as RECID,
+        LINENUM + 200 as LINENUM,
+        4 + RECID % 3 as TRANSACTIONSTATUS,
+        '' as STATEMENTID
+    )
+    from j_RETAILTRANSACTIONSALESTRANS where RECID % 7 = 0;
+"""
+
 STATEMENTS = """
     -- A day whose statement was calculated a second time, for receipts that came late.
     insert into j_RETAILSTATEMENTTABLE by name
@@ -153,6 +165,7 @@ EVERYDAY = (
     SERIAL_NUMBERS,
     SERVICES,
     DRAFTS,
+    NO_SALES,
     STATEMENTS,
     ASSORTMENTS,
     OFFERS,

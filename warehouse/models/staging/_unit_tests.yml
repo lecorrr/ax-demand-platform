@@ -145,9 +145,50 @@ unit_tests:
       - input: ref('stg_ax__services')
         rows:
           - {item_id: SRV-WARRANTY}
+      - input: ref('till_statuses')
+        rows:
+          - {code: 0, status: none, is_sale: true}
     expect:
       rows:
         - {till_line_id: 1, item_id: PHO-1, units_sold: 1}
+
+  - name: a_receipt_of_the_training_mode_is_no_sale
+    model: stg_ax__till_lines
+    description: Nobody has explained what the status 3 is, so that line counts until somebody does.
+    given:
+      - input: source('ax', 'landed_tables')
+        format: sql
+        rows: |
+          select 'RETAILTRANSACTIONSALESTRANS' as table_name, 'full' as mode, date '2026-01-05' as _night
+      - input: source('ax', 'RETAILTRANSACTIONSALESTRANS')
+        format: sql
+        rows: |
+          select
+              receipts.*, 'UA-101' as STORE, 'A' as ITEMID, -1 as QTY, -100 as NETAMOUNT,
+              timestamp '2026-01-04' as TRANSDATE, '' as STATEMENTID,
+              timestamp '2026-01-04 15:00:00' as CREATEDDATETIME, 'F' as _op, date '2026-01-05' as _night
+          from (
+              select 1 as RECID, 0 as TRANSACTIONSTATUS
+              union all select 2, 1
+              union all select 3, 3
+              union all select 4, 6
+          ) as receipts
+      - input: ref('stg_ax__locations')
+        rows:
+          - {location_id: S001, store_number: UA-101}
+      - input: ref('stg_ax__services')
+        rows: []
+      - input: ref('till_statuses')
+        rows:
+          - {code: 0, status: none, is_sale: true}
+          - {code: 1, status: voided, is_sale: false}
+          - {code: 6, status: training, is_sale: false}
+    expect:
+      rows:
+        - {till_line_id: 1, status_code: 0, is_sale: true}
+        - {till_line_id: 2, status_code: 1, is_sale: false}
+        - {till_line_id: 3, status_code: 3, is_sale: true}
+        - {till_line_id: 4, status_code: 6, is_sale: false}
 
   - name: a_receipt_is_known_from_the_next_landing_at_five
     model: stg_ax__till_lines
@@ -182,6 +223,9 @@ unit_tests:
           - {location_id: S001, store_number: UA-101}
       - input: ref('stg_ax__services')
         rows: []
+      - input: ref('till_statuses')
+        rows:
+          - {code: 0, status: none, is_sale: true}
     expect:
       rows:
         - {till_line_id: 1, location_id: S001, known_from: 2026-01-15}
@@ -404,11 +448,16 @@ unit_tests:
         rows: |
           select 1 as RECID, 3 as SALESTABLE, '' as STATEMENTID, 'F' as _op, date '2026-01-05' as _night
           union all select 2, 4, 'ST-1', 'F', date '2026-01-05'
+      - input: ref('sales_order_types')
+        rows:
+          - {code: 0, order_type: journal, is_draft: true}
+          - {code: 1, order_type: quotation, is_draft: true}
+          - {code: 3, order_type: sales order, is_draft: false}
     expect:
       rows:
-        - {sales_order_id: WEB-1, statement_id: null}
-        - {sales_order_id: SO-1, statement_id: ST-1}
-        - {sales_order_id: RET-1, statement_id: null}
+        - {sales_order_id: WEB-1, statement_id: null, type_code: 3}
+        - {sales_order_id: SO-1, statement_id: ST-1, type_code: 3}
+        - {sales_order_id: RET-1, statement_id: null, type_code: 4}
 
   - name: a_listing_begins_when_the_store_took_it_on
     model: stg_ax__listings

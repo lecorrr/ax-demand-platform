@@ -32,7 +32,7 @@ with movements as (
         known_from,
         known_to
     from {{ ref('stg_ax__till_lines') }}
-    where not is_voided and units_sold > 0
+    where is_sale and units_sold > 0
     union all
     -- A web order takes its unit off the shelf when it is placed, not when it is collected. What comes
     -- back on a return order is in the ledger.

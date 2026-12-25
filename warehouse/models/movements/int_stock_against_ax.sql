@@ -30,7 +30,7 @@ not_posted as (
             and {{ is_current('statements') }}
         where
             {{ is_current('till_lines') }}
-            and not till_lines.is_voided
+            and till_lines.is_sale
             and statements.posted_on is null
         union all
         -- An order can be collected in parts. The ledger says which are still to come.

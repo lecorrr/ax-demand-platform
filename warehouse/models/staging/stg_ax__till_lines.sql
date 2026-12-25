@@ -9,7 +9,9 @@ select
     {{ pieces('greatest(-QTY, 0)') }} as units_sold,
     {{ pieces('greatest(QTY, 0)') }} as units_returned,
     {{ money('-NETAMOUNT') }} as net_amount_uah,
-    TRANSACTIONSTATUS = 1 as is_voided,
+    versions.TRANSACTIONSTATUS as status_code,
+    -- What nobody has explained counts, and `sales_codes_are_known` blocks until somebody does.
+    coalesce(statuses.is_sale, true) as is_sale,
     nullif({{ code('versions.STATEMENTID') }}, '') as statement_id,
     known_from,
     known_to
@@ -22,4 +24,6 @@ from (
 ) as versions
 left join {{ ref('stg_ax__locations') }} as locations
     on {{ code('versions.STORE') }} = locations.store_number
+left join {{ ref('till_statuses') }} as statuses
+    on versions.TRANSACTIONSTATUS = statuses.code
 where {{ is_goods('versions.ITEMID') }}

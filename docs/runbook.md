@@ -51,14 +51,17 @@ stays in the book, and the next build that finds it again opens a new incident t
 
 ### unknown-code
 
-*Critical.* A movement has a reference category, or a status, that the seeds do not explain.
+*Critical.* A movement, a receipt or a sales order has a code that the seeds do not explain.
 
-- **It means** that the chain has started something new in AX (production, kits, projects). The
-  movement counts in the stock, because goods did move, but nobody has said what it is.
+- **It means** that the chain has started something new in AX (production, kits, projects). A
+  movement counts in the stock, because goods did move, and a receipt or an order counts as a sale,
+  but nobody has said what it is.
 - **Check** the document in the sample with the people who use that part of AX. Is it a sale, does
   the item leave for good, can it be sold in the meantime?
-- **Fix**: add the code to `warehouse/seeds/movement_types.csv` with its source. If it is a sale,
-  `int_movement_versions` and `int_sale_versions` need a rule and a unit test.
+- **Fix**: add the code with its source to the file in `warehouse/seeds` that has the others of its
+  kind: `movement_types.csv`, `stock_statuses.csv`, `till_statuses.csv` or `sales_order_types.csv`.
+  If a movement of a new type is a sale, `int_movement_versions` and `int_sale_versions` need a rule
+  and a unit test.
 - **It worked** when `axd night --job nightly` closes the incident. No history is lost: the
   warehouse is made from the lake each time, so the past gets the new meaning too.
 

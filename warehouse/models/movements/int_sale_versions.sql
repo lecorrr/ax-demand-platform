@@ -15,7 +15,7 @@ with sales as (
         known_from,
         known_to
     from {{ ref('stg_ax__till_lines') }}
-    where not is_voided
+    where is_sale
     union all
     select
         'web|' || cast(order_line_id as string) as sale_id,

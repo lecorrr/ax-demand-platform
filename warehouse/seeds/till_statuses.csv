@@ -1,0 +1,7 @@
+code,status,is_sale,source
+0,none,true,technet.microsoft.com RetailEntryStatus enumeration
+1,voided,false,technet.microsoft.com RetailEntryStatus enumeration
+2,posted,true,technet.microsoft.com RetailEntryStatus enumeration
+4,cancelled,false,technet.microsoft.com RetailEntryStatus enumeration
+5,on hold,false,technet.microsoft.com RetailEntryStatus enumeration
+6,training,false,technet.microsoft.com RetailEntryStatus enumeration

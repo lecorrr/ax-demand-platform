@@ -20,11 +20,11 @@ models:
   - name: stg_ax__promotions
     description: Planned and past price cuts, with the nights each was known.
   - name: stg_ax__till_lines
-    description: Till receipt lines, voided ones marked.
+    description: Till receipt lines, and whether each is a sale. One that is voided or typed in training is not.
   - name: stg_ax__statements
     description: Store statements and the day each was posted.
   - name: stg_ax__sales_orders
-    description: Sales orders, and the statement behind the ones made out of till receipts.
+    description: Sales orders without drafts, and the statement behind the ones made out of till receipts.
   - name: stg_ax__web_order_lines
     description: Lines of web orders, without the orders AX makes out of till receipts.
   - name: stg_ax__stock_transactions

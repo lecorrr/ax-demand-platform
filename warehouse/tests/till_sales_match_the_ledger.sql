@@ -13,7 +13,7 @@ with tills as (
         {{ is_current('till_lines') }}
         and {{ is_current('statements') }}
         and statements.posted_on is not null
-        and not till_lines.is_voided
+        and till_lines.is_sale
         and till_lines.units_sold > 0
     group by 1, 2
 

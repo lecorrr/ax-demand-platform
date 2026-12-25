@@ -1,0 +1,5 @@
+code,order_type,is_draft,source
+0,journal,true,technet.microsoft.com SalesType enumeration
+1,quotation,true,technet.microsoft.com SalesType enumeration
+3,sales order,false,technet.microsoft.com SalesType enumeration
+4,returned order,false,believed; to be checked on the installation
