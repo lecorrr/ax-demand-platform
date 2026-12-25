@@ -2,6 +2,7 @@
 
 import json
 import socket
+import threading
 from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime
 
@@ -9,6 +10,8 @@ import httpx
 import pytest
 
 from axdemand.errors import SourceError
+from axdemand.simulator.carrier_api import CarrierStandIn
+from axdemand.simulator.world import SimulatedClock, World
 from axdemand.sources.carrier import ATTEMPTS, CarrierClient, Shipment, shipment_table
 
 LONG_AGO = datetime(2020, 1, 1, tzinfo=UTC)
@@ -164,3 +167,36 @@ def test_a_shipment_is_landed_as_the_carrier_tells_it() -> None:
 def test_a_night_without_news_has_the_same_columns() -> None:
     (one,) = Carrier(page(shipment(1))).client().shipments(LONG_AGO)
     assert shipment_table([]).schema == shipment_table([one]).schema
+
+
+@pytest.fixture
+def over_http(tiny_world: World) -> Iterator[Callable[[], CarrierClient]]:
+    """The invented carrier behind a real socket."""
+    server = CarrierStandIn(tiny_world, SimulatedClock(tiny_world)).server("127.0.0.1", 0)
+    thread = threading.Thread(target=server.serve_forever)
+    thread.start()
+    try:
+        yield lambda: CarrierClient(f"http://127.0.0.1:{server.server_address[1]}")
+    finally:
+        server.shutdown()
+        thread.join(timeout=5)
+        server.server_close()
+
+
+def test_the_invented_carrier_says_the_same_over_http(
+    tiny_world: World, over_http: Callable[[], CarrierClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("axdemand.simulator.carrier_api.PAGE_SIZE", 7)
+    stand_in = CarrierStandIn(tiny_world, SimulatedClock(tiny_world))
+    inside = CarrierClient("http://carrier.invalid", stand_in.transport())
+    found = over_http().shipments(LONG_AGO)
+    assert found == inside.shipments(LONG_AGO)
+    assert len(found) > 14, "needs three pages to say anything about paging"
+    assert len({one.id for one in found}) == len(found)
+
+
+def test_the_invented_carrier_refuses_a_query_it_does_not_understand(tiny_world: World) -> None:
+    stand_in = CarrierStandIn(tiny_world, SimulatedClock(tiny_world))
+    assert stand_in.answer({"updated_since": "yesterday"})[0] == 400
+    assert stand_in.answer({})[0] == 400
+    assert stand_in.answer({"updated_since": "2026-01-01T00:00:00+00:00", "cursor": "x"})[0] == 400
