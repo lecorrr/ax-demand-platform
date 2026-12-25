@@ -47,7 +47,21 @@ SERVICES = """
     update j_INVENTTABLE set ITEMTYPE = 1 where ITEMID like 'TVS%';
 """
 
-EVERYDAY = (SERIAL_NUMBERS, SERVICES)
+DRAFTS = """
+    -- Every fifth order was drafted first, as a journal or a quotation that nobody deleted.
+    insert into j_SALESTABLE by name
+    select * replace (
+        RECID + 1000000 as RECID, 'DRAFT-' || SALESID as SALESID, RECID % 2 as SALESTYPE
+    )
+    from j_SALESTABLE where RECID % 5 = 0;
+
+    insert into j_SALESLINE by name
+    select lines.* replace (RECID + 2000000 as RECID, 'DRAFT-' || SALESID as SALESID)
+    from j_SALESLINE as lines
+    where 'DRAFT-' || SALESID in (select SALESID from j_SALESTABLE);
+"""
+
+EVERYDAY = (SERIAL_NUMBERS, SERVICES, DRAFTS)
 
 
 def test_everyday_rows_change_no_number(built: Chain, tiny_world: World, tmp_path: Path) -> None:

@@ -5,7 +5,7 @@
 -- sold, and nothing for a cancelled one.
 with web as (
 
-    select sales_order_id, item_id, sum(units) as units
+    select sales_order_id, item_id, sum(units - units_returned) as units
     from {{ ref('stg_ax__web_order_lines') }} as web_lines
     where {{ is_current('web_lines') }} and not is_cancelled
     group by 1, 2

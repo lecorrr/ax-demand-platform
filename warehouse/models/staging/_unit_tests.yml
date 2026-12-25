@@ -313,3 +313,65 @@ unit_tests:
       rows:
         - {shipment_id: SHP-1, item_id: TVS-1, status: delivered, eta: 2026-03-15, eta_changes: 2, last_updated_night: 2026-03-16}
         - {shipment_id: SHP-2, item_id: TVS-2, status: delayed, eta: 2026-03-09, eta_changes: 1, last_updated_night: 2026-03-02}
+
+  - name: a_draft_is_no_order_and_a_return_is_no_sale
+    model: stg_ax__web_order_lines
+    description: >
+      WEB-1 is an order of two, RET-1 brings one of them back. SO-1 is what AX made of a till receipt.
+      The draft of 40 has no order, because stg_ax__sales_orders leaves it out.
+    given:
+      - input: source('ax', 'landed_tables')
+        format: sql
+        rows: |
+          select 'SALESLINE' as table_name, 'full' as mode, date '2026-01-05' as _night
+      - input: source('ax', 'SALESLINE')
+        format: sql
+        rows: |
+          select
+              1 as RECID, 'WEB-1' as SALESID, 'A' as ITEMID, 'D1' as INVENTDIMID, 2 as QTYORDERED,
+              200 as LINEAMOUNT, 3 as SALESSTATUS, timestamp '2026-01-02 10:00:00' as CREATEDDATETIME,
+              timestamp '2026-01-03 10:00:00' as MODIFIEDDATETIME, 'F' as _op, date '2026-01-05' as _night
+          union all select 2, 'RET-1', 'A', 'D1', -1, -100, 3, timestamp '2026-01-04 10:00:00', timestamp '2026-01-04 11:00:00', 'F', date '2026-01-05'
+          union all select 3, 'SO-1', 'A', 'D1', 1, 100, 3, timestamp '2026-01-04 10:00:00', timestamp '2026-01-04 11:00:00', 'F', date '2026-01-05'
+          union all select 4, 'DRAFT', 'A', 'D1', 40, 4000, 1, timestamp '2026-01-04 10:00:00', timestamp '2026-01-04 11:00:00', 'F', date '2026-01-05'
+      - input: ref('stg_ax__sales_orders')
+        rows:
+          - {sales_order_id: WEB-1, statement_id: null}
+          - {sales_order_id: RET-1, statement_id: null}
+          - {sales_order_id: SO-1, statement_id: ST-1}
+      - input: ref('stg_ax__places')
+        rows:
+          - {place_id: D1, location_id: S001}
+      - input: ref('stg_ax__services')
+        rows: []
+    expect:
+      rows:
+        - {order_line_id: 1, units: 2, units_returned: 0, net_amount_uah: 200, ordered_on: 2026-01-02}
+        - {order_line_id: 2, units: 0, units_returned: 1, net_amount_uah: -100, ordered_on: 2026-01-04}
+
+  - name: drafts_are_no_orders
+    model: stg_ax__sales_orders
+    given:
+      - input: source('ax', 'landed_tables')
+        format: sql
+        rows: |
+          select 'SALESTABLE' as table_name, 'full' as mode, date '2026-01-05' as _night
+          union all select 'RETAILSALESTABLE', 'full', date '2026-01-05'
+      - input: source('ax', 'SALESTABLE')
+        format: sql
+        rows: |
+          select 1 as RECID, 'JOURNAL' as SALESID, 0 as SALESTYPE, 'F' as _op, date '2026-01-05' as _night
+          union all select 2, 'QUOTE', 1, 'F', date '2026-01-05'
+          union all select 3, 'WEB-1', 3, 'F', date '2026-01-05'
+          union all select 4, 'SO-1', 3, 'F', date '2026-01-05'
+          union all select 5, 'RET-1', 4, 'F', date '2026-01-05'
+      - input: source('ax', 'RETAILSALESTABLE')
+        format: sql
+        rows: |
+          select 1 as RECID, 3 as SALESTABLE, '' as STATEMENTID, 'F' as _op, date '2026-01-05' as _night
+          union all select 2, 4, 'ST-1', 'F', date '2026-01-05'
+    expect:
+      rows:
+        - {sales_order_id: WEB-1, statement_id: null}
+        - {sales_order_id: SO-1, statement_id: ST-1}
+        - {sales_order_id: RET-1, statement_id: null}

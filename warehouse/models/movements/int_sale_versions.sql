@@ -25,7 +25,7 @@ with sales as (
         item_id,
         ordered_on as business_day,
         units as units_sold,
-        0 as units_returned,
+        units_returned,
         net_amount_uah,
         known_from,
         known_to

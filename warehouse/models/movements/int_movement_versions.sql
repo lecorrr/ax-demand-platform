@@ -34,7 +34,8 @@ with movements as (
     from {{ ref('stg_ax__till_lines') }}
     where not is_voided and units_sold > 0
     union all
-    -- A web order takes its unit off the shelf when it is placed, not when it is collected.
+    -- A web order takes its unit off the shelf when it is placed, not when it is collected. What comes
+    -- back on a return order is in the ledger.
     select
         'web|' || cast(order_line_id as string),
         'web order',
@@ -46,6 +47,7 @@ with movements as (
         known_from,
         known_to
     from {{ ref('stg_ax__web_order_lines') }}
+    where units > 0
     union all
     select
         'web back|' || cast(order_line_id as string),
@@ -58,7 +60,7 @@ with movements as (
         known_from,
         known_to
     from {{ ref('stg_ax__web_order_lines') }}
-    where is_cancelled
+    where is_cancelled and units > 0
 
 )
 

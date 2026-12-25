@@ -68,3 +68,24 @@ unit_tests:
         - {business_day: 2026-01-04, opening_units: 0, units_sold: 0, closing_units: 0, availability: out_of_stock, known_from: 2026-01-06, known_to: 9999-12-31}
         - {business_day: 2026-01-05, opening_units: 0, units_sold: 0, closing_units: 1, availability: in_stock, known_from: 2026-01-06, known_to: 9999-12-31}
         - {business_day: 2026-01-06, opening_units: 1, units_sold: 0, closing_units: 1, availability: not_reported, known_from: 2026-01-07, known_to: 9999-12-31}
+
+  - name: what_comes_back_is_on_the_shelf_once
+    model: int_movement_versions
+    description: >
+      Order 1 takes two units when it is placed, and what the ledger says when they are collected is
+      the same two. Order 2 brings one back: only the ledger knows when it is on the shelf again.
+    given:
+      - input: ref('stg_ax__stock_transactions')
+        rows:
+          - {transaction_id: 11, movement_type: sales order, document_id: WEB-1, location_id: S1, item_id: X, stock_day: 2026-01-03, units: -2, is_physical: true, is_for_sale: true, is_sale: true, known_from: 2026-01-04, known_to: 9999-12-31}
+          - {transaction_id: 12, movement_type: sales order, document_id: RET-1, location_id: S1, item_id: X, stock_day: 2026-01-07, units: 1, is_physical: true, is_for_sale: true, is_sale: false, known_from: 2026-01-08, known_to: 9999-12-31}
+      - input: ref('stg_ax__till_lines')
+        rows: []
+      - input: ref('stg_ax__web_order_lines')
+        rows:
+          - {order_line_id: 1, sales_order_id: WEB-1, location_id: S1, item_id: X, units: 2, units_returned: 0, ordered_on: 2026-01-02, is_cancelled: false, known_from: 2026-01-03, known_to: 9999-12-31}
+          - {order_line_id: 2, sales_order_id: RET-1, location_id: S1, item_id: X, units: 0, units_returned: 1, ordered_on: 2026-01-06, is_cancelled: false, known_from: 2026-01-07, known_to: 9999-12-31}
+    expect:
+      rows:
+        - {movement_id: web|1, stock_day: 2026-01-02, units: -2}
+        - {movement_id: ledger|12, stock_day: 2026-01-07, units: 1}

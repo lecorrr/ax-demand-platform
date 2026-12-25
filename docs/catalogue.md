@@ -105,7 +105,7 @@ Units sold of an item in a store on a business day, tills and web orders togethe
 | business_day | date | A day of trade in Kyiv time. |
 | units_sold | bigint | Units sold at the tills and on the web. Returns are not taken off. |
 | web_units_sold | bigint | The part of units_sold that was ordered on the web. |
-| units_returned | bigint | Units brought back to the tills that day, whenever they were bought. |
+| units_returned | bigint | Units brought back that day, to the tills or on a return order, whenever they were bought. |
 | net_sales_uah | numeric(18, 2) | Sales without VAT, returns taken off, in hryvnias. |
 
 ## fct_stock_daily
