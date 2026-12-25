@@ -57,5 +57,6 @@ def test_make_explains_every_target_it_has() -> None:
 
 def test_every_setting_is_in_the_example_and_nothing_else() -> None:
     example = re.findall(r"^#([A-Z_]+)=", text_of(".env.example"), re.MULTILINE)
+    in_docker = set(re.findall(r"\$\{([A-Z_]+)", text_of("compose.yaml"))) - {"COMMIT"}
     assert len(example) == len(set(example))
-    assert set(example) == SETTINGS
+    assert set(example) == SETTINGS | in_docker

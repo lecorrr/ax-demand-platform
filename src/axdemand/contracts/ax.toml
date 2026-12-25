@@ -1,6 +1,7 @@
 # What the platform reads from Dynamics AX 2012 R3: the tables, their columns and types.
 #
-# This file is the one place that says so, and everything else takes it from here.
+# This file is the one place that says so. The landing checks the real database against it before
+# reading, the stand-in SQL Server is created from it, and the dbt sources are tested against it.
 #
 # load = "full"     the whole table every night: small tables, and balances that have no history
 # load = "changes"  the rows changed since the last landing, through SQL Server change tracking

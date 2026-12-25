@@ -1,0 +1,205 @@
+"""The invented chain's AX on a real SQL Server: a stand-in with real tables and change tracking.
+
+It is made and changed by an administrator. The platform reads it with a login of its own, which may
+select and see change tracking, and nothing else.
+"""
+
+import logging
+from collections.abc import Iterator
+from dataclasses import replace
+from datetime import date
+from itertools import groupby
+from operator import itemgetter
+from typing import Any
+
+import duckdb
+
+from axdemand.contracts import COMPANY, Table
+from axdemand.errors import SimulationError
+from axdemand.nights import ONE_DAY
+from axdemand.simulator.replay import BEFORE_ALL, LAST_CHANGES, all_columns
+from axdemand.simulator.world import World
+from axdemand.sources.ax import BATCH_ROWS, SqlServerAx, SqlServerDatabase
+
+log = logging.getLogger(__name__)
+
+BULK_TIMEOUT_S = 300
+
+
+class AxStandIn:
+    """Creates the database, loads it, and lets the chain's nights happen in it."""
+
+    def __init__(self, world: World, tables: list[Table], admin: SqlServerDatabase) -> None:
+        if not admin.name.isidentifier():
+            raise SimulationError(f"not a plain database name: {admin.name!r}")
+        self._world, self._tables, self._name = world, tables, admin.name
+        self._ax = SqlServerAx(admin, COMPANY)
+        self._master = SqlServerAx(replace(admin, name="master"), COMPANY)
+
+    def build(self, reader: str, reader_password: str) -> None:
+        """Make the database anew, as it is on the chain's present night, for this login to read."""
+        self._create_database(reader, reader_password)
+        night = self._world.state().night
+        with self._world.open_journal() as journal, self._ax.connect() as connection:
+            cursor = connection.cursor()
+            for table in self._tables:
+                last = LAST_CHANGES.format(journal=f"j_{table.name}")
+                rows = journal.sql(
+                    f"select {all_columns(table)} from ({last}) where op <> 'D'",  # noqa: S608
+                    params={"after": BEFORE_ALL, "now": night},
+                ).to_arrow_reader(BATCH_ROWS)
+                cursor.bulkcopy_arrow(
+                    f"dbo.{table.name}", rows, batch_size=50_000, timeout=BULK_TIMEOUT_S,
+                    table_lock=True,
+                )  # fmt: skip
+                log.info("stand-in AX: %s loaded", table.name)
+            cursor.execute("insert into sim.reached (night) values (?)", (night,))
+            connection.commit()
+
+    def night(self) -> date | None:
+        """The night the database has reached, or None when it was never loaded to the end."""
+        with self._master.connect() as connection:
+            cursor = connection.cursor()
+            cursor.execute("select db_id(?)", (self._name,))
+            if cursor.fetchone()[0] is None:
+                return None
+        with self._ax.connect() as connection:
+            return _reached(connection.cursor())
+
+    def _create_database(self, reader: str, reader_password: str) -> None:
+        name = self._name
+        with self._master.connect() as connection:
+            connection.setautocommit(value=True)
+            cursor = connection.cursor()
+            cursor.execute(
+                f"if db_id('{name}') is not null begin"
+                f" alter database [{name}] set single_user with rollback immediate;"
+                f" drop database [{name}]; end"
+            )
+            # AX in Ukraine usually runs on this collation: case and trailing spaces do not count.
+            cursor.execute(f"create database [{name}] collate Cyrillic_General_CI_AS")
+            cursor.execute(f"alter database [{name}] set recovery simple")
+            cursor.execute(
+                f"alter database [{name}] set change_tracking = on"
+                " (change_retention = 3 days, auto_cleanup = on)"
+            )
+            cursor.execute(f"alter database [{name}] set allow_snapshot_isolation on")
+            # A login takes no parameters, so the server quotes its name and its password.
+            cursor.execute("select quotename(?), quotename(?, '''')", (reader, reader_password))
+            login, password = cursor.fetchone()
+            if login is None or password is None:
+                raise SimulationError("a login's name and password have at most 128 characters")
+            # It may serve another database on this server too, so it is changed and not dropped.
+            # 15025: it is there already.
+            cursor.execute(
+                f"begin try create login {login} with password = {password}, check_policy = off;"
+                " end try begin catch if error_number() <> 15025 throw; end catch;"
+                f" alter login {login} with password = {password}"
+            )
+        with self._ax.connect() as connection:
+            connection.setautocommit(value=True)
+            cursor = connection.cursor()
+            # Beside AX's own tables, and hidden from who reads them: how far the chain has got.
+            cursor.execute("create schema sim")
+            cursor.execute("create table sim.reached (night date not null)")
+            cursor.execute(f"create user {login} for login {login}")
+            for table in self._tables:
+                for statement in _create_table(table, login):
+                    cursor.execute(statement)
+
+    def advance(
+        self, journal: duckdb.DuckDBPyConnection, night: date, *, changes_are_lost: bool
+    ) -> None:
+        """Make the changes of one night in the order they happened, all or none of them.
+
+        The database says how far it is, so a night that a killed process had brought here before
+        it could say so is not made twice.
+        """
+        with self._ax.connect() as connection:
+            cursor = connection.cursor()
+            reached = _reached(cursor)
+            if reached == night:
+                return
+            if reached != night - ONE_DAY:
+                raise SimulationError(
+                    f"the SQL Server database is of the night {reached}, and {night} comes next in"
+                    " the chain: build it anew"
+                )
+            for table in self._tables:
+                for operation, rows in _rounds(journal, table, night):
+                    cursor.executemany(_statement(table, operation), rows)
+                if changes_are_lost and table.load == "changes":
+                    # What is left when the clean-up has run: no change is remembered.
+                    cursor.execute(f"alter table dbo.[{table.name}] disable change_tracking")
+                    cursor.execute(f"alter table dbo.[{table.name}] enable change_tracking")
+            cursor.execute("update sim.reached set night = ?", (night,))
+            connection.commit()
+
+
+def _reached(cursor: Any) -> date | None:
+    cursor.execute("select object_id('sim.reached')")
+    if cursor.fetchone()[0] is None:
+        return None
+    cursor.execute("select max(night) from sim.reached")
+    night: date | None = cursor.fetchone()[0]
+    return night
+
+
+def _create_table(table: Table, reader: str) -> Iterator[str]:
+    columns = ", ".join(f"[{column.name}] {column.sql} not null" for column in table.columns)
+    yield (
+        f"create table dbo.[{table.name}] ({columns},"
+        f" constraint [I_{table.name}_RECID] primary key (RECID))"
+    )
+    yield f"grant select on dbo.[{table.name}] to {reader}"
+    if table.load == "changes":
+        yield f"alter table dbo.[{table.name}] enable change_tracking"
+        yield f"grant view change tracking on dbo.[{table.name}] to {reader}"
+
+
+Rows = list[tuple[object, ...]]
+
+
+def _rounds(
+    journal: duckdb.DuckDBPyConnection, table: Table, night: date
+) -> Iterator[tuple[str, Rows]]:
+    """A night's changes: the first change of every row, then the second, and so on."""
+    found = journal.execute(
+        f"""
+        select
+            row_number() over (
+                partition by RECID
+                order by moment, case op when 'I' then 0 when 'U' then 1 else 2 end
+            ) as round,
+            op,
+            {all_columns(table)}
+        from j_{table.name}
+        where night = $night
+        order by round, op, RECID
+        """,  # noqa: S608
+        {"night": night},
+    ).fetchall()
+    names = [column.name for column in table.columns]
+    for (_, operation), changes in groupby(found, key=itemgetter(0, 1)):
+        rows = [change[2:] for change in changes]
+        if operation == "D":
+            rows = [(row[names.index("RECID")],) for row in rows]
+        yield operation, rows
+
+
+def _statement(table: Table, operation: str) -> str:
+    """The statement that makes one kind of change; its parameters are a row, or a RECID."""
+    names = [f"[{column.name}]" for column in table.columns]
+    if operation == "D":
+        return f"delete from dbo.[{table.name}] where RECID = ?"  # noqa: S608
+    if operation == "I":
+        return (
+            f"insert into dbo.[{table.name}] ({', '.join(names)})"  # noqa: S608
+            f" values ({', '.join('?' for _ in names)})"
+        )
+    assignments = ", ".join(f"{name} = v.{name}" for name in names if name != "[RECID]")
+    return (
+        f"update t set {assignments} from dbo.[{table.name}] as t"  # noqa: S608
+        f" inner join (values ({', '.join('?' for _ in names)})) as v ({', '.join(names)})"
+        " on v.RECID = t.RECID"
+    )

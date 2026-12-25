@@ -1,6 +1,7 @@
 """What the platform expects of its sources.
 
-`ax.toml` lists the tables of Dynamics AX with their columns, so a column is named in one place.
+`ax.toml` lists the tables of Dynamics AX with their columns. The landing, the stand-in database
+and the tests all take the tables from here, so a column is named in one place.
 """
 
 import tomllib

@@ -1,24 +1,34 @@
-"""What a landing relies on when it reads AX, tried on the replay of the invented chain."""
+"""One contract for two sources of AX: a real SQL Server, and the replay that stands in for it.
 
-import shutil
-from dataclasses import dataclass
+Whatever holds for one must hold for the other, so the tests that use the replay say something
+about the real thing.
+"""
+
+import os
+from dataclasses import dataclass, replace
 from datetime import date
-from pathlib import Path
 from typing import Any
 
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
+from support import Chain, service
 
-from axdemand.contracts import COMPANY, Table, ax_tables
-from axdemand.errors import SourceError
-from axdemand.simulator.faults import begin_next_night
+from axdemand.contracts import COMPANY, Column, Table, ax_tables
+from axdemand.errors import ContractError, SourceError
+from axdemand.simulator.faults import FAULTS, begin_next_night
 from axdemand.simulator.replay import ReplayAx
-from axdemand.simulator.world import SimulatedClock, World
+from axdemand.simulator.sqlserver import AxStandIn
+from axdemand.simulator.world import World
 from axdemand.sources.ax import AxSnapshot, AxSource, SqlServerAx, SqlServerDatabase
 
 TABLES = list(ax_tables().values())
 TRACKED = [table for table in TABLES if table.load == "changes"]
+# Every worker of pytest-xdist has a database and a login of its own.
+DATABASE = f"AxTest_{os.environ.get('PYTEST_XDIST_WORKER', 'alone')}"
+READER = f"{DATABASE}_reader"
+# Of a login that is made for the test, with everything a connection string could trip over.
+READER_PASSWORD = 'Reader-{Only}-5521;"'  # noqa: S105
 # In this chain AX deletes rows on the 23rd: web orders that were cancelled.
 BEFORE_DELETIONS = date(2026, 3, 21)
 
@@ -29,17 +39,50 @@ class Ax:
 
     source: AxSource
     world: World
+    stand_in: AxStandIn | None
 
     def next_night(self, fault: str | None = None) -> date:
-        begin_next_night(self.world, fault)
+        begin_next_night(self.world, fault, self.stand_in)
         return self.world.state().night
 
 
-@pytest.fixture
-def ax(tiny_world: World, tmp_path: Path) -> Ax:
-    shutil.copytree(tiny_world.folder, tmp_path / "sim")
-    world = World(tmp_path / "sim")
-    return Ax(ReplayAx(world, SimulatedClock(world)), world)
+def _admin(database: str = DATABASE) -> SqlServerDatabase:
+    host, _, port = service("AXD_TEST_SQLSERVER", "a real SQL Server").partition(":")
+    password = os.environ.get("AXD_TEST_SQLSERVER_PASSWORD", "")
+    return SqlServerDatabase(
+        host, int(port or 1433), database, "sa", password, trust_certificate=True
+    )
+
+
+def _on_sql_server(world: World) -> Ax:
+    stand_in = AxStandIn(world, TABLES, _admin())
+    stand_in.build(READER, READER_PASSWORD)
+    return Ax(_reader(), world, stand_in)
+
+
+def _reader(password: str = READER_PASSWORD, company: str = COMPANY) -> SqlServerAx:
+    return SqlServerAx(replace(_admin(), user=READER, password=password), company)
+
+
+def _administer(database: str, *statements: str) -> None:
+    """Do what only the administrator of the server may."""
+    with SqlServerAx(_admin(database), COMPANY).connect() as connection:
+        connection.setautocommit(value=True)
+        for statement in statements:
+            cursor = connection.cursor()
+            cursor.execute(statement)
+            while cursor.nextset():  # a backup is over when it has said everything
+                pass
+
+
+@pytest.fixture(
+    params=["replay", pytest.param("sqlserver", marks=pytest.mark.sqlserver)],
+)
+def ax(request: pytest.FixtureRequest, chain: Chain) -> Ax:
+    platform = chain.platform
+    if request.param == "replay":
+        return Ax(ReplayAx(platform.world, platform.clock), platform.world, None)
+    return _on_sql_server(platform.world)
 
 
 def rows_of(snapshot: AxSnapshot, table: Table) -> dict[int, tuple[Any, ...]]:
@@ -110,7 +153,130 @@ def test_a_source_that_forgot_its_changes_says_so(ax: Ax) -> None:
             assert snapshot.kept_since(table) >= since, "so the changes since then are not all"
 
 
-# SQL Server itself ------------------------------------------------------------------------------
+def test_a_database_as_the_contract_says_is_accepted(ax: Ax) -> None:
+    ax.source.check(TABLES)
+
+
+# Only a real SQL Server can be wrong in these ways ----------------------------------------------
+
+
+@pytest.fixture
+def served(chain: Chain) -> Ax:
+    return _on_sql_server(chain.platform.world)
+
+
+@pytest.mark.sqlserver
+def test_the_replay_shows_what_sql_server_shows(served: Ax, chain: Chain) -> None:
+    """On the first night, on an ordinary one, and with every trouble the chain can have."""
+    replay = ReplayAx(served.world, chain.platform.clock)
+    for number, fault in enumerate((None, None, None, *FAULTS)):
+        if number:
+            served.next_night(fault)
+        with served.source.snapshot() as real, replay.snapshot() as fake:
+            for table in TABLES:
+                assert rows_of(real, table) == rows_of(fake, table), (fault, table.name)
+
+
+@pytest.mark.sqlserver
+def test_a_night_that_the_server_has_seen_already_is_not_made_twice(served: Ax) -> None:
+    """The process that made it was killed before the chain had heard of it."""
+    assert served.stand_in is not None
+    state = served.world.state()
+    tonight = served.next_night()
+    trans = ax_tables()["INVENTTRANS"]
+    with served.source.snapshot() as snapshot:
+        version, rows = snapshot.position.version, rows_of(snapshot, trans)
+    served.world.save_state(state)
+    assert served.stand_in.night() == tonight, "one ahead of the chain"
+    assert served.next_night() == tonight
+    with served.source.snapshot() as snapshot:
+        assert (snapshot.position.version, rows_of(snapshot, trans)) == (version, rows)
+
+
+@pytest.mark.sqlserver
+def test_everything_that_differs_from_the_contract_is_named(served: Ax) -> None:
+    trans, items = ax_tables()["INVENTTRANS"], ax_tables()["INVENTTABLE"]
+    wrong = [
+        replace(trans, columns=(*trans.columns, Column("QTYSETTLED", "numeric"))),
+        replace(items, columns=(replace(items.columns[0], kind="numeric"),), load="changes"),
+        replace(items, name="ECORESPRODUCT"),
+    ]
+    with pytest.raises(ContractError) as caught:
+        served.source.check(wrong)
+    assert str(caught.value) == (
+        "AX is not as contracts/ax.toml says: INVENTTRANS.QTYSETTLED is missing;"
+        " INVENTTABLE.RECID is bigint, not numeric(32,16);"
+        " INVENTTABLE has no change tracking; ECORESPRODUCT is missing"
+    )
+
+
+@pytest.mark.sqlserver
+def test_the_rows_of_other_companies_stay_out(served: Ax) -> None:
+    """They sell the same items, so their stock and their sales would be added to the chain's."""
+    ledger, items = ax_tables()["INVENTTRANS"], ax_tables()["INVENTTABLE"]
+    with served.source.snapshot() as snapshot:
+        since = snapshot.position.version
+        before = [rows_of(snapshot, table) for table in (ledger, items)]
+    for table in (ledger, items):
+        columns = [column.name for column in table.columns]
+        values = {"RECID": "RECID + 1000000000", "DATAAREAID": "'ua02'"}
+        _administer(
+            DATABASE,
+            f"insert into dbo.{table.name} ({', '.join(columns)}) select"
+            f" {', '.join(values.get(name, name) for name in columns)} from dbo.{table.name}",
+        )
+    with served.source.snapshot() as snapshot:
+        assert [rows_of(snapshot, table) for table in (ledger, items)] == before
+        assert snapshot.position.version > since
+        assert snapshot.changes(ledger, since).read_all().num_rows == 0
+    served.source.check(TABLES)
+    with pytest.raises(ContractError, match=r"the company 'ua99', only of: ua01, ua02\. Set"):
+        _reader(company="ua99").check(TABLES)
+
+
+@pytest.mark.sqlserver
+def test_the_platform_reads_ax_with_a_login_that_cannot_change_it(served: Ax) -> None:
+    for statement in (
+        "delete from dbo.INVENTTRANS",
+        "update dbo.INVENTTRANS set QTY = 0",
+        "create table dbo.MINE (RECID int)",
+    ):
+        with (
+            pytest.raises(SourceError, match="permission"),
+            _reader().connect() as connection,
+        ):
+            connection.cursor().execute(statement)
+
+
+@pytest.mark.sqlserver
+def test_a_wrong_password_is_an_error_that_does_not_repeat_it(served: Ax) -> None:
+    source = _reader(password="not-the-password")
+    with pytest.raises(SourceError, match="cannot connect to the AX database") as caught:
+        source.check(TABLES)
+    assert "not-the-password" not in str(caught.value)
+
+
+@pytest.mark.sqlserver
+def test_a_database_restored_from_a_backup_has_another_history(served: Ax) -> None:
+    """Its version passes the one that was landed before, so the version does not show it."""
+    _administer("master", f"backup database {DATABASE} to disk = '{DATABASE}.bak' with init")
+    served.next_night()
+    with served.source.snapshot() as snapshot:
+        landed = snapshot.position
+    _administer(
+        "master",
+        f"alter database {DATABASE} set single_user with rollback immediate",
+        f"restore database {DATABASE} from disk = '{DATABASE}.bak' with replace",
+        f"alter database {DATABASE} set multi_user",
+    )
+    # Work goes on: the day that was lost is entered again, and then another one.
+    assert served.stand_in is not None
+    with served.world.open_journal() as journal:
+        served.stand_in.advance(journal, served.world.state().night, changes_are_lost=False)
+    served.next_night()
+    with served.source.snapshot() as snapshot:
+        assert snapshot.position.version > landed.version
+        assert snapshot.position.history != landed.history
 
 
 @given(st.text(st.characters(exclude_categories=["Cs", "Cc"]), min_size=1, max_size=40))

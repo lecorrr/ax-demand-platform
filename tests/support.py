@@ -1,9 +1,12 @@
 """What several tests need: a small chain, and a way through its nights."""
 
+import os
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+import pytest
 
 from axdemand.config import PROJECT_ROOT, Settings
 from axdemand.platform import Platform
@@ -50,6 +53,16 @@ def digests(world: World) -> dict[str, Any]:
             ).fetchall()[0]
             for (name,) in [*sorted(names), ("truth",)]
         }
+
+
+def service(variable: str, what: str) -> str:
+    """The address of a real service. A laptop may do without it, the pipeline may not."""
+    address = os.environ.get(variable, "")
+    if address:
+        return address
+    if os.environ.get("CI"):
+        pytest.fail(f"{variable} is not set in the pipeline, so {what} was not tested")
+    pytest.skip(f"set {variable} to test against {what}")
 
 
 def project_file(*parts: str) -> Path:

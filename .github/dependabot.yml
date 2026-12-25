@@ -31,3 +31,14 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+
+  # SQL Server.
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "05:00"
+      timezone: Europe/Kyiv
+    cooldown:
+      default-days: 7

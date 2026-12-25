@@ -24,6 +24,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # SQL Server comes from compose.yaml: there the image is pinned by digest, which Dependabot
+      # moves.
+      - run: make services
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
@@ -31,4 +34,8 @@ jobs:
       # A package that has to be compiled from source would stall here; fail fast instead.
       - run: uv sync --locked
         timeout-minutes: 5
-      - run: make check
+      # A service that is missing fails the tests here, and does not skip them.
+      - run: make check-all
+      - name: The services' logs
+        if: failure()
+        run: docker compose logs --no-color --tail 200

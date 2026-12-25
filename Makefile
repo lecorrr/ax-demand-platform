@@ -1,14 +1,22 @@
 .DEFAULT_GOAL := help
-.PHONY: help install format check long test
+.PHONY: help install format check check-all long test services
 
 # A global PYTHONPATH, such as the one a sourced ROS 2 setup sets, would put its packages and
 # pytest plugins ahead of the virtual environment's.
 unexport PYTHONPATH
 
+# The services of `make services`, where the tests look for them. Other ports or another password
+# than compose.yaml's: make check-all SQLSERVER_PORT=14330
+TEST_SERVICES := \
+	AXD_TEST_SQLSERVER=127.0.0.1:$(or $(SQLSERVER_PORT),1433) \
+	AXD_TEST_SQLSERVER_PASSWORD=$(or $(AXD_SIM_SA_PASSWORD),Admin-Of-Invented-Data-1)
+
 help:
 	@echo "install    install dependencies from uv.lock"
 	@echo "format     format and auto-fix lint findings"
-	@echo "check      format, lint, import rules, types, tests and coverage"
+	@echo "check      format, lint, import rules, types, tests and coverage; what needs a service is skipped"
+	@echo "services   SQL Server in Docker, for check-all"
+	@echo "check-all  what CI runs: check with nothing skipped (needs make services)"
 	@echo "long       names the files of code that are longer than 500 lines; there should be none"
 	@echo "test       tests only"
 
@@ -31,6 +39,12 @@ check:
 long:
 	@git ls-files 'src/*.py' 'src/*.sql' | xargs wc -l \
 		| awk '$$2 != "total" && $$1 > 500 {print $$2, $$1; long = 1} END {exit long}'
+
+services:
+	docker compose up --detach --wait sqlserver
+
+check-all:
+	CI=true $(TEST_SERVICES) $(MAKE) check
 
 test:
 	uv run pytest -n auto

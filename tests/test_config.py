@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from support import project_file
 
-from axdemand.config import PREFIX, Settings, load_settings
+from axdemand.config import PREFIX, READ_ELSEWHERE, Settings, load_settings
 from axdemand.errors import ConfigError
 
 
@@ -79,8 +79,17 @@ def test_the_environment_wins_over_the_file(
 
 def test_passwords_are_never_shown(env_file: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AXD_AX_PASSWORD", "hidden-one")
+    monkeypatch.setenv("AXD_SIM_SA_PASSWORD", "hidden-two")
     assert "hidden" not in repr(load_settings(env_file))
     monkeypatch.setenv("AXD_AX_PORT", "hidden-three")
     with pytest.raises(ConfigError) as caught:
         load_settings(env_file)
     assert "hidden" not in str(caught.value)
+
+
+def test_what_other_parts_read_is_no_mistake(
+    env_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in READ_ELSEWHERE:
+        monkeypatch.setenv(name, "value")
+    assert load_settings(env_file).ax == "replay"

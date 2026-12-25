@@ -14,6 +14,8 @@ from axdemand.errors import ConfigError
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 ENV_FILE = PROJECT_ROOT / ".env"
 PREFIX = "AXD_"
+# Read by the tests.
+READ_ELSEWHERE = {"AXD_TEST_SQLSERVER", "AXD_TEST_SQLSERVER_PASSWORD"}
 
 
 class Settings(BaseSettings):
@@ -33,6 +35,9 @@ class Settings(BaseSettings):
     ax_user: str = "axd_reader"
     ax_password: SecretStr = SecretStr("")
     ax_trust_certificate: bool = False
+    # Only for the stand-in, whose database is made as the administrator.
+    sim_sa_password: SecretStr = SecretStr("")
+
     # `simulated` is the invented chain's calendar. A real AX needs `system`.
     clock: Literal["simulated", "system"] = "simulated"
     # Empty: the invented carrier answers inside the process.
@@ -49,7 +54,7 @@ class Settings(BaseSettings):
 
 def load_settings(env_file: Path = ENV_FILE) -> Settings:
     """Read the settings, or raise ConfigError naming every variable that is wrong."""
-    known = {PREFIX + name.upper() for name in Settings.model_fields}
+    known = {PREFIX + name.upper() for name in Settings.model_fields} | READ_ELSEWHERE
     given = {**dotenv_values(env_file), **os.environ}
     unknown = sorted(name for name in given if name.startswith(PREFIX) and name not in known)
     if unknown:

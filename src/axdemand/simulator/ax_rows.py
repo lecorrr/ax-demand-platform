@@ -1,11 +1,14 @@
 """What happened in the chain, as the rows Dynamics AX would hold about it."""
 
+from datetime import date
 from importlib.resources import files
 
 import duckdb
 import numpy as np
 import pyarrow as pa
 
+from axdemand.contracts import ax_tables
+from axdemand.errors import SimulationError
 from axdemand.simulator.chain import CATEGORIES, Chain
 from axdemand.simulator.days import Log
 
@@ -94,6 +97,7 @@ def write_journal(connection: duckdb.DuckDBPyConnection, chain: Chain, log: Log)
         _take_in(connection, f"ev_{kind}", table, wide)
     for script in SCRIPTS:
         connection.execute(files(__package__).joinpath(script).read_text(encoding="utf-8"))
+    require_fitting(connection)
 
 
 def _take_in(
@@ -103,3 +107,26 @@ def _take_in(
     # The names are our own.
     connection.execute(f"create temp table {name} as select {columns} from incoming")  # noqa: S608
     connection.unregister("incoming")
+
+
+def require_fitting(journal: duckdb.DuckDBPyConnection, since: date = date.min) -> None:
+    """Raise when a text that came on these nights is longer than its column in AX.
+
+    SQL Server refuses such a row. The journal would take it, and show what AX can never hold.
+    """
+    for table in ax_tables().values():
+        limits = {
+            column.name: column.max_length
+            for column in table.columns
+            if column.max_length is not None and column.name != "DATAAREAID"
+        }
+        if not limits:
+            continue
+        longest = ", ".join(f"arg_max({name}, length({name}))" for name in limits)
+        found = journal.execute(
+            f"select {longest} from j_{table.name} where night >= ?",  # noqa: S608
+            [since],
+        ).fetchall()
+        for (name, limit), text in zip(limits.items(), found[0], strict=True):
+            if text is not None and len(text) > limit:
+                raise SimulationError(f"{table.name}.{name} holds {limit} characters, not {text!r}")

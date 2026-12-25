@@ -1,0 +1,70 @@
+# What the tests need and cannot bring themselves. `make services` starts it.
+#
+# Every port is published on this machine only. The password below protects invented data. Set
+# AXD_SIM_SA_PASSWORD in .env to have your own.
+name: ax-demand-platform
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
+services:
+  # Dynamics AX's database, invented. Starting it accepts the licence of the Developer edition,
+  # which is free for development and testing: https://go.microsoft.com/fwlink/?linkid=857698
+  sqlserver:
+    # Pinned to a build that is still there: Microsoft withdrew CU28's image in December 2026.
+    image: mcr.microsoft.com/mssql/server:2022-CU27-GDR2-ubuntu-22.04@sha256:11927f5edc5122658e90b3a80ee36e8aef779310bf771415c1d89271859c73fd
+    # The image's own script keeps SIGTERM to itself, and the server would be killed instead of closed.
+    entrypoint: ["/opt/mssql/bin/sqlservr"]
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${AXD_SIM_SA_PASSWORD:-Admin-Of-Invented-Data-1}
+      # Where sqlcmd looks for its password, so that it is on no command line.
+      SQLCMDPASSWORD: ${AXD_SIM_SA_PASSWORD:-Admin-Of-Invented-Data-1}
+    # The server sees the limit and keeps to four fifths of it.
+    mem_limit: 2560m
+    memswap_limit: 2560m
+    ports:
+      - 127.0.0.1:${SQLSERVER_PORT:-1433}:1433
+    volumes:
+      - sqlserver-data:/var/opt/mssql
+    stop_grace_period: 1m
+    healthcheck:
+      # After a restart the server answers before its databases are open again. A database has a collation
+      # once it takes connections; states 1 and 6 are being restored and offline.
+      test:
+        - CMD
+        - /opt/mssql-tools18/bin/sqlcmd
+        - -C
+        - -S
+        - 127.0.0.1
+        - -U
+        - sa
+        - -l
+        - "5"
+        - -b
+        - -Q
+        - >-
+          if exists (select 1 from sys.databases
+          where state not in (1, 6) and databasepropertyex(name, 'Collation') is null)
+          throw 50000, 'a database is not open yet', 1;
+      interval: 5s
+      timeout: 10s
+      retries: 30
+      start_period: 20s
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+    restart: unless-stopped
+
+volumes:
+  sqlserver-data:
+
+# Sixteen addresses are enough. Docker would take 65,536, and has none left after some thirty projects.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${SUBNET:-10.214.73.0/28}

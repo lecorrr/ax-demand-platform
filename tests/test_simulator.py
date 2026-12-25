@@ -7,9 +7,10 @@ from typing import Any
 
 import duckdb
 import pytest
-from support import SEED, digests
+from support import SEED, Chain, digests
 
 from axdemand.errors import SimulationError
+from axdemand.simulator.ax_rows import require_fitting
 from axdemand.simulator.chain import Size
 from axdemand.simulator.faults import begin_next_night
 from axdemand.simulator.world import World, build_world
@@ -94,6 +95,17 @@ def test_its_nights_end(tiny_world: World, tmp_path: Path) -> None:
     world.save_state(tiny_world.state().model_copy(update={"night": date(2026, 3, 30)}))
     with pytest.raises(SimulationError, match="the invented chain ends on 2026-03-30"):
         begin_next_night(world)
+
+
+def test_a_text_that_does_not_fit_into_ax_is_refused(chain: Chain) -> None:
+    """The replay would show it, and SQL Server never can."""
+    with chain.platform.world.open_journal(to_change=True) as journal:
+        journal.execute("update j_INVENTLOCATION set INVENTLOCATIONID = 'WAREHOUSE-1'")
+        with pytest.raises(
+            SimulationError, match=r"INVENTLOCATION\.INVENTLOCATIONID holds 10 char"
+        ):
+            require_fitting(journal)
+        require_fitting(journal, MONDAY)
 
 
 def test_a_folder_without_a_chain_says_what_to_do(tmp_path: Path) -> None:

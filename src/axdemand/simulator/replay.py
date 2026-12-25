@@ -1,6 +1,6 @@
 """AX without SQL Server: the journal, read as change tracking would show it.
 
-What it has to keep to is in tests/test_ax_source.py.
+The same tests run against this and against a real SQL Server, see tests/test_ax_source.py.
 """
 
 from collections.abc import Iterator

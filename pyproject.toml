@@ -105,6 +105,9 @@ addopts = [
 pythonpath = ["tests"]
 testpaths = ["tests"]
 filterwarnings = ["error"]
+markers = [
+    "sqlserver: needs a real SQL Server in AXD_TEST_SQLSERVER",
+]
 
 [tool.coverage.run]
 branch = true
