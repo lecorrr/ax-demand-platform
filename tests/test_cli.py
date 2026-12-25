@@ -124,6 +124,14 @@ def test_what_was_built_can_be_explained_and_judged(axd: Axd, built: Chain, tmp_
     assert "sales: 0 of 1,139 units older than a week are on a wrong day" in said
 
 
+def test_the_catalogue_is_up_to_date(axd: Axd, built: Chain, tmp_path: Path) -> None:
+    built.copy_to(tmp_path / "data")
+    assert axd("catalogue", "check") == (
+        0,
+        "every model keeps the rules, and the page and the contract are up to date\n",
+    )
+
+
 def test_the_model_in_use_can_be_changed_by_hand(axd: Axd, chain: Chain) -> None:
     chosen = "the planner's rule alone, chosen by planner"
     code, said = axd("model", "rule", "--who", "planner")

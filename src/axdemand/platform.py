@@ -15,8 +15,8 @@ from typing import Any
 
 from pydantic import SecretStr
 
-from axdemand.catalogue import DatasetContract
-from axdemand.config import Settings
+from axdemand.catalogue import CatalogueFiles, DatasetContract
+from axdemand.config import PROJECT_ROOT, Settings
 from axdemand.contracts import ax_tables
 from axdemand.datasets import (
     DATASET,
@@ -67,6 +67,10 @@ class Platform:
         self.warehouse = Warehouse(settings.dbt_dir, data, settings.days_before_first_snapshot)
         self.incidents = Incidents(data / "incidents.db")
         self.registry = ModelRegistry(settings.mlflow_tracking_uri, data / "mlflow")
+        self.catalogue = CatalogueFiles(
+            contract=settings.dbt_dir / "contracts" / "forecast_dataset.json",
+            page=PROJECT_ROOT / "docs" / "catalogue.md",
+        )
 
     # What time it is, and what the code is ----------------------------------------------------
 
@@ -203,8 +207,7 @@ class Platform:
 
     @cached_property
     def contract(self) -> DatasetContract:
-        path = self.settings.dbt_dir / "contracts" / "forecast_dataset.json"
-        return DatasetContract.load(path)
+        return DatasetContract.load(self.catalogue.contract)
 
     @property
     def dataset(self) -> PublishedDataset:

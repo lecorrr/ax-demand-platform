@@ -1,4 +1,4 @@
-"""The catalogue: the rules every model keeps, and the published contract.
+"""The catalogue: the rules every model keeps, the published contract, and the page people read.
 
 One fact, one grain, one owner. The rules are checked against dbt's own description of the project,
 so a model that breaks one fails `make check` before anybody reviews it.
@@ -40,6 +40,8 @@ class Model:
     columns: tuple[CatalogueColumn, ...]
     tested_grains: tuple[tuple[str, ...], ...]
     never_null: frozenset[str]
+    checks: tuple[str, ...]
+    read_by: tuple[str, ...]
 
 
 def shared_models(manifest: dict[str, Any]) -> list[Model]:
@@ -52,9 +54,10 @@ def shared_models(manifest: dict[str, Any]) -> list[Model]:
         and node["fqn"][1] != "staging"
     ]
     tests = _tests_by_model(manifest)
+    readers = _readers_by_model(manifest)
     order = {"facts": 0, "features": 1}
     nodes.sort(key=lambda node: (order.get(node["fqn"][1], 2), node["name"]))
-    return [_model(node, tests[node["unique_id"]]) for node in nodes]
+    return [_model(node, tests[node["unique_id"]], readers[node["unique_id"]]) for node in nodes]
 
 
 def _tests_by_model(manifest: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
@@ -66,7 +69,15 @@ def _tests_by_model(manifest: dict[str, Any]) -> dict[str, list[dict[str, Any]]]
     return found
 
 
-def _model(node: dict[str, Any], tests: list[dict[str, Any]]) -> Model:
+def _readers_by_model(manifest: dict[str, Any]) -> dict[str, list[str]]:
+    found = defaultdict(list)
+    for exposure in manifest["exposures"].values():
+        for parent in exposure["depends_on"]["nodes"]:
+            found[parent].append(exposure["label"] or exposure["name"])
+    return found
+
+
+def _model(node: dict[str, Any], tests: list[dict[str, Any]], readers: list[str]) -> Model:
     config = node["config"]
     meta = config.get("meta", {})
     generic = [test["test_metadata"] for test in tests if test.get("test_metadata")]
@@ -91,6 +102,8 @@ def _model(node: dict[str, Any], tests: list[dict[str, Any]]) -> Model:
         never_null=frozenset(
             test["kwargs"]["column_name"] for test in generic if test["name"] == "not_null"
         ),
+        checks=tuple(sorted(test["name"] for test in tests if not test.get("test_metadata"))),
+        read_by=tuple(sorted(readers)),
     )
 
 
@@ -161,6 +174,11 @@ class DatasetContract:
         except (OSError, ValueError, KeyError) as error:
             raise CatalogueError(f"{path}: not a readable contract") from error
 
+    def save(self, path: Path) -> None:
+        """Write the contract down, one column a line, so that a review sees what changes."""
+        text = json.dumps({"version": self.version, "tables": self.tables}, indent=2)
+        path.write_text(text + "\n", encoding="utf-8")
+
 
 def published_tables(models: list[Model]) -> dict[str, dict[str, str]]:
     """The tables data science reads, as the project describes them now."""
@@ -169,3 +187,117 @@ def published_tables(models: list[Model]) -> dict[str, dict[str, str]]:
         for model in models
         if model.access == "public"
     }
+
+
+def breaking_changes(agreed: DatasetContract, tables: dict[str, dict[str, str]]) -> list[str]:
+    """What would break somebody who reads the dataset by its contract. New columns do not."""
+    problems = []
+    for name, columns in agreed.tables.items():
+        if name not in tables:
+            problems.append(f"{name} is gone")
+            continue
+        for column, data_type in columns.items():
+            present = tables[name].get(column)
+            if present is None:
+                problems.append(f"{name}.{column} is gone")
+            elif present != data_type:
+                problems.append(f"{name}.{column} was {data_type} and is now {present}")
+    return problems
+
+
+# The page --------------------------------------------------------------------------------------
+
+
+def catalogue_page(models: list[Model], manifest: dict[str, Any], version: int) -> str:
+    """The catalogue as Markdown."""
+    groups = {group["name"]: group["owner"] for group in manifest["groups"].values()}
+    lines = [
+        "# Catalogue",
+        "",
+        "Written by `axd catalogue write` from the dbt project. Change the project, not this page.",
+        "",
+        f"The dataset for data science is at version {version} of its contract"
+        " (`warehouse/contracts/forecast_dataset.json`).",
+        "",
+        "| Model | One row is | Owner |",
+        "| ----- | ---------- | ----- |",
+    ]
+    for model in models:
+        owner = groups[model.owner]["name"]
+        lines.append(f"| [{model.name}](#{model.name}) | {', '.join(model.grain)} | {owner} |")
+    for model in models:
+        owner = groups[model.owner]
+        lines += ["", f"## {model.name}", "", model.description, ""]
+        lines.append(f"- One row is: {', '.join(model.grain)}")
+        lines.append(f"- Owner: {owner['name']}, {owner['email']}")
+        if model.measures:
+            lines.append(f"- Measures defined here and nowhere else: {', '.join(model.measures)}")
+        if model.checks:
+            lines.append(f"- Checks: {', '.join(model.checks)}")
+        if model.read_by:
+            lines.append(f"- Read by: {', '.join(model.read_by)}")
+        lines += ["", "| Column | Type | Meaning |", "| ------ | ---- | ------- |"]
+        lines += [
+            f"| {column.name} | {column.data_type} | {column.description} |"
+            for column in model.columns
+        ]
+    return "\n".join(lines) + "\n"
+
+
+# What the commands do --------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class CatalogueFiles:
+    """Where the agreed contract and the page are kept in the repository."""
+
+    contract: Path
+    page: Path
+
+
+def check_catalogue(manifest: dict[str, Any], files: CatalogueFiles) -> None:
+    """Raise CatalogueError with every rule that is broken and every file that is out of date."""
+    models = shared_models(manifest)
+    owners = [group["name"] for group in manifest["groups"].values()]
+    agreed = DatasetContract.load(files.contract)
+    tables = published_tables(models)
+    problems = broken_rules(models, owners)
+    broken = breaking_changes(agreed, tables)
+    problems += [f"the published contract would break: {change}" for change in broken]
+    if not problems and tables != agreed.tables:
+        problems.append("the published contract has new columns: run `axd catalogue write`")
+    if not problems:
+        page = files.page.read_text(encoding="utf-8") if files.page.is_file() else ""
+        if page != catalogue_page(models, manifest, agreed.version):
+            problems.append(f"{files.page.name} is out of date: run `axd catalogue write`")
+    if problems:
+        raise CatalogueError("\n".join(problems))
+
+
+def write_catalogue(
+    manifest: dict[str, Any], files: CatalogueFiles, *, new_version: bool = False
+) -> int:
+    """Bring the page and the agreed contract up to date. Returns the version of the contract.
+
+    A change that would break readers is refused, unless a new version is asked for.
+    """
+    models = shared_models(manifest)
+    problems = broken_rules(models, [group["name"] for group in manifest["groups"].values()])
+    if problems:
+        raise CatalogueError("\n".join(problems))
+    tables = published_tables(models)
+    version = 1
+    if files.contract.is_file():
+        agreed = DatasetContract.load(files.contract)
+        broken = breaking_changes(agreed, tables)
+        if broken and not new_version:
+            raise CatalogueError(
+                "this would break whoever reads the dataset: " + "; ".join(broken)
+                + ". Keep the columns, or publish a new version with `axd catalogue write"
+                " --new-version`."
+            )  # fmt: skip
+        version = agreed.version + int(new_version)
+    files.contract.parent.mkdir(parents=True, exist_ok=True)
+    DatasetContract(version, tables).save(files.contract)
+    files.page.write_text(catalogue_page(models, manifest, version), encoding="utf-8")
+    return version

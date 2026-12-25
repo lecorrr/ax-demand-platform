@@ -10,6 +10,7 @@ from datetime import date
 from importlib.metadata import version
 from typing import TYPE_CHECKING
 
+from axdemand.catalogue import check_catalogue, write_catalogue
 from axdemand.config import load_settings
 from axdemand.datasets import check_published
 from axdemand.errors import AxDemandError
@@ -183,7 +184,7 @@ def explain(platform: Platform, arguments: Arguments) -> int:
     return 0
 
 
-# Incidents and the model -----------------------------------------------------------------------
+# Incidents, the catalogue and the model --------------------------------------------------------
 
 
 def _print_open_incidents(platform: Platform) -> None:
@@ -230,6 +231,20 @@ def incidents_resolve(platform: Platform, arguments: Arguments) -> int:
     return 0
 
 
+def catalogue_check(platform: Platform, _: Arguments) -> int:
+    check_catalogue(platform.warehouse.manifest, platform.catalogue)
+    print("every model keeps the rules, and the page and the contract are up to date")
+    return 0
+
+
+def catalogue_write(platform: Platform, arguments: Arguments) -> int:
+    version = write_catalogue(
+        platform.warehouse.manifest, platform.catalogue, new_version=arguments.new_version
+    )
+    print(f"wrote {platform.catalogue.page.name}; the dataset's contract is at version {version}")
+    return 0
+
+
 def model_choose(platform: Platform, arguments: Arguments) -> int:
     platform.registry.choose(arguments.version, arguments.who)
     print(f"forecasts are made by {_forecaster(platform)}, until `axd model auto`")
@@ -268,6 +283,11 @@ def _parser() -> argparse.ArgumentParser:
     one.add_argument("item")
     one.add_argument("day", type=date.fromisoformat)
     _add_incidents(commands.add_parser("incidents", help="troubles with the data"))
+    group = commands.add_parser("catalogue", help="the rules of the models, the page, the contract")
+    parts = group.add_subparsers(required=True, metavar="action")
+    _add(parts, "check", catalogue_check, "fail when a rule is broken or a file is out of date")
+    one = _add(parts, "write", catalogue_write, "bring the page and the contract up to date")
+    one.add_argument("--new-version", action="store_true", help="allow a breaking change")
     group = commands.add_parser("model", help="which model makes the forecast")
     parts = group.add_subparsers(required=True, metavar="action")
     one = _add(parts, "use", model_choose, "go back to a version, and stay with it")
