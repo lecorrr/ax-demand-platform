@@ -7,6 +7,9 @@ import pytest
 from support import Chain
 
 from axdemand.errors import WarehouseError
+from axdemand.simulator import judge
+
+# Beside the truth ------------------------------------------------------------------------------
 
 
 def test_every_shipment_is_known_as_the_carrier_last_told_it(built: Chain) -> None:
@@ -20,6 +23,12 @@ def test_every_shipment_is_known_as_the_carrier_last_told_it(built: Chain) -> No
     )
     assert len(known) == len(told) > 20
     assert set(known) == told
+
+
+def test_every_unit_is_sold_on_the_day_it_was_bought(built: Chain) -> None:
+    ((units, different),) = built.rows(judge.SALES)
+    assert units > 1000
+    assert different == 0
 
 
 def test_reading_while_the_warehouse_is_built_is_an_error_and_not_a_crash(chain: Chain) -> None:

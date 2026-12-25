@@ -120,6 +120,43 @@ qualify row_number() over (partition by rec_id order by known_to desc) = 1
 {% endmacro %}
 
 
+{#
+  Joins versions that follow each other and say the same: an order that is collected, or a receipt
+  whose statement is posted, moved no goods. `last_known` is a column of the newest of them.
+#}
+{% macro merge_versions(relation, key, content, last_known) %}
+select
+    {{ key }},
+    {% for column in content %}
+    {{ column }},
+    {% endfor %}
+    max({{ last_known }}) as {{ last_known }},
+    min(known_from) as known_from,
+    max(known_to) as known_to
+from (
+    select
+        *,
+        sum(starts_version) over (
+            partition by {{ key }} order by known_from rows unbounded preceding
+        ) as version
+    from (
+        select
+            *,
+            case
+                when lag(known_to) over history is distinct from known_from then 1
+                {% for column in content %}
+                when {{ column }} is distinct from lag({{ column }}) over history then 1
+                {% endfor %}
+                else 0
+            end as starts_version
+        from {{ relation }}
+        window history as (partition by {{ key }} order by known_from)
+    ) as compared
+) as numbered
+group by {{ key }}, version, {{ content | join(', ') }}
+{% endmacro %}
+
+
 {# The date that stands for "still". A null would need a case of its own in every comparison. #}
 {% macro forever() -%}
   date '9999-12-31'

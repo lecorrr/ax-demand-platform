@@ -1,0 +1,5 @@
+models:
+  - name: int_sale_versions
+    description: What customers bought and brought back, line by line, as each night knew it.
+  - name: int_nights
+    description: The night the facts are worked out for, and how far back it looks.

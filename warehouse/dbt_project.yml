@@ -25,6 +25,13 @@ models:
       +materialized: table
       +group: demand_data
       +access: protected
+    movements:
+      +materialized: table
+      +group: demand_data
+      +access: private
+    facts:
+      +materialized: table
+      +access: protected
 
 data_tests:
   axdemand:

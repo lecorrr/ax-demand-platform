@@ -1,0 +1,51 @@
+# Every model here says what one row is (`grain`), what it measures (`measures`) and who answers for
+# it (`group`).
+anchors:
+  - &location_id
+    name: location_id
+    description: The store or warehouse, by its AX warehouse code.
+    data_type: string
+    data_tests: [not_null]
+  - &item_id
+    name: item_id
+    description: The item, by its AX item number in upper case.
+    data_type: string
+    data_tests: [not_null]
+  - &business_day
+    name: business_day
+    description: A day of trade in Kyiv time.
+    data_type: date
+    data_tests: [not_null]
+
+models:
+  - name: fct_sales_daily
+    description: >
+      Units sold of an item in a store on a business day, tills and web orders together. A web order
+      counts on the day it is placed. Cancelled orders and voided lines do not count. As known last
+      night.
+    config:
+      group: demand_data
+      contract: {enforced: true}
+      meta:
+        fact: daily sales
+        grain: [location_id, item_id, business_day]
+        measures: [units_sold, web_units_sold, units_returned, net_sales_uah]
+    data_tests:
+      - one_row_per:
+          arguments: {columns: [location_id, item_id, business_day]}
+    columns:
+      - *location_id
+      - *item_id
+      - *business_day
+      - name: units_sold
+        description: Units sold at the tills and on the web. Returns are not taken off.
+        data_type: bigint
+      - name: web_units_sold
+        description: The part of units_sold that was ordered on the web.
+        data_type: bigint
+      - name: units_returned
+        description: Units brought back to the tills that day, whenever they were bought.
+        data_type: bigint
+      - name: net_sales_uah
+        description: Sales without VAT, returns taken off, in hryvnias.
+        data_type: numeric(18, 2)
