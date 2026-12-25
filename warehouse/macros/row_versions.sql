@@ -118,3 +118,9 @@ where images_after = 1
 {% macro is_current(versions) -%}
   {{ versions }}.known_to = {{ forever() }}
 {%- endmacro %}
+
+
+{# The condition that two versions were known at the same time on at least one night. #}
+{% macro known_together(one, other) -%}
+  {{ one }}.known_from < {{ other }}.known_to and {{ other }}.known_from < {{ one }}.known_to
+{%- endmacro %}

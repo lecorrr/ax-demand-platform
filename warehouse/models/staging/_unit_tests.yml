@@ -39,6 +39,37 @@ unit_tests:
         - {statement_id: B, location_id: S001, posted_on: 2026-01-06, known_from: 2026-01-07, known_to: 9999-12-31}
         - {statement_id: C, location_id: S002, posted_on: null, known_from: 2026-01-06, known_to: 2026-01-08}
 
+  - name: a_row_missing_from_a_whole_read_is_gone
+    model: stg_ax__prices
+    description: A gets dearer on the 7th. B is missing on the 6th and back on the 7th.
+    given:
+      - input: source('ax', 'landed_tables')
+        format: sql
+        rows: |
+          select 'PRICEDISCTABLE' as table_name, 'full' as mode, date '2026-01-05' as _night
+          union all select 'PRICEDISCTABLE', 'full', date '2026-01-06'
+          union all select 'PRICEDISCTABLE', 'full', date '2026-01-07'
+      - input: source('ax', 'PRICEDISCTABLE')
+        format: sql
+        rows: |
+          select
+              RECID, ITEMRELATION, AMOUNT, _night, 'F' as _op,
+              4 as RELATION, 0 as ITEMCODE, 2 as ACCOUNTCODE, 'UAH' as CURRENCY,
+              timestamp '1900-01-01' as FROMDATE, timestamp '1900-01-01' as TODATE
+          from (
+              select 1 as RECID, 'A' as ITEMRELATION, 100 as AMOUNT, date '2026-01-05' as _night
+              union all select 1, 'A', 100, date '2026-01-06'
+              union all select 1, 'A', 120, date '2026-01-07'
+              union all select 2, 'B', 50, date '2026-01-05'
+              union all select 2, 'B', 50, date '2026-01-07'
+          ) as landed
+    expect:
+      rows:
+        - {item_id: A, list_price_uah: 100, known_from: 1900-01-01, known_to: 2026-01-07}
+        - {item_id: A, list_price_uah: 120, known_from: 2026-01-07, known_to: 9999-12-31}
+        - {item_id: B, list_price_uah: 50, known_from: 1900-01-01, known_to: 2026-01-06}
+        - {item_id: B, list_price_uah: 50, known_from: 2026-01-07, known_to: 9999-12-31}
+
   - name: a_whole_read_after_lost_changes_carries_on
     model: stg_ax__statements
     description: >

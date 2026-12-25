@@ -1,6 +1,14 @@
 models:
+  - name: stg_ax__items
+    description: Items and the buyer group each belongs to, with the nights each version was known.
   - name: stg_ax__places
     description: Where stock can be, a warehouse and a bin in it, and whether goods there are for sale.
+  - name: stg_ax__listings
+    description: Which store should carry which item, from when to when, with the nights this was known.
+  - name: stg_ax__prices
+    description: List prices with their periods.
+  - name: stg_ax__promotions
+    description: Planned and past price cuts, with the nights each was known.
   - name: stg_ax__statements
     description: Store statements and the day each was posted.
   - name: stg_carrier__shipments
