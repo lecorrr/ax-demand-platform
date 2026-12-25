@@ -2,7 +2,9 @@
 
     published/forecast_dataset/v1/2026-11-02/demand_features.parquet ... manifest.json
 
-A folder appears complete or not at all and never changes afterwards.
+A folder appears complete or not at all and never changes afterwards. The features of a snapshot are
+a promise as well: whichever later folder they are read from, they are the same. Before publishing,
+every snapshot is compared with what was published before, and a difference refuses the lot.
 """
 
 import hashlib
@@ -12,16 +14,21 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 
+import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from axdemand.catalogue import DatasetContract
 from axdemand.errors import DatasetError
 from axdemand.folders import folder_lock, new_folder, sha256_of
+from axdemand.warehouse import Warehouse
 
 log = logging.getLogger(__name__)
 
 PUBLISHING_TIMEOUT_S = 600
+
+DATASET = "forecast_dataset"
 
 
 class PublishedTable(BaseModel):
@@ -33,6 +40,8 @@ class PublishedTable(BaseModel):
     rows: int
     sha256: str
     columns: list[str]
+    # For a table whose rows describe snapshots: a digest of each snapshot's rows in these columns.
+    snapshots: dict[str, str] = {}
 
 
 class PublishedManifest(BaseModel):
@@ -111,16 +120,24 @@ class PublishedDataset:
         return pq.read_table(path, partitioning=None)
 
     def publish(
-        self, as_of: date, tables: dict[str, pa.Table], provenance: Provenance
+        self,
+        as_of: date,
+        tables: dict[str, pa.Table],
+        provenance: Provenance,
+        snapshots: dict[str, dict[str, str]] | None = None,
     ) -> PublishedManifest:
         """Write a folder and put it in its place. A date that is published stays as it is."""
         with folder_lock(self.folder, wait_s=PUBLISHING_TIMEOUT_S):
             if as_of in self.dates():
                 return self.manifest(as_of)
-            return self._write(as_of, tables, provenance)
+            return self._write(as_of, tables, provenance, snapshots or {})
 
     def _write(
-        self, as_of: date, tables: dict[str, pa.Table], provenance: Provenance
+        self,
+        as_of: date,
+        tables: dict[str, pa.Table],
+        provenance: Provenance,
+        snapshots: dict[str, dict[str, str]],
     ) -> PublishedManifest:
         with new_folder(self.folder_of(as_of)) as folder:
             entries = {}
@@ -132,6 +149,7 @@ class PublishedDataset:
                     rows=table.num_rows,
                     sha256=sha256_of(path),
                     columns=table.column_names,
+                    snapshots=snapshots.get(name, {}),
                 )
             manifest = PublishedManifest(
                 name=self.name,
@@ -145,6 +163,90 @@ class PublishedDataset:
             (folder / "manifest.json").write_text(text + "\n", encoding="utf-8")
         log.info("published %s v%d as of %s", self.name, self.version, as_of)
         return manifest
+
+
+def publish_forecast_dataset(
+    warehouse: Warehouse, contract: DatasetContract, root: Path, provenance: Provenance
+) -> PublishedManifest:
+    """Publish what the warehouse knows as the dataset of its newest snapshot."""
+    published = PublishedDataset(root, DATASET, contract.version)
+    with warehouse.read() as connection:
+        as_of = _newest_snapshot(connection)
+        if as_of in published.dates():
+            return published.manifest(as_of)
+        _require_unchanged(connection, published)
+        snapshots = {
+            name: _snapshot_digests(connection, name, list(columns))
+            for name, columns in contract.tables.items()
+            if "as_of" in columns
+        }
+        tables = {
+            name: connection.sql(_ordered(name, columns)).to_arrow_table()
+            for name, columns in contract.tables.items()
+        }
+    empty = sorted(name for name, table in tables.items() if not table.num_rows)
+    if empty:
+        raise DatasetError(f"nothing to publish in {', '.join(empty)}")
+    return published.publish(as_of, tables, provenance, snapshots)
+
+
+def _newest_snapshot(connection: duckdb.DuckDBPyConnection) -> date:
+    row = connection.execute("select max(as_of) from demand_features").fetchone()
+    if row is None or row[0] is None:
+        raise DatasetError(
+            "there is no snapshot yet: features need more history"
+            " (AXD_DAYS_BEFORE_FIRST_SNAPSHOT) behind the first one"
+        )
+    found: date = row[0]
+    return found
+
+
+def _ordered(table: str, columns: dict[str, str]) -> str:
+    """The table in a fixed order, so that the same rows always make the same file."""
+    names = ", ".join(columns)
+    # Names come from the agreed contract, which is part of this repository.
+    return f"select {names} from {table} order by all"  # noqa: S608
+
+
+def _snapshot_digests(
+    connection: duckdb.DuckDBPyConnection, table: str, columns: list[str]
+) -> dict[str, str]:
+    """One digest of the rows of each snapshot, whatever order they are stored in."""
+    row_text = ", ".join(f"coalesce(cast({name} as varchar), '')" for name in columns)
+    rows = connection.execute(
+        f"""
+        select as_of, md5(string_agg(digest, '' order by digest))
+        from (select as_of, md5(concat_ws('|', {row_text})) as digest from {table})
+        group by as_of
+        order by as_of
+        """  # noqa: S608
+    ).fetchall()
+    return {as_of.isoformat(): digest for as_of, digest in rows}
+
+
+def _require_unchanged(connection: duckdb.DuckDBPyConnection, published: PublishedDataset) -> None:
+    """Refuse when a snapshot is not what somebody has already trained on.
+
+    It is compared in the columns it was published with, so a new column changes nothing.
+    """
+    dates = published.dates()
+    if not dates:
+        return
+    changed = []
+    for name, table in published.manifest(dates[-1]).tables.items():
+        if table.snapshots:
+            digests = _snapshot_digests(connection, name, table.columns)
+            changed += [
+                f"{name} of {as_of}"
+                for as_of, digest in table.snapshots.items()
+                if digests.get(as_of) != digest
+            ]
+    if changed:
+        raise DatasetError(
+            f"{len(changed)} published snapshots would change: {', '.join(changed[:5])}. A model"
+            " trained on them could not be explained any more. Find out why; if a definition was"
+            " changed on purpose, publish a new version."
+        )
 
 
 def check_published(dataset: PublishedDataset) -> int:

@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "tables": {
+    "calendar_weeks": {
+      "week_start": "date",
+      "black_friday_days": "bigint",
+      "december_gift_days": "bigint"
+    },
+    "demand_features": {
+      "as_of": "date",
+      "location_id": "string",
+      "item_id": "string",
+      "category_id": "string",
+      "is_recorded": "boolean",
+      "days_listed": "bigint",
+      "units_1w": "bigint",
+      "available_days_1w": "bigint",
+      "units_4w": "bigint",
+      "available_days_4w": "bigint",
+      "units_13w": "bigint",
+      "available_days_13w": "bigint",
+      "units_52w": "bigint",
+      "available_days_52w": "bigint",
+      "unreported_days_1w": "bigint",
+      "item_units_4w": "bigint",
+      "item_available_days_4w": "bigint",
+      "item_units_52w": "bigint",
+      "item_available_days_52w": "bigint",
+      "promotion_days_4w": "bigint",
+      "stock_units": "bigint",
+      "list_price_uah": "numeric(18, 2)"
+    },
+    "demand_season": {
+      "as_of": "date",
+      "category_id": "string",
+      "week_start": "date",
+      "category_units_sold": "bigint",
+      "category_available_days": "bigint"
+    },
+    "demand_targets": {
+      "location_id": "string",
+      "item_id": "string",
+      "week_start": "date",
+      "listed_days": "bigint",
+      "available_days": "bigint",
+      "sold_out_days": "bigint",
+      "unreported_days": "bigint",
+      "weekly_units_sold": "bigint",
+      "settled_on": "date"
+    },
+    "promotion_plan": {
+      "as_of": "date",
+      "item_id": "string",
+      "week_start": "date",
+      "promotion_days": "bigint",
+      "planned_discount_percent": "numeric(18, 2)"
+    }
+  }
+}

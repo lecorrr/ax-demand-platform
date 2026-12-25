@@ -1,13 +1,17 @@
-"""The catalogue: the rules every model keeps.
+"""The catalogue: the rules every model keeps, and the published contract.
 
 One fact, one grain, one owner. The rules are checked against dbt's own description of the project,
 so a model that breaks one fails `make check` before anybody reviews it.
 """
 
+import json
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
+
+from axdemand.errors import CatalogueError
 
 GRAIN_TEST = "one_row_per"
 
@@ -136,3 +140,32 @@ def _shared_twice(kind: str, named: dict[str, list[str]]) -> Iterator[str]:
     for name, models in sorted(homes.items()):
         if len(models) > 1:
             yield f"the {kind} `{name}` has more than one home: {', '.join(sorted(models))}"
+
+
+# The published contract -----------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class DatasetContract:
+    """What data science was promised: the version, and the tables with their columns and types."""
+
+    version: int
+    tables: dict[str, dict[str, str]]
+
+    @classmethod
+    def load(cls, path: Path) -> "DatasetContract":
+        """The contract as it was last agreed."""
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            return cls(version=int(raw["version"]), tables=dict(raw["tables"]))
+        except (OSError, ValueError, KeyError) as error:
+            raise CatalogueError(f"{path}: not a readable contract") from error
+
+
+def published_tables(models: list[Model]) -> dict[str, dict[str, str]]:
+    """The tables data science reads, as the project describes them now."""
+    return {
+        model.name: {column.name: column.data_type for column in model.columns}
+        for model in models
+        if model.access == "public"
+    }

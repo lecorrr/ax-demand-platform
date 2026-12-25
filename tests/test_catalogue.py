@@ -1,17 +1,21 @@
 """The catalogue's rules: each is broken once here, and the project itself keeps them all."""
 
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import pytest
-from support import Chain
+from support import Chain, project_file
 
 from axdemand.catalogue import (
     CatalogueColumn,
+    DatasetContract,
     Model,
     broken_rules,
+    published_tables,
     shared_models,
 )
+from axdemand.errors import CatalogueError
 
 OWNERS = ["demand_data", "supply_chain"]
 SALES = Model(
@@ -73,6 +77,18 @@ def test_a_fact_and_a_measure_have_one_home_each() -> None:
     ]
 
 
+# The published contract ------------------------------------------------------------------------
+
+
+def test_a_contract_that_cannot_be_read_is_named(tmp_path: Path) -> None:
+    path = tmp_path / "forecast_dataset.json"
+    with pytest.raises(CatalogueError, match=r"forecast_dataset\.json: not a readable contract"):
+        DatasetContract.load(path)
+    path.write_text('{"tables": {}}', encoding="utf-8")
+    with pytest.raises(CatalogueError, match="not a readable contract"):
+        DatasetContract.load(path)
+
+
 # The project itself ----------------------------------------------------------------------------
 
 
@@ -81,3 +97,8 @@ def test_the_project_keeps_its_own_rules(built: Chain) -> None:
     models = shared_models(manifest)
     assert broken_rules(models, [group["name"] for group in manifest["groups"].values()]) == []
     assert len(models) >= 14
+
+
+def test_what_is_published_is_what_was_agreed(built: Chain) -> None:
+    agreed = DatasetContract.load(project_file("warehouse", "contracts", "forecast_dataset.json"))
+    assert published_tables(shared_models(built.platform.warehouse.manifest)) == agreed.tables
