@@ -159,6 +159,18 @@ class Incidents:
         ]
         return incident, events
 
+    def acknowledge(self, number: int, night: date, who: str, note: str) -> None:
+        """Somebody looks into it. The incident stays open, and still blocks if it is critical."""
+        with self._change() as connection:
+            _require_open(_one(connection, number))
+            _write(connection, number, Event(night, "acknowledged", who, note))
+
+    def resolve(self, number: int, night: date, who: str, note: str) -> None:
+        """Close it by hand, with the reason. If the check fails again, it comes back."""
+        with self._change() as connection:
+            _require_open(_one(connection, number))
+            _resolve(connection, number, night, who, note)
+
 
 def _migrate(connection: sqlite3.Connection) -> None:
     """Bring the file's schema up to date. Two processes that start together do not both do it."""
@@ -219,6 +231,13 @@ def _one(connection: sqlite3.Connection, number: int) -> Incident:
     if not found:
         raise QualityError(f"there is no incident {number}")
     return found[0]
+
+
+def _require_open(incident: Incident) -> None:
+    if not incident.is_open:
+        raise QualityError(
+            f"incident {incident.id} was already resolved on {incident.resolved_night}"
+        )
 
 
 def _resolve(connection: sqlite3.Connection, number: int, night: date, who: str, note: str) -> None:

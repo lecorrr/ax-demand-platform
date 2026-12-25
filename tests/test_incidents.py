@@ -104,6 +104,28 @@ def test_open_incidents_begin_with_the_critical_and_all_of_them_with_the_newest(
     assert [incident.id for incident in book.all()] == [3, 2, 1]
 
 
+def test_somebody_says_that_they_look_into_it_and_it_stays_open(book: Incidents) -> None:
+    book.record(MONDAY, [FAILED])
+    book.acknowledge(1, MONDAY, "olena", "asked the back office")
+    incident, events = book.get(1)
+    assert incident.is_open
+    assert (events[-1].kind, events[-1].who, events[-1].note) == (
+        "acknowledged",
+        "olena",
+        "asked the back office",
+    )
+
+
+def test_an_incident_is_closed_by_hand_once(book: Incidents) -> None:
+    book.record(MONDAY, [FAILED])
+    book.resolve(1, MONDAY, "olena", "the check was wrong")
+    assert book.open() == []
+    with pytest.raises(QualityError, match="incident 1 was already resolved on 2026-03-02"):
+        book.resolve(1, MONDAY, "olena", "again")
+    with pytest.raises(QualityError, match="incident 1 was already resolved on 2026-03-02"):
+        book.acknowledge(1, MONDAY, "olena", "again")
+
+
 def test_a_number_nobody_has_given_is_an_error(book: Incidents) -> None:
     with pytest.raises(QualityError, match="there is no incident 7"):
         book.get(7)
