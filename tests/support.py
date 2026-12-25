@@ -45,10 +45,11 @@ class Chain:
         self.platform.land_ax(self.platform.night)
         self.platform.land_carrier(self.platform.night)
 
-    def next_night(self, fault: str | None = None) -> None:
-        """Let a day pass, with a fault if one is named, and land it."""
-        begin_next_night(self.platform.world, fault)
+    def next_night(self, fault: str | None = None) -> str | None:
+        """Let a day pass, land it, and return what went wrong in the chain."""
+        happened = begin_next_night(self.platform.world, fault)
         self.land()
+        return happened
 
     def land_until(self, last: date) -> None:
         """Land every night up to and including this one."""

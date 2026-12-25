@@ -169,7 +169,9 @@ def served(chain: Chain) -> Ax:
 def test_the_replay_shows_what_sql_server_shows(served: Ax, chain: Chain) -> None:
     """On the first night, on an ordinary one, and with every trouble the chain can have."""
     replay = ReplayAx(served.world, chain.platform.clock)
-    for number, fault in enumerate((None, None, None, *FAULTS)):
+    # A code can be wrong on a night with purchases or transfers, and the fourth is one.
+    others = sorted(FAULTS.keys() - {"unknown-code"})
+    for number, fault in enumerate((None, None, None, "unknown-code", *others)):
         if number:
             served.next_night(fault)
         with served.source.snapshot() as real, replay.snapshot() as fake:

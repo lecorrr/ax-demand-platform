@@ -21,6 +21,9 @@ create macro rec_version(op, id, moment) as
 create macro amount(number) as cast(number as decimal(32, 16));
 create macro spread(share, a, b, c) as hash(a, b, c) % 1000 < share * 1000;
 
+-- Not from AX: the nights that began with a trouble, see faults.py.
+create table troubles (night date primary key, fault varchar not null, what varchar not null);
+
 -- Prices -------------------------------------------------------------------------------------
 
 create table price_day as

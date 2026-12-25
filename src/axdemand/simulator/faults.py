@@ -1,31 +1,236 @@
-"""Troubles for the invented chain. Each begins with a night and ends with it."""
+"""Troubles for the invented chain. Each happens in AX or at the carrier before a landing.
+
+They change the journal, so the replay and the SQL Server stand-in show the same trouble. What the
+platform should make of each one is checked in tests/test_faults.py.
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import date, timedelta
+
+import duckdb
 
 from axdemand.errors import SimulationError
+from axdemand.simulator.ax_rows import require_fitting
 from axdemand.simulator.sqlserver import AxStandIn
 from axdemand.simulator.world import World
 
-FAULTS = ("carrier-down", "lost-changes")
+# After this many nights somebody in the back office has found and undone what was wrong.
+NIGHTS_UNTIL_REPAIRED = 2
+STATEMENT_ORDERS = 0  # InventTransType: a sales order, which is how a till statement is posted
+PRODUCTION = 2
+
+Journal = duckdb.DuckDBPyConnection
+
+
+@dataclass(frozen=True)
+class Fault:
+    """A trouble: what it is, and how it gets into the journal. Returns what was done."""
+
+    about: str
+    happen: Callable[[Journal, date], str]
+
+
+@dataclass(frozen=True)
+class Trouble:
+    """A fault that has happened, and what it did."""
+
+    fault: str
+    what: str
 
 
 def begin_next_night(
     world: World, fault: str | None = None, stand_in: AxStandIn | None = None
-) -> None:
-    """Let a day pass in the chain, with a fault if one is named.
+) -> str | None:
+    """Let a day pass in the chain, with a fault if one is named. Returns what went wrong.
 
-    A night begins in SQL Server first and then in the chain's own state. When a process is killed
-    between the two, the next call finishes the night.
+    A night begins in three places: the journal, SQL Server and the chain's own state. When a
+    process is killed on the way, the next call finishes the night, with the fault it began with.
     """
     if fault is not None and fault not in FAULTS:
         raise SimulationError(f"no fault {fault!r}: choose from {', '.join(FAULTS)}")
     night = world.next_night()
+    trouble = _begun(world, night)
+    if trouble is None and fault is not None:
+        trouble = _let_happen(world, night, fault)
+    name = trouble.fault if trouble else None
     state = world.state().model_copy(
         update={
             "night": night,
-            "carrier_is_down": fault == "carrier-down",
-            "changes_are_lost": fault == "lost-changes",
+            "carrier_is_down": name == "carrier-down",
+            "changes_are_lost": name == "lost-changes",
         }
     )
     if stand_in is not None:
         with world.open_journal() as journal:
             stand_in.advance(journal, night, changes_are_lost=state.changes_are_lost)
     world.save_state(state)
+    return trouble.what if trouble else None
+
+
+def _begun(world: World, night: date) -> Trouble | None:
+    """The trouble a night has begun with, when somebody was killed while beginning it."""
+    with world.open_journal() as journal:
+        row = journal.execute(
+            "select fault, what from troubles where night = ?", [night]
+        ).fetchone()
+    return Trouble(*row) if row else None
+
+
+def _let_happen(world: World, night: date, fault: str) -> Trouble:
+    """Change the journal and write down that it was, both or neither."""
+    with world.open_journal(to_change=True) as journal:
+        journal.execute("begin")
+        trouble = Trouble(fault, FAULTS[fault].happen(journal, night))
+        require_fitting(journal, night)
+        journal.execute(
+            "insert into troubles values (?, ?, ?)", [night, trouble.fault, trouble.what]
+        )
+        journal.execute("commit")
+    return trouble
+
+
+def _drift_balance(journal: Journal, night: date) -> str:
+    """AX's balance is off while its ledger is right. It happens when an update is cut short."""
+    row = journal.execute(
+        """
+        select RECID, ITEMID, INVENTDIMID
+        from j_INVENTSUM
+        where night < $night
+        qualify row_number() over (partition by RECID order by night desc) = 1
+            and PHYSICALINVENT >= 5
+        order by RECID
+        limit 1
+        """,
+        {"night": night},
+    ).fetchall()
+    if not row:
+        raise SimulationError("no balance is large enough to drift")
+    number, item, dimension = row[0]
+    journal.execute("create or replace temp table shift as select ? as RECID, 3 as units", [number])
+    _shift_balances(journal, night)
+    return f"InventSum has 3 units of {item} at {dimension} more than the ledger, for two nights"
+
+
+def _shift_balances(journal: Journal, night: date) -> None:
+    """Add the units in the temp table `shift` to its balances until somebody repairs them."""
+    repaired = night + timedelta(days=NIGHTS_UNTIL_REPAIRED)
+    for at, minute in ((night, 30), (repaired, 30)):
+        # The balance as it is anyway, written again, so that there is a row to change or to repair.
+        journal.execute(
+            """
+            insert into j_INVENTSUM by name
+            select b.* replace (
+                $at as night, 'U' as op, b.RECVERSION + 1 as RECVERSION,
+                $at + interval 2 hour + to_minutes($minute) as moment
+            )
+            from j_INVENTSUM as b
+            inner join shift as s on s.RECID = b.RECID
+            where b.night <= $at
+            qualify
+                row_number() over (partition by b.RECID order by b.night desc, b.moment desc) = 1
+            """,
+            {"at": at, "minute": minute},
+        )
+    journal.execute(
+        """
+        update j_INVENTSUM as b
+        set RECEIVED = b.RECEIVED + s.units, PHYSICALINVENT = b.PHYSICALINVENT + s.units
+        from shift as s
+        where s.RECID = b.RECID and b.night >= $night and b.night < $repaired
+        """,
+        {"night": night, "repaired": repaired},
+    )
+
+
+def _post_twice(journal: Journal, night: date) -> str:
+    """A till statement is posted a second time, and reversed when somebody notices."""
+    row = journal.execute(
+        """
+        select o.REFERENCEID, count(*), -sum(t.QTY)
+        from j_INVENTTRANSORIGIN as o
+        inner join j_INVENTTRANS as t on t.INVENTTRANSORIGIN = o.RECID and t.night = o.night
+        where o.night = $night and o.REFERENCECATEGORY = $sales and o.REFERENCEID like 'SO-%'
+        group by o.REFERENCEID
+        order by -sum(t.QTY) desc, o.REFERENCEID
+        limit 1
+        """,
+        {"night": night, "sales": STATEMENT_ORDERS},
+    ).fetchall()
+    if not row:
+        raise SimulationError(
+            f"no till statement is posted on {night}, so none can be posted twice"
+        )
+    order, lines, units = row[0]
+    # The copy hangs on the same lots, as it does in AX when a posting is repeated.
+    journal.execute(
+        """
+        create or replace temp table copied as
+        select t.*
+        from j_INVENTTRANS as t
+        inner join j_INVENTTRANSORIGIN as o on o.RECID = t.INVENTTRANSORIGIN
+        where t.night = $night and o.night = $night and o.REFERENCEID = $order
+        """,
+        {"night": night, "order": order},
+    )
+    repaired = night + timedelta(days=NIGHTS_UNTIL_REPAIRED)
+    for at, sign in ((night, 1), (repaired, -1)):
+        journal.execute(
+            """
+            insert into j_INVENTTRANS by name
+            select * replace (
+                $at as night, 'I' as op, $at + interval 1 hour as moment, QTY * $sign as QTY,
+                (select max(RECID) from j_INVENTTRANS) + row_number() over (order by RECID)
+                    as RECID,
+                if($sign = 1, STATUSISSUE, 0) as STATUSISSUE,
+                if($sign = 1, 0, STATUSISSUE) as STATUSRECEIPT
+            )
+            from copied
+            """,
+            {"at": at, "sign": sign},
+        )
+    journal.execute(
+        """
+        create or replace temp table shift as
+        select b.RECID, c.units
+        from (select ITEMID, INVENTDIMID, sum(QTY) as units from copied group by all) as c
+        inner join (select distinct RECID, ITEMID, INVENTDIMID from j_INVENTSUM) as b
+            using (ITEMID, INVENTDIMID)
+        """
+    )
+    _shift_balances(journal, night)
+    return f"{order} is posted twice: {lines} lines, {units:.0f} units, reversed in two nights"
+
+
+def _use_unknown_code(journal: Journal, night: date) -> str:
+    """The chain starts to assemble sets, so a kind of movement turns up that nobody planned for."""
+    row = journal.execute(
+        "select min(RECID) from j_INVENTTRANSORIGIN where night = ? and REFERENCECATEGORY <> ?",
+        [night, STATEMENT_ORDERS],
+    ).fetchall()
+    if row[0][0] is None:
+        raise SimulationError(f"nothing but sales is posted on {night}, so no code is changed")
+    journal.execute(
+        "update j_INVENTTRANSORIGIN set REFERENCECATEGORY = ? where RECID = ?",
+        [PRODUCTION, row[0][0]],
+    )
+    return f"a movement has reference category {PRODUCTION}, production, which has no meaning yet"
+
+
+def _nothing_in_ax(said: str) -> Callable[[Journal, date], str]:
+    """A fault that is not in the rows of AX: the world's state carries it."""
+    return lambda _journal, _night: said
+
+
+FAULTS = {
+    "balance-drift": Fault("InventSum disagrees with the ledger for two nights", _drift_balance),
+    "double-posting": Fault("a till statement is posted twice, then reversed", _post_twice),
+    "unknown-code": Fault("a movement has a type nobody has given a meaning", _use_unknown_code),
+    "lost-changes": Fault(
+        "SQL Server has dropped the history of changes since the last landing",
+        _nothing_in_ax("the changes since the last landing are gone"),
+    ),
+    "carrier-down": Fault(
+        "the carrier answers 503 all night", _nothing_in_ax("the carrier does not answer")
+    ),
+}
