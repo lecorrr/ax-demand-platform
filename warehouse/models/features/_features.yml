@@ -62,7 +62,7 @@ models:
       - *location_id
       - *item_id
       - name: category_id
-        description: The item's buyer group.
+        description: The item's buyer group on that morning. Items move to another one.
         data_type: string
       - name: is_recorded
         description: >
@@ -172,7 +172,7 @@ models:
     columns:
       - *as_of
       - name: category_id
-        description: The buyer group.
+        description: The buyer group, with the items that were in it on that morning.
         data_type: string
         data_tests: [not_null]
       - *week_start

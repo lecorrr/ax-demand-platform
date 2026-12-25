@@ -214,7 +214,7 @@ What was known about each listed series on the morning of a snapshot. Snapshots 
 | as_of | date | The morning the row describes. Nothing learnt later is in it. |
 | location_id | string | The store, by its AX warehouse code. |
 | item_id | string | The item, by its AX item number in upper case. |
-| category_id | string | The item's buyer group. |
+| category_id | string | The item's buyer group on that morning. Items move to another one. |
 | is_recorded | boolean | False for snapshots older than the first landing. What was known then is worked out from AX's own dates, and is right except for papers posted late. |
 | days_listed | bigint | Days since the store was first to carry the item. |
 | units_1w | bigint | Units sold in the 7 days before. |
@@ -246,7 +246,7 @@ How each category sold through the 52 weeks before a snapshot, as known then.
 | Column | Type | Meaning |
 | ------ | ---- | ------- |
 | as_of | date | The morning the row describes. Nothing learnt later is in it. |
-| category_id | string | The buyer group. |
+| category_id | string | The buyer group, with the items that were in it on that morning. |
 | week_start | date | The Monday a week starts on. |
 | category_units_sold | bigint | Units sold in all stores in the week. |
 | category_available_days | bigint | Days on which an item of the category could be bought in a store, added up. |

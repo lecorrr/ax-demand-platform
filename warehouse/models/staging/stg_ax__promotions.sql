@@ -30,8 +30,9 @@ select
     {{ money('lines.DISCOUNTPERCENTORVALUE') }} as discount_percent,
     cast(offers.VALIDFROM as date) as first_day,
     cast(offers.VALIDTO as date) as last_day,
-    greatest(offers.known_from, lines.known_from, members.known_from) as known_from,
-    least(offers.known_to, lines.known_to, members.known_to) as known_to
+    greatest(offers.known_from, lines.known_from, members.known_from, items.known_from)
+        as known_from,
+    least(offers.known_to, lines.known_to, members.known_to, items.known_to) as known_to
 from offers
 inner join lines
     on {{ code('offers.OFFERID') }} = {{ code('lines.OFFERID') }}
@@ -40,8 +41,11 @@ inner join members
     on lines.RETAILGROUPMEMBERLINE = members.rec_id
     and {{ known_together('offers', 'members') }}
     and {{ known_together('lines', 'members') }}
+-- An offer can be there before its product is an item of this company.
 inner join {{ ref('stg_ax__items') }} as items
     on members.PRODUCT = items.product_id
-    and {{ is_current('items') }}
+    and {{ known_together('offers', 'items') }}
+    and {{ known_together('lines', 'items') }}
+    and {{ known_together('members', 'items') }}
 -- An enabled offer (1) that takes a percentage off (2).
 where offers.STATUS = 1 and offers.PERIODICDISCOUNTTYPE = 2

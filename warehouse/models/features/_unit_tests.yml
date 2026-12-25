@@ -58,12 +58,12 @@ unit_tests:
           - {location_id: S1, item_id: C, is_exclusion: false, listed_from: 2026-01-01, listed_to: 9999-12-31, known_from: 1900-01-01, known_to: 9999-12-31}
           - {location_id: S1, item_id: C, is_exclusion: true, listed_from: 2026-02-01, listed_to: 9999-12-31, known_from: 1900-01-01, known_to: 9999-12-31}
           - {location_id: S1, item_id: D, is_exclusion: false, listed_from: 2026-01-01, listed_to: 2026-03-01, known_from: 1900-01-01, known_to: 9999-12-31}
-      - input: ref('dim_item')
+      - input: ref('stg_ax__items')
         rows:
-          - {item_id: A, category_id: TVS}
-          - {item_id: B, category_id: TVS}
-          - {item_id: C, category_id: TVS}
-          - {item_id: D, category_id: TVS}
+          - {item_id: A, category_id: TVS, known_from: 1900-01-01, known_to: 9999-12-31}
+          - {item_id: B, category_id: TVS, known_from: 1900-01-01, known_to: 9999-12-31}
+          - {item_id: C, category_id: TVS, known_from: 1900-01-01, known_to: 9999-12-31}
+          - {item_id: D, category_id: TVS, known_from: 1900-01-01, known_to: 9999-12-31}
       - input: ref('int_known_days')
         rows: []
       - input: ref('stg_ax__promotions')

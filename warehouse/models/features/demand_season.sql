@@ -7,7 +7,8 @@ select
     {{ pieces('sum(known.units_sold)') }} as category_units_sold,
     {{ pieces('sum(known.available_days)') }} as category_available_days
 from {{ ref('int_known_days') }} as known
-inner join {{ ref('dim_item') }} as items
+inner join {{ ref('stg_ax__items') }} as items
     on known.item_id = items.item_id
+    and {{ known_on('known.as_of', 'items') }}
 where known.is_listed
 group by 1, 2, 3

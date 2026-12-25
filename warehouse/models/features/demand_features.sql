@@ -150,8 +150,10 @@ select
     {{ pieces('coalesce(series_windows.stock_units, 0)') }} as stock_units,
     list_prices.list_price_uah
 from listed
-inner join {{ ref('dim_item') }} as items
+-- In the category it was in then. Items move to another one every season.
+inner join {{ ref('stg_ax__items') }} as items
     on listed.item_id = items.item_id
+    and {{ known_on('listed.as_of', 'items') }}
 left join series_windows
     on listed.as_of = series_windows.as_of
     and listed.location_id = series_windows.location_id

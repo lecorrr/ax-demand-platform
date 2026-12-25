@@ -167,6 +167,63 @@ def test_a_snapshot_is_the_same_whenever_it_is_built(built: Chain, built_earlier
         assert (rows > 0, different) == (True, 0), table
 
 
+OFFICE = """
+    -- Every offer is also for a product that nobody has made an item of.
+    insert into j_RETAILGROUPMEMBERLINE by name
+    select * replace (RECID + 1000 as RECID, 999 as PRODUCT) from j_RETAILGROUPMEMBERLINE;
+
+    insert into j_RETAILPERIODICDISCOUNTLINE by name
+    select * replace (
+        RECID + 1000 as RECID, LINENUM + 1 as LINENUM,
+        RETAILGROUPMEMBERLINE + 1000 as RETAILGROUPMEMBERLINE
+    )
+    from j_RETAILPERIODICDISCOUNTLINE;
+
+    -- On 4 March it becomes one, a television gets another name and goes to another category, and
+    -- an offer is cut short.
+    insert into j_INVENTTABLE by name
+    select * replace (
+        date '2026-03-05' as night, 999 as RECID, 999 as PRODUCT, 'NEW-00099' as ITEMID
+    )
+    from j_INVENTTABLE where ITEMID = 'TVS-00014'
+    union all by name
+    select * replace (
+        date '2026-03-05' as night, 'U' as op, RECVERSION + 1 as RECVERSION,
+        'SCREEN 14' as NAMEALIAS, 'AUDIO' as ITEMBUYERGROUPID
+    )
+    from j_INVENTTABLE where ITEMID = 'TVS-00014';
+
+    insert into j_RETAILPERIODICDISCOUNT by name
+    select * replace (
+        date '2026-03-05' as night, 'U' as op, RECVERSION + 1 as RECVERSION,
+        VALIDFROM as VALIDTO
+    )
+    from j_RETAILPERIODICDISCOUNT where OFFERID = 'OFFER-000031';
+"""
+
+
+def test_what_the_office_changes_leaves_old_snapshots_as_they_were(
+    chain: Chain, tmp_path: Path
+) -> None:
+    """What is published does not change, so one that came out different would stop all others."""
+    with chain.platform.world.open_journal(to_change=True) as connection:
+        connection.execute(OFFICE)
+    chain.land()
+    chain.build()
+    before = chain.copy_to(tmp_path / "before")
+    chain.land_until(date(2026, 3, 9))
+    chain.build()
+    changed = {table: differences(before, chain, table)[1] for table in SNAPSHOT_TABLES}
+    assert changed == dict.fromkeys(SNAPSHOT_TABLES, 0)
+    categories = "select as_of, category_id from demand_features where item_id = 'TVS-00014'"
+    assert dict(chain.rows(f"{categories} and as_of >= '2026-03-02'")) == {
+        date(2026, 3, 2): "TVS",
+        date(2026, 3, 9): "AUDIO",
+    }
+    planned = "select distinct as_of from promotion_plan where item_id = 'NEW-00099'"
+    assert chain.rows(planned) == [(date(2026, 3, 9),)]
+
+
 def test_a_week_is_settled_from_the_night_that_knew_it_as_it_is_now(
     built: Chain, built_earlier: Chain
 ) -> None:
