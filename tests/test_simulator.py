@@ -2,28 +2,41 @@
 
 from collections.abc import Sequence
 from datetime import date
+from pathlib import Path
 from typing import Any
 
-import numpy as np
+import duckdb
 import pytest
+from support import SEED
 
 from axdemand.errors import SimulationError
-from axdemand.simulator.chain import Size, build_chain
+from axdemand.simulator.chain import Size
+from axdemand.simulator.world import World, build_world
 
 MONDAY = date(2026, 3, 2)
-SMALL = Size(3, 18, date(2025, 9, 1), MONDAY, date(2026, 3, 30))
 
 
-def test_the_same_seed_makes_the_same_chain() -> None:
-    chain, again, other = (build_chain(SMALL, seed) for seed in (7, 7, 8))
-    assert np.array_equal(chain.expected(100), again.expected(100))
-    assert not np.array_equal(chain.expected(100), other.expected(100))
+def test_the_same_seed_makes_the_same_chain(tiny_world: World, tmp_path: Path) -> None:
+    again = build_world(tmp_path / "again", "tiny", SEED).truth.read_bytes()
+    assert again == tiny_world.truth.read_bytes()
+    other = build_world(tmp_path / "other", "tiny", SEED + 1).truth.read_bytes()
+    assert other != again
 
 
-def test_customers_want_what_a_store_carries_and_nothing_else() -> None:
-    chain = build_chain(SMALL, 7)
-    for day in range(SMALL.day_count):
-        assert np.array_equal(chain.expected(day) > 0, chain.listed(day)), chain.day(day)
+def test_nobody_buys_what_is_not_there(tiny_world: World) -> None:
+    with duckdb.connect() as connection:
+        connection.register("truth", connection.read_parquet(str(tiny_world.truth)))
+        wrong = """
+            select * from truth
+            where shelf_open < 0 or shelf_close < 0 or book_close < 0
+                or sold < 0 or sold > demand or shelf_close > book_close
+        """
+        assert connection.execute(wrong).fetchall() == []
+        lost = connection.execute("select sum(demand - sold) from truth").fetchall()
+    assert lost[0][0] > 100, "without lost sales there would be nothing to find"
+
+
+# What a chain can be ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -38,3 +51,13 @@ def test_customers_want_what_a_store_carries_and_nothing_else() -> None:
 def test_a_chain_that_makes_no_sense_is_refused(size: Sequence[Any], message: str) -> None:
     with pytest.raises(SimulationError, match=message):
         Size(*size)
+
+
+def test_a_folder_without_a_chain_says_what_to_do(tmp_path: Path) -> None:
+    with pytest.raises(SimulationError, match="no invented chain in"):
+        World(tmp_path).state()
+    (tmp_path / "world.json").write_text('{"size": "tiny"}')
+    with pytest.raises(SimulationError, match="not a saved chain"):
+        World(tmp_path).state()
+    with pytest.raises(SimulationError, match="no size 'huge': choose from tiny, demo"):
+        build_world(tmp_path, "huge", SEED)
