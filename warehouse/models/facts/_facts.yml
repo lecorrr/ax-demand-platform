@@ -18,6 +18,43 @@ anchors:
     data_tests: [not_null]
 
 models:
+  - name: fct_stock_daily
+    description: >
+      How much of an item a place had to sell at the start and the end of a business day, restored
+      from movements, and whether customers could buy it. As known last night.
+    config:
+      group: demand_data
+      contract: {enforced: true}
+      meta:
+        fact: daily stock
+        grain: [location_id, item_id, business_day]
+        measures: [opening_units, closing_units]
+    data_tests:
+      - one_row_per:
+          arguments: {columns: [location_id, item_id, business_day]}
+    columns:
+      - *location_id
+      - *item_id
+      - *business_day
+      - name: is_listed
+        description: Whether the assortment says that the store should carry the item that day.
+        data_type: boolean
+      - name: opening_units
+        description: Units for sale before the day's first movement. Below zero when a document is missing.
+        data_type: bigint
+      - name: closing_units
+        description: Units for sale after the day's last movement.
+        data_type: bigint
+      - name: availability
+        description: >
+          in_stock: something was left at closing. sold_out: there was something to sell and it went.
+          out_of_stock: nothing to sell all day. not_reported: the store's tills have not been heard
+          from, so the day's sales are unknown.
+        data_type: string
+        data_tests:
+          - accepted_values:
+              arguments: {values: [in_stock, sold_out, out_of_stock, not_reported]}
+
   - name: fct_sales_daily
     description: >
       Units sold of an item in a store on a business day, tills and web orders together. A web order

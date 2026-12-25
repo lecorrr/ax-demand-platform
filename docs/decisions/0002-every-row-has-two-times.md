@@ -19,4 +19,5 @@ loses nothing.
 **Consequences.** A dataset made for a past Monday comes out the same whenever it is made. For the time before the first landing there is no record; the creation and change
 times that AX keeps on its rows are used instead, and those rows are marked `is_recorded = false`. The
 models are harder to read than plain ones, so what repeats is in `macros/row_versions.sql`, and unit tests
-show it at work on a few rows that a person can follow.
+show it at work on a few rows that a person can follow. Days are kept with every version there was of
+them, which is about 3% more rows.
