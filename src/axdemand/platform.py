@@ -6,6 +6,8 @@ The settings decide here and nowhere else.
 from datetime import date
 from functools import cached_property
 
+from pydantic import SecretStr
+
 from axdemand.config import Settings
 from axdemand.contracts import ax_tables
 from axdemand.landing import Lake, Manifest, land_ax, land_carrier
@@ -13,7 +15,7 @@ from axdemand.nights import Clock, SystemClock, tonight
 from axdemand.simulator.carrier_api import CarrierStandIn
 from axdemand.simulator.replay import ReplayAx
 from axdemand.simulator.world import SimulatedClock, World
-from axdemand.sources.ax import AxSource
+from axdemand.sources.ax import AxSource, SqlServerAx, SqlServerDatabase
 from axdemand.sources.carrier import CarrierClient
 
 
@@ -40,7 +42,23 @@ class Platform:
 
     @cached_property
     def ax(self) -> AxSource:
-        return ReplayAx(self.world, self.clock)
+        settings = self.settings
+        if settings.ax == "replay":
+            return ReplayAx(self.world, self.clock)
+        return SqlServerAx(
+            self._database(settings.ax_user, settings.ax_password), settings.ax_company
+        )
+
+    def _database(self, user: str, password: SecretStr) -> SqlServerDatabase:
+        settings = self.settings
+        return SqlServerDatabase(
+            server=settings.ax_server,
+            port=settings.ax_port,
+            name=settings.ax_database,
+            user=user,
+            password=password.get_secret_value(),
+            trust_certificate=settings.ax_trust_certificate,
+        )
 
     @cached_property
     def carrier(self) -> CarrierClient:

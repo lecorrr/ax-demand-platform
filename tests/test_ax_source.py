@@ -7,12 +7,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
-from axdemand.contracts import Table, ax_tables
+from axdemand.contracts import COMPANY, Table, ax_tables
+from axdemand.errors import SourceError
 from axdemand.simulator.faults import begin_next_night
 from axdemand.simulator.replay import ReplayAx
 from axdemand.simulator.world import SimulatedClock, World
-from axdemand.sources.ax import AxSnapshot, AxSource
+from axdemand.sources.ax import AxSnapshot, AxSource, SqlServerAx, SqlServerDatabase
 
 TABLES = list(ax_tables().values())
 TRACKED = [table for table in TABLES if table.load == "changes"]
@@ -105,3 +108,36 @@ def test_a_source_that_forgot_its_changes_says_so(ax: Ax) -> None:
     with ax.source.snapshot() as snapshot:
         for table in TRACKED:
             assert snapshot.kept_since(table) >= since, "so the changes since then are not all"
+
+
+# SQL Server itself ------------------------------------------------------------------------------
+
+
+@given(st.text(st.characters(exclude_categories=["Cs", "Cc"]), min_size=1, max_size=40))
+def test_no_password_can_add_a_keyword_to_the_connection(password: str) -> None:
+    """Braces quote a value, and a closing one inside is doubled."""
+    made = SqlServerDatabase("server", 1433, "db", "user", password).connection_string
+    before, _, rest = made.partition("PWD={")
+    value = ""
+    while True:
+        part, brace, rest = rest.partition("}")
+        value += part
+        assert brace, "the quoted value must end"
+        if not rest.startswith("}"):
+            break
+        value, rest = value + "}", rest[1:]
+    assert value == password
+    assert rest == ";Encrypt=yes;TrustServerCertificate=no"
+    assert before == "Server=server,1433;Database={db};UID={user};"
+
+
+def test_an_address_in_a_log_does_not_show_the_password() -> None:
+    assert "correct horse" not in repr(
+        SqlServerDatabase("server", 1433, "db", "user", "correct horse")
+    )
+
+
+def test_an_unreachable_server_is_an_error_somebody_can_act_on() -> None:
+    source = SqlServerAx(SqlServerDatabase("127.0.0.1", 9, "AX", "user", "secret"), COMPANY, 5)
+    with pytest.raises(SourceError, match="cannot connect to the AX database"):
+        source.check(TABLES)

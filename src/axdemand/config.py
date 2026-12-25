@@ -2,10 +2,10 @@
 
 import os
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Self
 
 from dotenv import dotenv_values
-from pydantic import ValidationError
+from pydantic import Field, SecretStr, ValidationError, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from axdemand.errors import ConfigError
@@ -23,10 +23,28 @@ class Settings(BaseSettings):
 
     # The lake.
     data_dir: Path = PROJECT_ROOT / "data"
+    # Where AX is: `replay` is the invented chain without a database, `sqlserver` a real one.
+    ax: Literal["replay", "sqlserver"] = "replay"
+    ax_server: str = "127.0.0.1"
+    ax_port: int = Field(default=1433, ge=1, le=65535)
+    ax_database: str = "MicrosoftDynamicsAX"
+    # AX keeps its companies in the same tables, told apart by DATAAREAID. This is the chain's.
+    ax_company: str = Field(default="ua01", min_length=1, max_length=4)
+    ax_user: str = "axd_reader"
+    ax_password: SecretStr = SecretStr("")
+    ax_trust_certificate: bool = False
     # `simulated` is the invented chain's calendar. A real AX needs `system`.
     clock: Literal["simulated", "system"] = "simulated"
     # Empty: the invented carrier answers inside the process.
     carrier_url: str = ""
+
+    @model_validator(mode="after")
+    def _is_consistent(self) -> Self:
+        if self.ax == "sqlserver" and not self.ax_password.get_secret_value():
+            raise ValueError("AXD_AX=sqlserver needs AXD_AX_PASSWORD")
+        if self.ax == "replay" and self.clock == "system":
+            raise ValueError("AXD_AX=replay lives in the invented chain, so AXD_CLOCK is simulated")
+        return self
 
 
 def load_settings(env_file: Path = ENV_FILE) -> Settings:
@@ -41,6 +59,8 @@ def load_settings(env_file: Path = ENV_FILE) -> Settings:
     except ValidationError as error:
         problems = [
             f"{PREFIX}{'_'.join(map(str, issue['loc'])).upper()}: {issue['msg']}"
+            if issue["loc"]
+            else str(issue["msg"])
             for issue in error.errors(include_input=False)
         ]
         raise ConfigError("; ".join(problems)) from None

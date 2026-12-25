@@ -23,15 +23,21 @@ def env_file(tmp_path: Path) -> Path:
 
 def test_without_settings_the_invented_chain_runs_inside_the_project(env_file: Path) -> None:
     settings = load_settings(env_file)
-    assert (settings.clock, settings.carrier_url) == ("simulated", "")
+    assert (settings.ax, settings.clock, settings.carrier_url) == ("replay", "simulated", "")
     assert settings.data_dir == project_file("data")
 
 
 @pytest.mark.parametrize(
     ("variables", "message"),
     [
+        ({"AXD_AX": "oracle"}, "AXD_AX: Input should be 'replay' or 'sqlserver'"),
         ({"AXD_CLOCK": "wall"}, "AXD_CLOCK: Input should be 'simulated' or 'system'"),
-        ({"AXD_CARRIER_ULR": "http://x"}, "no such setting: AXD_CARRIER_ULR. See .env.example"),
+        ({"AXD_AX_PORT": "0"}, "AXD_AX_PORT: Input should be greater than or equal to 1"),
+        ({"AXD_AX_PORT": "65536"}, "AXD_AX_PORT: Input should be less than or equal to 65535"),
+        ({"AXD_AX_PORT": "sql"}, "AXD_AX_PORT: Input should be a valid integer"),
+        ({"AXD_AX": "sqlserver"}, "AXD_AX=sqlserver needs AXD_AX_PASSWORD"),
+        ({"AXD_CLOCK": "system"}, "AXD_AX=replay lives in the invented chain"),
+        ({"AXD_AX_SERVR": "ax-sql"}, "no such setting: AXD_AX_SERVR. See .env.example"),
     ],
 )
 @pytest.mark.parametrize("from_file", [False, True])
@@ -53,12 +59,28 @@ def test_a_wrong_setting_is_named(
     assert message in str(caught.value)
 
 
+def test_every_wrong_setting_is_named_at_once(
+    env_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AXD_AX_PORT", "sql")
+    monkeypatch.setenv("AXD_CLOCK", "wall")
+    with pytest.raises(ConfigError, match=r"AXD_AX_PORT: .*; AXD_CLOCK: "):
+        load_settings(env_file)
+
+
 def test_the_environment_wins_over_the_file(
     env_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    env_file.write_text(
-        "AXD_DATA_DIR=file\nAXD_CARRIER_URL=http://file\nCOMPOSE_PROJECT_NAME=axd\n"
-    )
-    monkeypatch.setenv("AXD_DATA_DIR", "shell")
+    env_file.write_text("AXD_AX_PORT=1500\nAXD_AX_DATABASE=FromFile\nCOMPOSE_PROJECT_NAME=axd\n")
+    monkeypatch.setenv("AXD_AX_PORT", "1600")
     settings = load_settings(env_file)
-    assert (settings.data_dir, settings.carrier_url) == (Path("shell"), "http://file")
+    assert (settings.ax_port, settings.ax_database) == (1600, "FromFile")
+
+
+def test_passwords_are_never_shown(env_file: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AXD_AX_PASSWORD", "hidden-one")
+    assert "hidden" not in repr(load_settings(env_file))
+    monkeypatch.setenv("AXD_AX_PORT", "hidden-three")
+    with pytest.raises(ConfigError) as caught:
+        load_settings(env_file)
+    assert "hidden" not in str(caught.value)
