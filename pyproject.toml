@@ -8,6 +8,8 @@ license-files = ["LICENSE"]
 requires-python = ">=3.13,<3.14"
 dependencies = [
     "alembic>=1.20,<2",  # mlflow-skinny needs it to keep runs in a file, and does not say so
+    "dagster>=1.13.34,<1.14",
+    "dagster-dbt>=0.29.34,<0.30",
     "dbt-core>=1.12.8,<1.13",
     "dbt-duckdb>=1.12,<1.13",
     "duckdb>=2.0.1,<2.1",
@@ -74,8 +76,13 @@ explicit_package_bases = true
 
 # These publish no type information. What comes out of them gets a type where it is first used.
 [[tool.mypy.overrides]]
-module = ["pyarrow.*", "lightgbm.*"]
+module = ["pyarrow.*", "lightgbm.*", "dagster_dbt.*"]
 ignore_missing_imports = true
+
+# Dagster reads the annotations of an asset and does not know its own generic class with a parameter.
+[[tool.mypy.overrides]]
+module = ["axdemand.orchestration"]
+disallow_any_generics = false
 
 [tool.importlinter]
 root_package = "axdemand"
@@ -88,6 +95,7 @@ type = "layers"
 containers = ["axdemand"]
 exhaustive = true
 layers = [
+    "orchestration",
     "platform",
     "simulator",
     "ml | quality | landing | explain",
@@ -108,10 +116,16 @@ source_modules = [
 forbidden_modules = ["axdemand.config", "pydantic_settings"]
 
 [[tool.importlinter.contracts]]
+name = "Steps work without Dagster, and only it knows how they follow each other"
+type = "forbidden"
+source_modules = ["axdemand.platform"]
+forbidden_modules = ["dagster", "dagster_dbt"]
+
+[[tool.importlinter.contracts]]
 name = "What is learnt and judged knows neither the server the data came from nor where runs are kept"
 type = "forbidden"
 source_modules = ["axdemand.ml.design", "axdemand.ml.model", "axdemand.ml.backtest"]
-forbidden_modules = ["mssql_python", "httpx", "mlflow"]
+forbidden_modules = ["mssql_python", "httpx", "mlflow", "dagster"]
 
 [tool.pytest.ini_options]
 addopts = [
@@ -122,7 +136,10 @@ pythonpath = ["tests"]
 testpaths = ["tests"]
 filterwarnings = [
     "error",
-    # MLflow 3.18 still does this the old way.
+    # Dagster and dagster-dbt themselves still do these two things the old way.
+    "ignore:AssetExecutionContext.op is deprecated:DeprecationWarning",
+    "ignore:datetime.datetime.utcfromtimestamp:DeprecationWarning:dagster.*",
+    # And so does MLflow 3.18 with this one.
     "ignore:The ``noload`` loader strategy is deprecated:DeprecationWarning",
 ]
 markers = [

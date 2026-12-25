@@ -23,7 +23,7 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(env_prefix=PREFIX, extra="ignore")
 
-    # The lake and the warehouse.
+    # The lake, the warehouse, the published files, the incidents and Dagster's own records.
     data_dir: Path = PROJECT_ROOT / "data"
     dbt_dir: Path = PROJECT_ROOT / "warehouse"
 

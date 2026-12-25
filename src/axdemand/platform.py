@@ -1,11 +1,12 @@
 """Wiring: which implementation of each part is used, and the steps of a night.
 
-The settings decide here and nowhere else.
+The settings decide here and nowhere else. Dagster works through this class, and a step
+works without Dagster.
 """
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, timedelta
 from functools import cached_property
 from importlib.metadata import version
 from pathlib import Path
@@ -27,6 +28,7 @@ from axdemand.datasets import (
 from axdemand.errors import (
     DatasetError,
     LandingError,
+    QualityError,
     SourceError,
     WrongNight,
 )
@@ -69,6 +71,12 @@ class Platform:
     def night(self) -> date:
         """The night a landing now belongs to."""
         return tonight(self.clock.now())
+
+    @property
+    def first_day(self) -> date:
+        """The business day of the first landing: the first partition in Dagster."""
+        nights = self.lake.nights("ax")
+        return (nights[0] if nights else self.night) - timedelta(days=1)
 
     @property
     def code(self) -> str:
@@ -251,3 +259,11 @@ class Platform:
             sample=[],
         )
         self.incidents.record(self.night, [finding])
+
+
+class ChecksFailed(QualityError):
+    """Critical checks failed, so what depends on the data must not go on."""
+
+    def __init__(self, failed: list[Finding]) -> None:
+        named = ", ".join(finding.check for finding in failed)
+        super().__init__(f"critical checks failed: {named}")
