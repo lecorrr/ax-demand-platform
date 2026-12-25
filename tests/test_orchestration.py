@@ -109,7 +109,13 @@ def test_a_real_installation_runs_by_itself_and_tries_again(
         landing = next(asset.node_def for asset in assets if asset.node_def.name == "ax")
         return {schedule.default_status for schedule in schedules}, landing.retry_policy
 
-    real = Chain.at(tmp_path / "real", ax="sqlserver", ax_password="x", clock="system")
+    real = Chain.at(
+        tmp_path / "real",
+        ax="sqlserver",
+        ax_password="x",
+        clock="system",
+        carrier_url="http://127.0.0.1:8765",
+    )
     running, stopped = dg.DefaultScheduleStatus.RUNNING, dg.DefaultScheduleStatus.STOPPED
     assert settings_of(build_definitions(real.platform)) == ({running}, TRY_AGAIN)
     assert settings_of(definitions) == ({stopped}, None)

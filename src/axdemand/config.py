@@ -45,7 +45,7 @@ class Settings(BaseSettings):
 
     # `simulated` is the invented chain's calendar. A real AX needs `system`.
     clock: Literal["simulated", "system"] = "simulated"
-    # Empty: the invented carrier answers inside the process.
+    # Empty: the invented carrier answers inside the process, for the invented chain only.
     carrier_url: str = ""
 
     # Empty: a SQLite file in the data folder.
@@ -67,6 +67,11 @@ class Settings(BaseSettings):
             raise ValueError("AXD_AX=sqlserver needs AXD_AX_PASSWORD")
         if self.ax == "replay" and self.clock == "system":
             raise ValueError("AXD_AX=replay lives in the invented chain, so AXD_CLOCK is simulated")
+        if self.clock == "system" and not self.carrier_url:
+            raise ValueError(
+                "AXD_CLOCK=system needs AXD_CARRIER_URL: the invented carrier knows only the"
+                " invented chain"
+            )
         return self
 
 

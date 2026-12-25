@@ -167,7 +167,8 @@ at most. All ports are open to this machine only. `make down` stops it and keeps
 
 That has not been done. The way there is [docs/ax-assumptions.md](docs/ax-assumptions.md) with whoever
 knows the installation, two settings and a login from the database administrator, and then `AXD_AX`,
-`AXD_CLOCK=system` and the address in `.env`. [.env.example](.env.example) explains every setting.
+`AXD_CLOCK=system` and the addresses of AX and of the carrier's API in `.env`.
+[.env.example](.env.example) explains every setting.
 BigQuery in place of DuckDB: [docs/bigquery.md](docs/bigquery.md) says what was tried.
 
 ## Checks

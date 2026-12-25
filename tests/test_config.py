@@ -40,6 +40,10 @@ def test_without_settings_the_invented_chain_runs_inside_the_project(env_file: P
         ({"AXD_DAYS_BEFORE_FIRST_SNAPSHOT": "27"}, "AXD_DAYS_BEFORE_FIRST_SNAPSHOT: Input should"),
         ({"AXD_AX": "sqlserver"}, "AXD_AX=sqlserver needs AXD_AX_PASSWORD"),
         ({"AXD_CLOCK": "system"}, "AXD_AX=replay lives in the invented chain"),
+        (
+            {"AXD_AX": "sqlserver", "AXD_AX_PASSWORD": "x", "AXD_CLOCK": "system"},
+            "AXD_CLOCK=system needs AXD_CARRIER_URL",
+        ),
         ({"AXD_AX_SERVR": "ax-sql"}, "no such setting: AXD_AX_SERVR. See .env.example"),
         ({"AXD_WAREHOUSE": "bigquery"}, "`axd` builds in DuckDB: unset it. See docs/bigquery.md"),
     ],

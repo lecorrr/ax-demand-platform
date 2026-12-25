@@ -90,8 +90,10 @@ def test_what_a_real_installation_has_landed_is_not_deleted_for_a_demo(
     axd: Axd, chain: Chain, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     chain.land()
-    for name, value in {"AX": "sqlserver", "AX_PASSWORD": "a-secret", "CLOCK": "system"}.items():
-        monkeypatch.setenv(f"AXD_{name}", value)
+    monkeypatch.setenv("AXD_AX", "sqlserver")
+    monkeypatch.setenv("AXD_AX_PASSWORD", "a-secret")
+    monkeypatch.setenv("AXD_CLOCK", "system")
+    monkeypatch.setenv("AXD_CARRIER_URL", "https://carrier.example/")
     code, said = axd("sim", "build", "--size", "tiny", "--anew")
     assert (code, said) == (1, "axd: only what was made from an invented chain is ever deleted\n")
     assert axd("verify")[0] == 0
