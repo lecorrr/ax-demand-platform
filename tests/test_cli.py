@@ -1,9 +1,11 @@
 """The command line, run as `axd` runs: what it prints, and the exit code a cron job sees."""
 
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -12,8 +14,10 @@ from support import HISTORY_DAYS, Chain, service
 from axdemand import cli
 from axdemand.contracts import COMPANY
 from axdemand.sources.ax import SqlServerAx, SqlServerDatabase
+from axdemand.sources.carrier import CarrierClient
 
 Axd = Callable[..., tuple[int, str]]
+LONG_AGO = datetime(2000, 1, 1, tzinfo=UTC)
 
 
 @pytest.fixture
@@ -103,6 +107,24 @@ def test_who_stops_reading_gets_no_traceback(chain: Chain) -> None:
 def test_a_wrong_setting_stops_every_command(axd: Axd, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AXD_CLOK", "system")
     assert axd("status") == (1, "axd: no such setting: AXD_CLOK. See .env.example\n")
+
+
+def test_the_invented_carrier_answers_over_http(chain: Chain) -> None:
+    """The stand-in in a process of its own, asked by the client a real carrier is asked with."""
+    chain.land()
+    command = [sys.executable, "-m", "axdemand.cli", "sim", "carrier", "--port", "0"]
+    environment = {"AXD_DATA_DIR": str(chain.platform.settings.data_dir), "PYTHONUNBUFFERED": "1"}
+    server = subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env=environment)  # noqa: S603
+    try:
+        assert server.stdout is not None
+        address = re.search(r"http://127\.0\.0\.1:\d+", server.stdout.readline())
+        assert address is not None
+        over_http = CarrierClient(address[0]).shipments(LONG_AGO)
+        assert len(over_http) > 0
+        assert over_http == chain.platform.carrier.shipments(LONG_AGO)
+    finally:
+        server.kill()
+        server.communicate()
 
 
 @pytest.mark.sqlserver

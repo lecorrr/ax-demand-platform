@@ -88,6 +88,17 @@ def sim_load_sqlserver(platform: Platform, _: Arguments) -> int:
     return 0
 
 
+def sim_carrier(platform: Platform, arguments: Arguments) -> int:
+    from axdemand.simulator.carrier_api import CarrierStandIn
+
+    with CarrierStandIn(platform.world, platform.clock).server(
+        arguments.host, arguments.port
+    ) as server:
+        print(f"the invented carrier answers on http://{arguments.host}:{server.server_port}")
+        server.serve_forever()
+    return 0
+
+
 def sim_judge(platform: Platform, _: Arguments) -> int:
     from axdemand.simulator.judge import judge
 
@@ -215,6 +226,9 @@ def _add_sim(parser: argparse.ArgumentParser) -> None:
     one.add_argument("--nights", type=_positive, default=8)
     one.add_argument("--build-nightly", action="store_true", help="and not only on Mondays")
     _add(parts, "load-sqlserver", sim_load_sqlserver, "make the chain's SQL Server database anew")
+    one = _add(parts, "carrier", sim_carrier, "serve the invented carrier's API")
+    one.add_argument("--host", default="127.0.0.1")
+    one.add_argument("--port", type=int, default=8765)
     _add(parts, "judge", sim_judge, "compare the warehouse with what truly happened")
 
 
