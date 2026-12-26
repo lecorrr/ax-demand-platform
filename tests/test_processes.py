@@ -268,6 +268,42 @@ def test_two_nights_started_at_once_end_like_one(chain: Chain) -> None:
     assert chain.open_incidents() == {}
 
 
+OPEN_DAGSTERS_RECORDS = """
+import sys, time
+from pathlib import Path
+import dagster as dg
+from axdemand.config import load_settings
+from axdemand.orchestration import prepare_home
+from axdemand.platform import Platform
+platform, begin = Platform(load_settings()), Path(sys.argv[1])
+print("ready", flush=True)
+while not begin.exists():
+    time.sleep(0.001)
+prepare_home(platform)
+with dg.DagsterInstance.get() as instance:
+    print("runs:", instance.get_runs_count())
+"""
+
+
+def test_dagsters_records_are_made_once_however_many_open_them(tmp_path: Path) -> None:
+    """On a new machine the first makes the tables, and Dagster does not expect a second."""
+    begin = tmp_path / "begin"
+    environment = {**os.environ, "AXD_DATA_DIR": str(tmp_path / "data")}
+    command = [sys.executable, "-c", OPEN_DAGSTERS_RECORDS, str(begin)]
+    runs = [
+        subprocess.Popen(  # noqa: S603  # our own arguments, no shell
+            command, env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+        )
+        for _ in range(4)
+    ]
+    for run in runs:
+        assert run.stdout is not None
+        assert run.stdout.readline() == "ready\n"
+    begin.touch()
+    said = [run.communicate(timeout=60)[0] for run in runs]
+    assert said == ["runs: 0\n"] * 4
+
+
 def test_a_landing_waits_for_the_build_and_the_warehouse_is_of_one_night(chain: Chain) -> None:
     """Every model reads the lake at its own moment, and so do some checks."""
     platform = chain.platform

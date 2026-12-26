@@ -22,6 +22,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from axdemand.config import load_settings
 from axdemand.contracts import ax_tables
 from axdemand.errors import AxDemandError, RecordsError, SourceError, WarehouseError
+from axdemand.folders import folder_lock
 from axdemand.nights import KYIV, LANDING_AT, ONE_DAY, is_week_start
 from axdemand.platform import ChecksFailed, Platform
 from axdemand.quality.steps import BUILD, Missed
@@ -317,17 +318,33 @@ HOME_SETTINGS = """\
 telemetry:
   enabled: false
 """
+# To make the records takes a second.
+HOME_TIMEOUT_S = 60
 
 
 def prepare_home(platform: Platform) -> Path:
-    """Give Dagster a folder to keep its records in, and tell it and its children where that is."""
+    """Give Dagster a folder with its records, and tell it and its children where that is."""
     home = (platform.settings.data_dir / "dagster").resolve()
-    home.mkdir(parents=True, exist_ok=True)
-    settings = home / "dagster.yaml"
-    if not settings.is_file():
-        settings.write_text(HOME_SETTINGS, encoding="utf-8")
     os.environ["DAGSTER_HOME"] = str(home)
+    # Dagster makes its tables when it is opened for the first time. When two do that at once, one
+    # of them fails, and the tables may be of no use to anybody afterwards.
+    with folder_lock(home, wait_s=HOME_TIMEOUT_S), _named(home):
+        settings = home / "dagster.yaml"
+        if not settings.is_file():
+            settings.write_text(HOME_SETTINGS, encoding="utf-8")
+        with dg.DagsterInstance.get():
+            pass
     return home
+
+
+@contextlib.contextmanager
+def _named(home: Path) -> Iterator[None]:
+    """Say whose records they are when SQLite cannot use them."""
+    try:
+        yield
+    except SQLAlchemyError as error:
+        why = str(error).splitlines()[0]
+        raise RecordsError(f"Dagster's records in {home} cannot be used: {why}") from error
 
 
 def serve(platform: Platform, host: str, port: int) -> NoReturn:
@@ -364,13 +381,12 @@ def run_job(platform: Platform, job: str, *, show: bool = False) -> Run:
     home = prepare_home(platform)
     output = platform.settings.data_dir / "logs" / f"{platform.night}-{job}.log"
     output.parent.mkdir(parents=True, exist_ok=True)
-    with output.open("w", encoding="utf-8") as file:
-        try:
-            with contextlib.nullcontext() if show else contextlib.redirect_stdout(file):
-                result = _execute(platform, job, "INFO" if show else "CRITICAL")
-        except SQLAlchemyError as error:
-            why = str(error).splitlines()[0]
-            raise RecordsError(f"Dagster's records in {home} cannot be used: {why}") from error
+    with (
+        output.open("w", encoding="utf-8") as file,
+        _named(home),
+        contextlib.nullcontext() if show else contextlib.redirect_stdout(file),
+    ):
+        result = _execute(platform, job, "INFO" if show else "CRITICAL")
     failures = tuple(_why(event) for event in result.all_events if event.is_step_failure)
     if not result.success and not failures:
         failures = (f"the job {job} failed before any of its steps",)
