@@ -184,8 +184,8 @@ class Platform:
         No build may start meanwhile: what was found sound would no longer be what is read.
         """
         with self.step(PUBLISH), self.warehouse.lock():
-            self.require_sound_data()
-            provenance = Provenance(self.clock.now(), self._made_from())
+            night = self.require_sound_data()
+            provenance = Provenance(self.clock.now(), self._made_from(night))
             return publish_forecast_dataset(
                 self.warehouse, self.contract, self.published, provenance
             )
@@ -234,15 +234,14 @@ class Platform:
     def forecasts(self) -> PublishedDataset:
         return PublishedDataset(self.published, FORECAST, FORECAST_VERSION)
 
-    def _made_from(self) -> dict[str, str]:
-        """How far each source was read, and with which code."""
-        made_from = {"code": self.code}
-        for source in ("ax", "carrier"):
-            last = self.lake.last(source)
-            if last is not None:
-                version_read = f", version {last.position.version}" if last.position else ""
-                made_from[source] = f"night {last.night}{version_read}"
-        return made_from
+    def _made_from(self, night: date) -> dict[str, str]:
+        """How far AX had been read when the warehouse was built, and with which code.
+
+        A later night may have been landed since. The carrier has no part in the dataset.
+        """
+        position = self.lake.manifest("ax", night).position
+        version_read = f", version {position.version}" if position else ""
+        return {"code": self.code, "ax": f"night {night}{version_read}"}
 
     def reset(self) -> None:
         """Delete all that was made from an invented chain, before another one takes its place."""
@@ -255,9 +254,13 @@ class Platform:
 
     # Incidents --------------------------------------------------------------------------------
 
-    def require_sound_data(self) -> None:
-        """Raise DatasetError unless the warehouse is whole and nothing critical is known of it."""
-        if self.incidents.built_on is None:
+    def require_sound_data(self) -> date:
+        """Raise DatasetError unless the warehouse is whole and nothing critical is known of it.
+
+        Returns the night it is of.
+        """
+        built_on = self.incidents.built_on
+        if built_on is None:
             raise DatasetError("the warehouse was not built to its end: run `axd night` again")
         later = {step.name for step in steps.STEPS if not step.is_about_data}
         blocking = [
@@ -268,6 +271,7 @@ class Platform:
         if blocking:
             named = "; ".join(f"#{incident.id} {incident.check}" for incident in blocking)
             raise DatasetError(f"nothing is published while critical incidents are open: {named}")
+        return built_on
 
     @contextmanager
     def step(self, step: Step, spared: tuple[type[Exception], ...] = ()) -> Iterator[None]:

@@ -205,6 +205,22 @@ def test_nothing_is_published_from_a_build_that_did_not_come_to_its_end(chain: C
     assert "the dataset is published" in chain.open_incidents()
 
 
+def test_a_dataset_names_the_night_it_was_built_on_and_no_later_one(
+    built_earlier: Chain, tmp_path: Path
+) -> None:
+    chain = built_earlier.copy_to(tmp_path / "data")
+    platform = chain.platform
+    built_on = platform.lake.manifest("ax", platform.night)
+    chain.next_night()  # which is landed, and not built
+    manifest = platform.publish_dataset()
+    assert built_on.position is not None
+    assert manifest.as_of == built_on.night < platform.night
+    assert manifest.made_from == {
+        "code": platform.code,
+        "ax": f"night {built_on.night}, version {built_on.position.version}",
+    }
+
+
 def test_a_build_without_room_for_its_tables_does_not_begin(
     chain: Chain, monkeypatch: pytest.MonkeyPatch
 ) -> None:
