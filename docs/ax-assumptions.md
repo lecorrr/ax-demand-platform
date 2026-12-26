@@ -97,6 +97,7 @@ grant view change tracking on dbo.INVENTTRANS to axd_reader;
 | Of several price agreements valid on a day AX takes the lowest, and none of them is a price for ten pieces or for one store | documented (`PriceDisc`), the second half believed | `select count(*) from PRICEDISCTABLE where RELATION = 4 and (QUANTITYAMOUNTFROM > 1 or ACCOUNTCODE <> 2)` | `demand_features`, `stg_ax__prices` |
 | Sales prices are trade agreements with `RELATION` 4, `ITEMCODE` 0 and `ACCOUNTCODE` 2, valid from `FROMDATE` | believed | the price of ten items | `stg_ax__prices` |
 | A promotion counts when `STATUS` is 1 and `PERIODICDISCOUNTTYPE` 2, and its value is a percentage | believed | one promotion of each type the chain uses | `stg_ax__promotions` |
+| A promotion without a `VALIDFROM` holds from the day it was entered, and one without a `VALIDTO` until somebody ends it | believed | `select count(*) from RETAILPERIODICDISCOUNT where VALIDFROM < '2000-01-02' or VALIDTO < '2000-01-02'` | `stg_ax__promotions` |
 | A promotion line points at a product, not at a whole category | believed | `select count(*) from RETAILGROUPMEMBERLINE where PRODUCT = 0` | `stg_ax__promotions` |
 
 ## Everything

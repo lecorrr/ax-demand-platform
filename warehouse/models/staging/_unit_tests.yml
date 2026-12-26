@@ -896,6 +896,55 @@ unit_tests:
         - {offer_id: C, item_id: X, discount_percent: 30, first_day: 2026-01-01, last_day: 2026-01-20, known_from: 2026-01-12, known_to: 9999-12-31}
         - {offer_id: D, item_id: X, discount_percent: 10, first_day: 2026-01-15, last_day: 2026-01-20, known_from: 2025-12-21, known_to: 2026-01-12}
 
+  - name: an_offer_without_dates_runs_from_its_entry_until_it_is_ended
+    model: stg_ax__promotions
+    description: >
+      A has no last day in AX, and B neither a first nor a last. B was entered at ten in the evening of
+      the 20th in UTC, which is the 21st in Kyiv. On the 12th somebody gives A its last day.
+    given:
+      - input: source('ax', 'landed_tables')
+        format: sql
+        rows: |
+          select name as table_name, 'full' as mode, _night
+          from (
+              select 'RETAILPERIODICDISCOUNT' as name
+              union all select 'RETAILPERIODICDISCOUNTLINE'
+              union all select 'RETAILGROUPMEMBERLINE'
+          ) as names
+          cross join (select date '2026-01-05' as _night union all select date '2026-01-12') as nights
+      - input: source('ax', 'RETAILPERIODICDISCOUNT')
+        format: sql
+        rows: |
+          select
+              RECID, OFFERID, 'Winter' as NAME, 1 as STATUS, 2 as PERIODICDISCOUNTTYPE, VALIDFROM, VALIDTO,
+              timestamp '2025-12-20 22:00:00' as CREATEDDATETIME, 'F' as _op, _night
+          from (
+              select 1 as RECID, 'A' as OFFERID, timestamp '2026-01-03' as VALIDFROM, timestamp '1900-01-01' as VALIDTO, date '2026-01-05' as _night
+              union all select 1, 'A', timestamp '2026-01-03', timestamp '2026-01-31', date '2026-01-12'
+              union all select 2, 'B', timestamp '1900-01-01', timestamp '1900-01-01', date '2026-01-05'
+              union all select 2, 'B', timestamp '1900-01-01', timestamp '1900-01-01', date '2026-01-12'
+          ) as landed
+      - input: source('ax', 'RETAILPERIODICDISCOUNTLINE')
+        format: sql
+        rows: |
+          select RECID, OFFERID, 10 + RECID as RETAILGROUPMEMBERLINE, 20 as DISCOUNTPERCENTORVALUE, 'F' as _op, _night
+          from (select 1 as RECID, 'A' as OFFERID union all select 2, 'B') as numbers
+          cross join (select date '2026-01-05' as _night union all select date '2026-01-12') as nights
+      - input: source('ax', 'RETAILGROUPMEMBERLINE')
+        format: sql
+        rows: |
+          select numbers.RECID, 500 as PRODUCT, 'F' as _op, nights._night
+          from (select 11 as RECID union all select 12) as numbers
+          cross join (select date '2026-01-05' as _night union all select date '2026-01-12') as nights
+      - input: ref('stg_ax__items')
+        rows:
+          - {item_id: X, product_id: 500, known_from: 1900-01-01, known_to: 9999-12-31}
+    expect:
+      rows:
+        - {offer_id: A, item_id: X, discount_percent: 20, first_day: 2026-01-03, last_day: 9999-12-31, known_from: 2025-12-21, known_to: 2026-01-12}
+        - {offer_id: A, item_id: X, discount_percent: 20, first_day: 2026-01-03, last_day: 2026-01-31, known_from: 2026-01-12, known_to: 9999-12-31}
+        - {offer_id: B, item_id: X, discount_percent: 20, first_day: 2025-12-21, last_day: 9999-12-31, known_from: 2025-12-21, known_to: 9999-12-31}
+
   - name: a_listing_begins_when_the_store_took_it_on
     model: stg_ax__listings
     description: >

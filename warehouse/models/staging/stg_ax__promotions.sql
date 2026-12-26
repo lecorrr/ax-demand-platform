@@ -31,8 +31,9 @@ known as (
         offers.NAME as offer_name,
         items.item_id,
         {{ money('lines.DISCOUNTPERCENTORVALUE') }} as discount_percent,
-        cast(offers.VALIDFROM as date) as first_day,
-        cast(offers.VALIDTO as date) as last_day,
+        -- Nobody paid less before the offer was entered, and one without an end runs until it is ended.
+        coalesce({{ ax_date('offers.VALIDFROM') }}, {{ kyiv_day('offers.CREATEDDATETIME') }}) as first_day,
+        coalesce({{ ax_date('offers.VALIDTO') }}, {{ forever() }}) as last_day,
         greatest(offers.known_from, lines.known_from, members.known_from, items.known_from)
             as known_from,
         least(offers.known_to, lines.known_to, members.known_to, items.known_to) as known_to
