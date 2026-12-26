@@ -257,13 +257,23 @@ def incidents_show(platform: Platform, arguments: Arguments) -> int:
 
 
 def incidents_acknowledge(platform: Platform, arguments: Arguments) -> int:
-    platform.incidents.acknowledge(arguments.number, platform.night, arguments.who, arguments.note)
+    who = _who(arguments)
+    platform.incidents.acknowledge(arguments.number, platform.night, who, arguments.note)
     return 0
 
 
 def incidents_resolve(platform: Platform, arguments: Arguments) -> int:
-    platform.incidents.resolve(arguments.number, platform.night, arguments.who, arguments.note)
+    who = _who(arguments)
+    platform.incidents.resolve(arguments.number, platform.night, who, arguments.note)
     return 0
+
+
+def _who(arguments: Arguments) -> str:
+    """Who does this. A container can run as a user that nobody has given a name."""
+    try:
+        return arguments.who or getpass.getuser()
+    except (KeyError, OSError) as error:
+        raise AxDemandError("this user has no name here: say who it is with --who") from error
 
 
 def catalogue_check(platform: Platform, _: Arguments) -> int:
@@ -281,7 +291,7 @@ def catalogue_write(platform: Platform, arguments: Arguments) -> int:
 
 
 def model_choose(platform: Platform, arguments: Arguments) -> int:
-    platform.registry.choose(arguments.version, arguments.who)
+    platform.registry.choose(arguments.version, _who(arguments))
     print(f"forecasts are made by {_forecaster(platform)}, until `axd model auto`")
     return 0
 
@@ -333,9 +343,9 @@ def _parser() -> argparse.ArgumentParser:
     parts = group.add_subparsers(required=True, metavar="action")
     one = _add(parts, "use", model_choose, "go back to a version, and stay with it")
     one.add_argument("version", type=int)
-    one.add_argument("--who", default=getpass.getuser())
+    one.add_argument("--who", help="the name to write down, if not this user's")
     one = _add(parts, "rule", model_choose, "use the planner's rule alone, and stay with it")
-    one.add_argument("--who", default=getpass.getuser())
+    one.add_argument("--who", help="the name to write down, if not this user's")
     one.set_defaults(version=None)
     _add(parts, "auto", model_auto, "let the backtest decide again")
     return parser
@@ -383,7 +393,7 @@ def _add_incidents(parser: argparse.ArgumentParser) -> None:
         one = _add(parts, name, command, about)
         one.add_argument("number", type=int)
         one.add_argument("--note", required=True)
-        one.add_argument("--who", default=getpass.getuser())
+        one.add_argument("--who", help="the name to write down, if not this user's")
 
 
 def _positive(text: str) -> int:

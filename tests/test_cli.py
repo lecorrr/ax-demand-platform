@@ -2,6 +2,7 @@
 
 import contextlib
 import errno
+import getpass
 import os
 import re
 import socket
@@ -240,6 +241,25 @@ def test_the_model_in_use_can_be_changed_by_hand(axd: Axd, chain: Chain) -> None
     assert (code, said) == (1, "axd: there is no version 3 of demand-forecast\n")
     assert axd("model", "auto")[0] == 0
     assert "next forecast by     the planner's rule alone\n" in axd("status")[1]
+
+
+def test_a_user_without_a_name_can_do_everything_and_signs_with_one(
+    axd: Axd, chain: Chain, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A container may run under any number, and /etc/passwd does not know all of them."""
+
+    def nobody() -> str:
+        raise OSError("No username set in the environment")
+
+    monkeypatch.setattr(getpass, "getuser", nobody)
+    assert axd("incidents", "list") == (0, "no open incidents\n")
+    for command in (
+        ("model", "rule"),
+        ("incidents", "acknowledge", "1", "--note", "seen"),
+        ("incidents", "resolve", "1", "--note", "done"),
+    ):
+        assert axd(*command) == (1, "axd: this user has no name here: say who it is with --who\n")
+    assert axd("model", "rule", "--who", "planner")[0] == 0
 
 
 @pytest.mark.parametrize(
