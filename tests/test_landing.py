@@ -287,8 +287,10 @@ def test_after_a_night_that_is_gone_everything_is_read_whole(chain: Chain) -> No
     assert ax.tables["INVENTTRANS"].reason == why
     assert (check_lake(platform.lake, "ax"), check_lake(platform.lake, "carrier")) == (4, 4)
     chain.next_night()
-    trans = platform.lake.manifest("ax", platform.night).tables["INVENTTRANS"]
-    assert (trans.mode, trans.reason) == ("changes", None), "the night after is an ordinary one"
+    for source, name in (("ax", "INVENTTRANS"), ("carrier", "shipments")):
+        table = platform.lake.manifest(source, platform.night).tables[name]
+        assert (table.mode, table.reason) == ("changes", None), "the night after is an ordinary one"
+        assert check_lake(platform.lake, source) == 5
 
 
 def test_the_first_night_cannot_be_taken_away_either(chain: Chain) -> None:
@@ -297,6 +299,13 @@ def test_the_first_night_cannot_be_taken_away_either(chain: Chain) -> None:
     shutil.rmtree(lake.folder("ax", first.night))
     with pytest.raises(LandingError, match=r"ax: night=2026-03-02 is gone"):
         check_lake(lake, "ax")
+
+
+def test_a_manifest_of_another_night_is_not_taken_for_this_ones(chain: Chain) -> None:
+    lake, landed, before = chain.platform.lake, land(chain).night, date(2026, 3, 1)
+    shutil.copytree(lake.folder("ax", landed), lake.folder("ax", before))
+    with pytest.raises(LandingError, match=r"manifest\.json belongs to ax, night 2026-03-02$"):
+        lake.manifest("ax", before)
 
 
 def test_a_manifest_that_cannot_be_read_is_named(tmp_path: Path) -> None:

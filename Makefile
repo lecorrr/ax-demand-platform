@@ -63,7 +63,7 @@ test:
 mutants:
 	uv run mutmut run
 	uv run mutmut export-cicd-stats
-	uv run python -c "import json; s = json.load(open('mutants/mutmut-cicd-stats.json')); n = s['killed'] / s['total']; print(f'{n:.0%} of {s[\"total\"]} mutants killed'); raise SystemExit(n < 0.95)"
+	uv run python -c "import json; s = json.load(open('mutants/mutmut-cicd-stats.json')); n = s['killed'] / s['total']; print(f'{n:.0%} of {s[\"total\"]} mutants killed'); raise SystemExit(n < 0.96)"
 
 demo:
 	uv run axd sim build --size demo --anew

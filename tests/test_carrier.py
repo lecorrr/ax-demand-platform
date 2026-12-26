@@ -1,7 +1,6 @@
 """The carrier's API: pages, bad days, and answers that are not as agreed."""
 
 import errno
-import itertools
 import json
 import socket
 import threading
@@ -62,10 +61,12 @@ class Carrier:
     def __init__(self, *answers: httpx.Response | Exception) -> None:
         self._answers: Iterator[httpx.Response | Exception] = iter(answers)
         self.asked: list[dict[str, str]] = []
+        self.waits: list[dict[str, float]] = []
         self.pauses: list[float] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.asked.append(dict(request.url.params))
+        self.waits.append(request.extensions["timeout"])
         answer = next(self._answers)
         if isinstance(answer, Exception):
             raise answer
@@ -81,6 +82,13 @@ def test_every_page_is_read() -> None:
     found = carrier.client().shipments(LONG_AGO)
     assert [one.id for one in found] == ["SHP-1", "SHP-2", "SHP-3"]
     assert carrier.asked[1] == {"updated_since": "2020-01-01T00:00:00+00:00", "cursor": "two"}
+
+
+def test_an_answer_that_comes_in_pieces_is_read_whole() -> None:
+    whole = page(shipment(1), shipment(2)).content
+    pieces = [whole[start : start + 100] for start in range(0, len(whole), 100)]
+    found = Carrier(httpx.Response(200, content=iter(pieces))).client().shipments(LONG_AGO)
+    assert [one.id for one in found] == ["SHP-1", "SHP-2"]
 
 
 def test_a_shipment_that_changes_between_the_pages_is_there_once_as_it_is_now() -> None:
@@ -132,6 +140,12 @@ def test_a_carrier_that_stays_down_is_an_error_that_says_why() -> None:
     assert (len(carrier.asked), len(carrier.pauses)) == (ATTEMPTS, ATTEMPTS - 1)
 
 
+def test_no_wait_is_longer_than_agreed() -> None:
+    carrier = Carrier(page())
+    carrier.client().shipments(LONG_AGO)
+    assert set(carrier.waits[0].values()) == {TIMEOUT_S}
+
+
 def test_a_carrier_that_takes_the_call_and_says_nothing_is_given_up(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -150,7 +164,7 @@ def test_an_answer_that_comes_drop_by_drop_is_not_waited_for_without_end() -> No
 
     def drops() -> Iterator[bytes]:
         nonlocal now
-        while True:
+        for _ in range(1000):
             now += TIMEOUT_S - 1
             yield b" "
 
@@ -160,14 +174,14 @@ def test_an_answer_that_comes_drop_by_drop_is_not_waited_for_without_end() -> No
     assert len(carrier.asked) == 2
 
 
-def test_an_answer_without_an_end_does_not_take_all_memory(
+def test_an_answer_that_is_far_too_large_is_not_read_to_its_end(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr("axdemand.sources.carrier.MOST_MB", 3)
-    given = itertools.count(1)
-    endless = (b" " * 2**20 for _ in given)
+    given = iter(range(1, 100))
+    megabytes = (b" " * 2**20 for _ in given)
     with pytest.raises(SourceError, match="gave more than 3 MB"):
-        Carrier(httpx.Response(200, content=endless)).client().shipments(LONG_AGO)
+        Carrier(httpx.Response(200, content=megabytes)).client().shipments(LONG_AGO)
     assert next(given) == 5
 
 
@@ -222,15 +236,18 @@ def test_a_cursor_too_long_for_an_address_is_refused() -> None:
         Carrier(page(next_cursor="c" * 2001)).client().shipments(LONG_AGO)
 
 
-def test_of_many_mistakes_the_first_is_told() -> None:
+@pytest.mark.parametrize(
+    ("mistakes", "others"), [(1, ""), (2, " and 1 more"), (1000, " and 999 more")]
+)
+def test_of_many_mistakes_the_first_is_told(mistakes: int, others: str) -> None:
     """The message goes to the incident book, and people read it."""
-    wrong = [{**shipment(number), "units": "five " * 100} for number in range(1000)]
+    wrong = [{**shipment(number), "units": "five " * 100} for number in range(mistakes)]
     with pytest.raises(SourceError) as refused:
         Carrier(page(*wrong)).client().shipments(LONG_AGO)
-    said = str(refused.value)
-    assert "shipments.0.units: Input should be a valid integer, not 'five five" in said
-    assert said.endswith(" and 999 more")
-    assert len(said) < 300
+    start = "'" + "five " * 15 + "five"  # 80 characters of it
+    assert str(refused.value).endswith(
+        f": shipments.0.units: Input should be a valid integer, not {start}{others}"
+    )
 
 
 def test_a_shipment_that_is_only_unusual_is_taken() -> None:
@@ -251,7 +268,7 @@ def test_a_shipment_that_is_only_unusual_is_taken() -> None:
 
 def test_an_answer_that_is_no_json_is_refused() -> None:
     carrier = Carrier(httpx.Response(200, text="<html>Service page</html>"))
-    with pytest.raises(SourceError, match="not as agreed"):
+    with pytest.raises(SourceError, match="not as agreed: the page: Invalid JSON"):
         carrier.client().shipments(LONG_AGO)
 
 

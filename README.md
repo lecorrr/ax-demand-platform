@@ -186,7 +186,7 @@ stack from the image, and looks for known vulnerabilities in what is installed.
   night is killed in the middle of its build, and two are started at once.
 - Every model makes the same rows on DuckDB and on the emulator of BigQuery.
 - `make mutants` puts one mistake at a time into the landing, the incident book, the carrier's client and
-  the rules of the clock, about eight hundred of them, and counts how many the tests notice.
+  the rules of the clock, more than nine hundred of them, and counts how many the tests notice.
 - Commands, links, settings and runbook sections in these pages are compared with the code.
 
 | The tests look for | In |
