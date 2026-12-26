@@ -253,6 +253,9 @@ def test_a_night_without_its_manifest_is_named(chain: Chain, left: str) -> None:
     ("name", "said"),
     [
         ("night=2026-03-02.bak", r"night=2026-03-02\.bak is no night, and would be read as one$"),
+        # Python takes both for dates, and the folder of the date that they mean is in order.
+        ("night=20260302", r"ax: night=20260302 is no night, and would be read as one$"),
+        ("night=2026-W10-1", r"ax: night=2026-W10-1 is no night, and would be read as one$"),
         ("night=2026-03-01", r"missing or damaged: night=2026-03-01/manifest\.json$"),
     ],
 )
@@ -260,6 +263,7 @@ def test_a_copy_of_a_night_is_not_taken_for_another(chain: Chain, name: str, sai
     """Every row of it would be there twice."""
     lake, manifest = chain.platform.lake, land(chain)
     shutil.copytree(lake.folder("ax", manifest.night), lake.root / "ax" / name)
+    assert lake.last("ax") == manifest
     with pytest.raises(LandingError, match=said):
         check_lake(lake, "ax")
 

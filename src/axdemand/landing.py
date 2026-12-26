@@ -95,9 +95,12 @@ class Lake:
         found: dict[str, date | None] = {}
         for path in sorted((self.root / source).glob("night=*")):
             try:
-                found[path.name] = date.fromisoformat(path.name.removeprefix("night="))
+                night = date.fromisoformat(path.name.removeprefix("night="))
             except ValueError:
-                found[path.name] = None
+                night = None
+            # Python also reads 20260302, and what is under that name is not what was landed.
+            is_landed = night is not None and path == self.folder(source, night)
+            found[path.name] = night if is_landed else None
         return found
 
     def nights(self, source: str) -> list[date]:
