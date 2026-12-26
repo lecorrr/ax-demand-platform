@@ -48,6 +48,21 @@ def differences(one: Chain, other: Chain, table: str) -> tuple[int, int]:
     return found[0][0], found[0][1]
 
 
+def settled_weeks(earlier: Chain, later: Chain, night: date) -> tuple[int, int]:
+    """The weeks that a later warehouse calls settled by this night, and how many of them the night
+    itself knew otherwise. A backtest that stands on the night would look into the future there."""
+    settled = f"select * from other.demand_targets where settled_on <= '{night}'"
+    with side_by_side(earlier, later) as connection:
+        found = connection.execute(
+            f"""
+            select
+                (select count(*) from ({settled})),
+                (select count(*) from ({settled} except select * from one.demand_targets))
+            """
+        ).fetchall()
+    return found[0][0], found[0][1]
+
+
 def test_a_snapshot_is_the_same_whenever_it_is_built(built: Chain, built_earlier: Chain) -> None:
     """Built two weeks earlier, without what was learnt since, the features are the same."""
     ((learnt,),) = built.rows(
@@ -180,24 +195,17 @@ def test_nothing_that_changes_in_ax_reaches_into_an_earlier_snapshot(
     chain.build()
     changed = {table: differences(before, chain, table)[1] for table in SNAPSHOT_TABLES}
     assert changed == dict.fromkeys(SNAPSHOT_TABLES, 0)
+    weeks, known_otherwise = settled_weeks(before, chain, date(2026, 3, 9))
+    assert (weeks > 0, known_otherwise) == (True, 0)
 
 
 def test_a_week_is_settled_from_the_night_that_knew_it_as_it_is_now(
     built: Chain, built_earlier: Chain
 ) -> None:
-    """A backtest that stands on an earlier night is given the weeks settled by then. Were one of
-    them different from what that night knew, it would look into the future."""
-    settled = f"select * from other.demand_targets where settled_on <= '{EARLIER_NIGHT}'"
-    with side_by_side(built_earlier, built) as connection:
-        ((known, same, different),) = connection.execute(
-            f"""
-            select
-                (select count(*) from one.demand_targets), (select count(*) from ({settled})),
-                (select count(*) from ({settled} except select * from one.demand_targets))
-            """
-        ).fetchall()
-    assert different == 0
-    assert 0 < same < known, "and a week has changed since"
+    ((known,),) = built_earlier.rows("select count(*) from demand_targets")
+    weeks, known_otherwise = settled_weeks(built_earlier, built, EARLIER_NIGHT)
+    assert known_otherwise == 0
+    assert 0 < weeks < known, "and a week has changed since"
 
 
 def test_the_newest_snapshot_is_what_the_facts_say_tonight(built: Chain) -> None:

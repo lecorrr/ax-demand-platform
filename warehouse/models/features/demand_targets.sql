@@ -1,91 +1,72 @@
 -- What each listed series sold in each full week, and on how many days it could be bought. These are
 -- the numbers a forecast is trained on and compared with.
 --
--- `settled_on` is the first night that knew the week as it is now. A backtest that pretends to live
--- on night N may use only weeks settled by N.
-with weeks as (
+-- `settled_on` is the night since which the week has been known as it is now. A backtest that pretends
+-- to live on night N may use only weeks settled by N.
+{%- set last_night -%}
+(select as_of from {{ ref('int_nights') }} where purpose = 'last night')
+{%- endset %}
+with learnt as (
 
+    -- A version of a day counts from the night that brought it, and is taken back by the night that
+    -- knew better. The sum over the nights up to N is the week as N knew it.
+    {% for night, sign in [('known_from', 1), ('known_to', -1)] %}
     select
-        stock.location_id,
-        stock.item_id,
-        {{ week_start('stock.business_day') }} as week_start,
-        count(*) as listed_days,
-        sum(case when stock.availability in ('in_stock', 'sold_out') then 1 else 0 end)
-            as available_days,
-        sum(case when stock.availability = 'sold_out' then 1 else 0 end) as sold_out_days,
-        sum(case when stock.availability = 'not_reported' then 1 else 0 end) as unreported_days,
-        sum(coalesce(sales.units_sold, 0)) as units_sold
-    from {{ ref('fct_stock_daily') }} as stock
-    left join {{ ref('fct_sales_daily') }} as sales
-        on stock.location_id = sales.location_id
-        and stock.item_id = sales.item_id
-        and stock.business_day = sales.business_day
-    where stock.is_listed
-    group by 1, 2, 3
+        location_id,
+        item_id,
+        {{ week_start('business_day') }} as week_start,
+        {{ night }} as night,
+        {{ sign }} as listed_days,
+        case when availability in ('in_stock', 'sold_out') then {{ sign }} else 0 end as available_days,
+        case when availability = 'sold_out' then {{ sign }} else 0 end as sold_out_days,
+        case when availability = 'not_reported' then {{ sign }} else 0 end as unreported_days,
+        {{ sign }} * units_sold as units_sold
+    from {{ ref('int_stock_day_versions') }}
+    where is_listed and {{ night }} <= {{ last_night }}
+    {% if not loop.last %}union all{% endif %}
+    {% endfor %}
 
 ),
 
 changes as (
 
-    -- The last night on which something was learnt about a day of a series.
+    -- By night, because most of what is learnt later changes nothing here: the same assortment under
+    -- another number, or one unit less of many. Nobody asks for a week before it is over.
     select
         location_id,
         item_id,
-        {{ week_start('stock_day') }} as week_start,
-        max(case when {{ is_current('versions') }} then known_from else known_to end) as last_change
-    from {{ ref('int_movement_versions') }} as versions
-    group by 1, 2, 3
-
-),
-
-reports as (
-
-    select location_id, {{ week_start('business_day') }} as week_start, max(reported_on) as last_report
-    from {{ ref('int_reported_store_days') }}
-    group by 1, 2
-
-),
-
-settled as (
-
-    -- A correction of any earlier week moves the stock of all the weeks after it.
-    select
-        weeks.location_id,
-        weeks.item_id,
-        weeks.week_start,
-        max(changes.last_change) as last_change
-    from weeks
-    left join changes
-        on weeks.location_id = changes.location_id
-        and weeks.item_id = changes.item_id
-        and changes.week_start <= weeks.week_start
-    group by 1, 2, 3
+        week_start,
+        greatest(night, {{ add_days('week_start', 7) }}) as changed_on,
+        sum(listed_days) as listed_days,
+        sum(available_days) as available_days,
+        sum(sold_out_days) as sold_out_days,
+        sum(unreported_days) as unreported_days,
+        sum(units_sold) as units_sold
+    from learnt
+    -- The week that has not ended yet is left out.
+    where {{ add_days('week_start', 7) }} <= {{ last_night }}
+    group by 1, 2, 3, 4
 
 )
 
 select
-    weeks.location_id,
-    weeks.item_id,
-    weeks.week_start,
-    weeks.listed_days,
-    {{ pieces('weeks.available_days') }} as available_days,
-    {{ pieces('weeks.sold_out_days') }} as sold_out_days,
-    {{ pieces('weeks.unreported_days') }} as unreported_days,
-    {{ pieces('weeks.units_sold') }} as weekly_units_sold,
-    greatest(
-        {{ add_days('weeks.week_start', 7) }},
-        coalesce(settled.last_change, weeks.week_start),
-        coalesce(reports.last_report, weeks.week_start)
+    location_id,
+    item_id,
+    week_start,
+    {{ pieces('sum(listed_days)') }} as listed_days,
+    {{ pieces('sum(available_days)') }} as available_days,
+    {{ pieces('sum(sold_out_days)') }} as sold_out_days,
+    {{ pieces('sum(unreported_days)') }} as unreported_days,
+    {{ pieces('sum(units_sold)') }} as weekly_units_sold,
+    max(
+        case
+            when
+                listed_days <> 0 or available_days <> 0 or sold_out_days <> 0
+                or unreported_days <> 0 or units_sold <> 0
+                then changed_on
+        end
     ) as settled_on
-from weeks
-inner join settled
-    on weeks.location_id = settled.location_id
-    and weeks.item_id = settled.item_id
-    and weeks.week_start = settled.week_start
-left join reports
-    on weeks.location_id = reports.location_id
-    and weeks.week_start = reports.week_start
--- The week that has not ended yet is left out.
-where {{ add_days('weeks.week_start', 7) }} <= (
-    select as_of from {{ ref('int_nights') }} where purpose = 'last night'
-)
+from changes
+group by 1, 2, 3
+-- By its full name the column that is summed, and not the sum: BigQuery would take that one.
+having sum(changes.listed_days) > 0

@@ -270,7 +270,7 @@ What each listed series sold in each full week, and on how many days it could be
 | sold_out_days | bigint | The available days that ended with nothing left, so more might have been sold. |
 | unreported_days | bigint | Days whose sales have not reached AX. |
 | weekly_units_sold | bigint | Units sold in the week, tills and web orders. |
-| settled_on | date | The first night that knew the week as it is now. A backtest uses only what was settled in its time. |
+| settled_on | date | The night since which the week has been known as it is now. A backtest uses only what was settled in its time. |
 
 ## promotion_plan
 

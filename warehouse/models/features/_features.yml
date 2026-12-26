@@ -154,7 +154,7 @@ models:
         description: Units sold in the week, tills and web orders.
         data_type: bigint
       - name: settled_on
-        description: The first night that knew the week as it is now. A backtest uses only what was settled in its time.
+        description: The night since which the week has been known as it is now. A backtest uses only what was settled in its time.
         data_type: date
         data_tests: [not_null]
 

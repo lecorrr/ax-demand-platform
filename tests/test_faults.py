@@ -148,11 +148,6 @@ def closing_stock(chain: Chain) -> dict[tuple[str, str, date], int]:
     return {(location, item, day): units for location, item, day, units in chain.rows(query)}
 
 
-def settled_weeks(chain: Chain) -> dict[tuple[str, str, date], date]:
-    query = "select location_id, item_id, week_start, settled_on from demand_targets"
-    return {(location, item, week): night for location, item, week, night in chain.rows(query)}
-
-
 def test_an_old_date_changes_the_stock_of_then_and_no_snapshot(ordinary: Chain) -> None:
     """The write-off belongs to January. What was known in February stays what it was."""
     ordinary.build()
@@ -161,7 +156,7 @@ def test_an_old_date_changes_the_stock_of_then_and_no_snapshot(ordinary: Chain) 
     untouched = ordinary.copy_to(ordinary.platform.settings.data_dir.with_name("untouched"))
     untouched.next_night()
     untouched.build()
-    stock_before, settled_before = closing_stock(untouched), settled_weeks(untouched)
+    stock_before = closing_stock(untouched)
     ordinary.next_night("late-correction")
     ordinary.build()
     assert ordinary.open_incidents() == untouched.open_incidents(), "a correction is no trouble"
@@ -170,17 +165,14 @@ def test_an_old_date_changes_the_stock_of_then_and_no_snapshot(ordinary: Chain) 
         key: stock[key] - units for key, units in stock_before.items() if stock[key] != units
     }
     assert set(changes.values()) == {-1}
-    ((location, item),) = {(location, item) for location, item, _ in changes}
+    assert len({(location, item) for location, item, _ in changes}) == 1
     assert sorted(day for _, _, day in changes) == [
         date(2026, 1, 4) + timedelta(days=days) for days in range(60)
     ], "every day from the date of the write-off to yesterday"
     assert ordinary.rows(features) == known_before
-    # A backtest that stands on an earlier night must not take these weeks for what was known then.
-    settled = settled_weeks(ordinary)
-    settled_anew = {key for key, night in settled.items() if night != settled_before[key]}
-    weeks = [date(2025, 12, 29) + timedelta(days=7 * week) for week in range(9)]
-    assert settled_anew == {(location, item, week) for week in weeks}
-    assert {settled[key] for key in settled_anew} == {ordinary.platform.night}
+    # The unit was never the last one on the shelf. No week is different, or settled any later.
+    weeks = "select * from demand_targets order by all"
+    assert ordinary.rows(weeks) == untouched.rows(weeks)
 
 
 @pytest.mark.parametrize(

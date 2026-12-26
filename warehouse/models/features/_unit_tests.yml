@@ -66,6 +66,44 @@ unit_tests:
         - {week_start: 2026-12-14, black_friday_days: 0, december_gift_days: 7}
         - {week_start: 2026-12-21, black_friday_days: 0, december_gift_days: 7}
 
+  - name: a_week_is_settled_by_the_last_night_that_changed_it
+    model: demand_targets
+    description: >
+      Of item A everything was known the night after, and its second week is not over. A receipt for B
+      came on the 11th. On the 12th C got into the store's assortment, as of the 6th, and one day of D was
+      taken out of it. E lost a unit on the 13th of the four it had, and its assortment was written again:
+      its week is what it was. F was not listed any more on the 10th, and is again since the 13th.
+    given:
+      - input: ref('int_nights')
+        rows:
+          - {purpose: last night, as_of: 2026-03-14}
+      - input: ref('int_stock_day_versions')
+        rows:
+          - {location_id: S1, item_id: A, business_day: 2026-03-06, is_listed: true, units_sold: 0, availability: in_stock, known_from: 2026-03-07, known_to: 9999-12-31}
+          - {location_id: S1, item_id: A, business_day: 2026-03-07, is_listed: true, units_sold: 2, availability: sold_out, known_from: 2026-03-08, known_to: 9999-12-31}
+          - {location_id: S1, item_id: A, business_day: 2026-03-09, is_listed: true, units_sold: 0, availability: out_of_stock, known_from: 2026-03-10, known_to: 9999-12-31}
+          - {location_id: S1, item_id: B, business_day: 2026-03-06, is_listed: true, units_sold: 1, availability: in_stock, known_from: 2026-03-07, known_to: 2026-03-11}
+          - {location_id: S1, item_id: B, business_day: 2026-03-06, is_listed: true, units_sold: 3, availability: in_stock, known_from: 2026-03-11, known_to: 9999-12-31}
+          - {location_id: S1, item_id: B, business_day: 2026-03-07, is_listed: true, units_sold: 1, availability: in_stock, known_from: 2026-03-08, known_to: 9999-12-31}
+          - {location_id: S1, item_id: C, business_day: 2026-03-05, is_listed: false, units_sold: 0, availability: in_stock, known_from: 2026-03-06, known_to: 9999-12-31}
+          - {location_id: S1, item_id: C, business_day: 2026-03-06, is_listed: false, units_sold: 0, availability: in_stock, known_from: 2026-03-07, known_to: 2026-03-12}
+          - {location_id: S1, item_id: C, business_day: 2026-03-06, is_listed: true, units_sold: 0, availability: in_stock, known_from: 2026-03-12, known_to: 9999-12-31}
+          - {location_id: S1, item_id: C, business_day: 2026-03-07, is_listed: true, units_sold: 0, availability: not_reported, known_from: 2026-03-12, known_to: 9999-12-31}
+          - {location_id: S1, item_id: D, business_day: 2026-03-06, is_listed: true, units_sold: 0, availability: in_stock, known_from: 2026-03-07, known_to: 9999-12-31}
+          - {location_id: S1, item_id: D, business_day: 2026-03-07, is_listed: true, units_sold: 0, availability: out_of_stock, known_from: 2026-03-08, known_to: 2026-03-12}
+          - {location_id: S1, item_id: E, business_day: 2026-03-07, is_listed: true, units_sold: 1, availability: in_stock, known_from: 2026-03-08, known_to: 2026-03-13}
+          - {location_id: S1, item_id: E, business_day: 2026-03-07, is_listed: true, units_sold: 1, availability: in_stock, known_from: 2026-03-13, known_to: 9999-12-31}
+          - {location_id: S1, item_id: F, business_day: 2026-03-07, is_listed: true, units_sold: 0, availability: out_of_stock, known_from: 2026-03-08, known_to: 2026-03-10}
+          - {location_id: S1, item_id: F, business_day: 2026-03-07, is_listed: true, units_sold: 0, availability: out_of_stock, known_from: 2026-03-13, known_to: 9999-12-31}
+    expect:
+      rows:
+        - {location_id: S1, item_id: A, week_start: 2026-03-02, listed_days: 2, available_days: 2, sold_out_days: 1, unreported_days: 0, weekly_units_sold: 2, settled_on: 2026-03-09}
+        - {location_id: S1, item_id: B, week_start: 2026-03-02, listed_days: 2, available_days: 2, sold_out_days: 0, unreported_days: 0, weekly_units_sold: 4, settled_on: 2026-03-11}
+        - {location_id: S1, item_id: C, week_start: 2026-03-02, listed_days: 2, available_days: 1, sold_out_days: 0, unreported_days: 1, weekly_units_sold: 0, settled_on: 2026-03-12}
+        - {location_id: S1, item_id: D, week_start: 2026-03-02, listed_days: 1, available_days: 1, sold_out_days: 0, unreported_days: 0, weekly_units_sold: 0, settled_on: 2026-03-12}
+        - {location_id: S1, item_id: E, week_start: 2026-03-02, listed_days: 1, available_days: 1, sold_out_days: 0, unreported_days: 0, weekly_units_sold: 1, settled_on: 2026-03-09}
+        - {location_id: S1, item_id: F, week_start: 2026-03-02, listed_days: 1, available_days: 0, sold_out_days: 0, unreported_days: 0, weekly_units_sold: 0, settled_on: 2026-03-13}
+
   - name: an_item_is_listed_since_the_last_gap
     model: demand_features
     description: >
