@@ -17,26 +17,40 @@ from axdemand.ml.design import Rows, Tables, design, read_dataset
 from axdemand.simulator.world import World
 from axdemand.warehouse import Warehouse
 
+# The truth has no row for a day on which an item was neither listed in a store nor there. Whatever
+# the platform says of such a day is wrong, unless it is nothing. For the central warehouse there is
+# no truth.
+#
 # Papers may be posted days after the goods moved, so the last week is judged on its own.
 STOCK = """
     select
-        t.day <= (select max(business_day) from fct_stock_daily) - 7 as is_settled,
+        day <= (select max(business_day) from fct_stock_daily) - 7 as is_settled,
         count(*) as days,
-        count(*) filter (coalesce(s.closing_units, 0) <> t.book_close) as different
-    from truth as t
-    left join fct_stock_daily as s
-        on s.location_id = t.location_id and s.item_id = t.item_id and s.business_day = t.day
-    where t.day <= (select max(business_day) from fct_stock_daily)
+        count(*) filter (restored <> on_paper) as different
+    from (
+        select
+            coalesce(t.day, s.business_day) as day,
+            coalesce(t.book_close, 0) as on_paper,
+            coalesce(s.closing_units, 0) as restored
+        from truth as t
+        full join (
+            select * from fct_stock_daily where location_id in (select location_id from truth)
+        ) as s
+            on s.location_id = t.location_id and s.item_id = t.item_id and s.business_day = t.day
+        where t.day is not null or s.closing_units <> 0
+    )
+    where day <= (select max(business_day) from fct_stock_daily)
     group by 1
     order by 1 desc
 """
 SALES = """
     select
-        sum(t.sold) as units, sum(abs(coalesce(s.units_sold, 0) - t.sold)) as different
+        sum(t.sold) as units,
+        sum(abs(coalesce(s.units_sold, 0) - coalesce(t.sold, 0))) as different
     from truth as t
-    left join fct_sales_daily as s
+    full join fct_sales_daily as s
         on s.location_id = t.location_id and s.item_id = t.item_id and s.business_day = t.day
-    where t.day <= (select max(business_day) from fct_stock_daily) - 7
+    where coalesce(t.day, s.business_day) <= (select max(business_day) from fct_stock_daily) - 7
 """
 # AX counts goods that are gone until a count finds them missing, on the day of that count too.
 EMPTY_SHELVES = """
@@ -46,8 +60,10 @@ EMPTY_SHELVES = """
         count(*) filter (is_found and not is_empty) as wrongly_found
     from (
         select
-            t.shelf_open = 0 and t.shelf_close = 0 and t.sold = 0 as is_empty,
-            s.availability = 'out_of_stock' as is_found,
+            coalesce(
+                t.listed and t.shelf_open = 0 and t.shelf_close = 0 and t.sold = 0, false
+            ) as is_empty,
+            coalesce(s.is_listed and s.availability = 'out_of_stock', false) as is_found,
             t.book_close > 0 or exists (
                 select 1
                 from truth as before
@@ -57,9 +73,10 @@ EMPTY_SHELVES = """
                     and before.shelf_close = 0 and before.book_close > 0
             ) as was_on_paper
         from truth as t
-        inner join fct_stock_daily as s
+        full join fct_stock_daily as s
             on s.location_id = t.location_id and s.item_id = t.item_id and s.business_day = t.day
-        where t.listed and t.day <= (select max(business_day) from fct_stock_daily) - 7
+        where
+            coalesce(t.day, s.business_day) <= (select max(business_day) from fct_stock_daily) - 7
     )
 """
 MISSED = """

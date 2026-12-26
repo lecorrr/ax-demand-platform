@@ -83,6 +83,41 @@ def test_empty_shelves_are_found_unless_ax_counts_goods_that_are_gone(built: Cha
     assert found > 0.8 * empty
 
 
+def test_what_never_was_is_called_wrong(built: Chain, tmp_path: Path) -> None:
+    """The truth has no row for a day on which an item was neither listed in a store nor there."""
+    never = built.rows(
+        """
+        select location_id, item_id
+        from (select distinct location_id from truth), (select distinct item_id from truth)
+        except
+        select location_id, item_id from truth
+        order by all
+        """
+    )[0]
+    stock, sales, shelves = (
+        built.rows(query)[0] for query in (judge.STOCK, judge.SALES, judge.EMPTY_SHELVES)
+    )
+    chain = built.copy_to(tmp_path / "data")
+    with duckdb.connect(str(chain.platform.warehouse.database)) as connection:
+        connection.execute(
+            "insert into fct_sales_daily (location_id, item_id, business_day, units_sold)"
+            " values (?, ?, '2026-03-07', 3)",
+            never,
+        )
+        connection.execute(
+            "insert into fct_stock_daily"
+            " (location_id, item_id, business_day, is_listed, closing_units, availability)"
+            " values ($1, $2, '2026-03-08', false, 5, 'in_stock'),"
+            " ($1, $2, '2026-03-09', true, 0, 'out_of_stock'),"
+            " ($1, $2, '2026-03-10', false, 0, 'sold_out')",
+            never,
+        )
+    assert stock[2] == sales[1] == shelves[3] == 0
+    assert chain.rows(judge.STOCK)[0] == (True, stock[1] + 1, 1), "the five units"
+    assert chain.rows(judge.SALES)[0] == (sales[0], 3), "the three that were sold"
+    assert chain.rows(judge.EMPTY_SHELVES)[0] == (*shelves[:3], 1), "the listed day"
+
+
 def test_a_day_ends_with_what_it_began_with_and_what_moved(built: Chain) -> None:
     assert (
         built.rows(
