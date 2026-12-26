@@ -53,7 +53,7 @@ Places that hold stock.
 
 ## fct_arrival
 
-Purchase order lines for the warehouse, promised, expected and received.
+Purchase order lines for the warehouse, promised, expected and received. What goes back to a supplier is not among them.
 
 - One row is: purchase_line_id
 - Owner: Logistics, logistics@example.com

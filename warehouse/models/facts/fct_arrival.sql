@@ -33,4 +33,8 @@ from {{ ref('stg_ax__stock_transactions') }} as purchases
 left join shipments
     on purchases.document_id = shipments.purchase_order
     and purchases.item_id = shipments.item_id
-where purchases.movement_type = 'purchase' and {{ is_current('purchases') }}
+where
+    purchases.movement_type = 'purchase'
+    -- What goes back to a supplier is in the ledger as a purchase too, with a minus.
+    and purchases.units > 0
+    and {{ is_current('purchases') }}

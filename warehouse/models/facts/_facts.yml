@@ -201,7 +201,9 @@ models:
         data_type: numeric(18, 4)
 
   - name: fct_arrival
-    description: Purchase order lines for the warehouse, promised, expected and received.
+    description: >
+      Purchase order lines for the warehouse, promised, expected and received. What goes back to a
+      supplier is not among them.
     config:
       group: logistics
       contract: {enforced: true}

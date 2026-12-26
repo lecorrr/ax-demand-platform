@@ -29,7 +29,8 @@ unit_tests:
     description: >
       The first came a day after the carrier's last estimate. The second is on the way in two shipments,
       and a third of its shipments was called off. The third is brought by the supplier. The fourth is
-      no purchase, and the fifth is what AX said before.
+      no purchase, and the fifth is what AX said before. The last two go back to the supplier, one of them
+      tomorrow.
     given:
       - input: ref('stg_ax__stock_transactions')
         rows:
@@ -38,6 +39,8 @@ unit_tests:
           - {transaction_id: 3, document_id: PO-3, location_id: DC01, item_id: A, units: 2, movement_type: purchase, is_physical: false, stock_day: null, expected_on: 2026-03-10, known_to: 9999-12-31}
           - {transaction_id: 4, document_id: TO-1, location_id: DC01, item_id: A, units: 1, movement_type: transfer receipt, is_physical: true, stock_day: 2026-03-09, expected_on: 2026-03-05, known_to: 9999-12-31}
           - {transaction_id: 1, document_id: PO-1, location_id: DC01, item_id: A, units: 5, movement_type: purchase, is_physical: false, stock_day: null, expected_on: 2026-03-05, known_to: 2026-03-10}
+          - {transaction_id: 5, document_id: PO-4, location_id: DC01, item_id: A, units: -4, movement_type: purchase, is_physical: true, stock_day: 2026-03-09, expected_on: 2026-03-09, known_to: 9999-12-31}
+          - {transaction_id: 6, document_id: PO-5, location_id: DC01, item_id: B, units: -1, movement_type: purchase, is_physical: false, stock_day: null, expected_on: 2026-03-11, known_to: 9999-12-31}
       - input: ref('stg_carrier__shipments')
         rows:
           - {purchase_order: PO-1, item_id: A, units: 5, eta: 2026-03-08, eta_changes: 1}
