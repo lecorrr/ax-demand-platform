@@ -101,6 +101,23 @@ def test_what_a_real_installation_has_landed_is_not_deleted_for_a_demo(
     assert chain.platform.lake.nights("ax") == [chain.platform.night]
 
 
+@pytest.mark.parametrize("command", [("load-sqlserver",), ("advance",), ("build", "--keep")])
+def test_the_invented_chain_never_goes_into_a_real_ax(
+    axd: Axd, chain: Chain, monkeypatch: pytest.MonkeyPatch, command: tuple[str, ...]
+) -> None:
+    monkeypatch.setenv("AXD_AX", "sqlserver")
+    monkeypatch.setenv("AXD_AX_PASSWORD", "a-secret")
+    monkeypatch.setenv("AXD_CLOCK", "system")
+    monkeypatch.setenv("AXD_CARRIER_URL", "https://carrier.example/")
+    before = chain.platform.world.state()
+    code, said = axd("sim", *command)
+    assert (code, said.splitlines()[-1]) == (
+        1,
+        "axd: AXD_CLOCK=system is for a real AX, and axd never writes into one",
+    )
+    assert chain.platform.world.state() == before
+
+
 def test_a_night_that_never_ran_is_noticed_from_outside(axd: Axd, chain: Chain) -> None:
     """It left no incident, for nothing was there to write one. Only a question can find it."""
     assert axd("sim", "advance")[0] == 0

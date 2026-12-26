@@ -40,8 +40,9 @@ class AxStandIn:
 
     def build(self, reader: str, reader_password: str) -> None:
         """Make the database anew, as it is on the chain's present night, for this login to read."""
-        self._create_database(reader, reader_password)
+        # Asked first: without a chain to load, what is there stays.
         night = self._world.state().night
+        self._create_database(reader, reader_password)
         with self._world.open_journal() as journal, self._ax.connect() as connection:
             cursor = connection.cursor()
             for table in self._tables:
@@ -73,11 +74,11 @@ class AxStandIn:
         with self._master.connect() as connection:
             connection.setautocommit(value=True)
             cursor = connection.cursor()
-            cursor.execute(
-                f"if db_id('{name}') is not null begin"
-                f" alter database [{name}] set single_user with rollback immediate;"
-                f" drop database [{name}]; end"
-            )
+            cursor.execute("select db_id(?)", (name,))
+            if cursor.fetchone()[0] is not None:
+                _require_stand_in(cursor, name)
+                cursor.execute(f"alter database [{name}] set single_user with rollback immediate")
+                cursor.execute(f"drop database [{name}]")
             # AX in Ukraine usually runs on this collation: case and trailing spaces do not count.
             cursor.execute(f"create database [{name}] collate Cyrillic_General_CI_AS")
             cursor.execute(f"alter database [{name}] set recovery simple")
@@ -141,6 +142,23 @@ class AxStandIn:
                     cursor.execute(f"alter table dbo.[{table.name}] enable change_tracking")
             cursor.execute("update sim.reached set night = ?", (night,))
             connection.commit()
+
+
+def _require_stand_in(cursor: Any, name: str) -> None:
+    """Raise SimulationError if somebody else made this database. Its name may be AX's own.
+
+    The mark comes before every table, so one that has nothing yet was cut short while it was made.
+    """
+    cursor.execute(
+        f"select count(*), object_id('{name}.sim.reached')"  # noqa: S608
+        f" from [{name}].sys.objects where is_ms_shipped = 0"
+    )
+    objects, mark = cursor.fetchone()
+    if objects and mark is None:
+        raise SimulationError(
+            f"the database {name} was not made by axd and has {objects} tables and other objects in"
+            " it, so it stays. Set AXD_AX_DATABASE to a name that is free"
+        )
 
 
 def _reached(cursor: Any) -> date | None:

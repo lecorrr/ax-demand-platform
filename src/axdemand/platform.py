@@ -118,6 +118,10 @@ class Platform:
         """The SQL Server the invented chain lives in, when the settings say it does."""
         if self.settings.ax == "replay":
             return None
+        if self.settings.clock != "simulated":
+            raise SimulationError(
+                "AXD_CLOCK=system is for a real AX, and axd never writes into one"
+            )
         admin = self._database("sa", self.settings.sim_sa_password)
         return AxStandIn(self.world, list(ax_tables().values()), admin)
 

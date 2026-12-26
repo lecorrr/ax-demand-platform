@@ -7,8 +7,10 @@ about the real thing.
 import os
 import threading
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import date
+from pathlib import Path
 from typing import Any
 
 import mssql_python
@@ -18,7 +20,7 @@ from hypothesis import strategies as st
 from support import Chain, service
 
 from axdemand.contracts import COMPANY, Column, Table, ax_tables
-from axdemand.errors import ContractError, SourceError
+from axdemand.errors import ContractError, SimulationError, SourceError
 from axdemand.simulator import sqlserver
 from axdemand.simulator.faults import FAULTS, begin_next_night
 from axdemand.simulator.replay import ReplayAx
@@ -201,6 +203,53 @@ def test_a_night_that_the_server_has_seen_already_is_not_made_twice(served: Ax) 
     assert served.next_night() == tonight
     with served.source.snapshot() as snapshot:
         assert (snapshot.position.version, rows_of(snapshot, trans)) == (version, rows)
+
+
+@pytest.fixture
+def beside(chain: Chain) -> Iterator[AxStandIn]:
+    """A stand-in whose database is there already, and is empty."""
+    name = f"{DATABASE}_beside"
+    drop = (
+        # A connection that was closed is kept for the next one, and would hold the database.
+        f"if db_id('{name}') is not null"
+        f" alter database {name} set single_user with rollback immediate",
+        f"drop database if exists {name}",
+    )
+    _administer("master", *drop, f"create database {name}")
+    yield AxStandIn(chain.platform.world, TABLES, _admin(name))
+    _administer("master", *drop)
+
+
+@pytest.mark.sqlserver
+def test_a_database_that_somebody_else_made_is_not_replaced(beside: AxStandIn) -> None:
+    """AX_DATABASE is called like the real one unless somebody sets it."""
+    name = f"{DATABASE}_beside"
+    _administer(name, "create view dbo.CUSTOMERS as select 1 as RECID")
+    said = f"^the database {name} was not made by axd and has 1 tables and other objects in it, so"
+    with pytest.raises(SimulationError, match=said):
+        beside.build(READER, READER_PASSWORD)
+    _administer(name, "drop view dbo.CUSTOMERS")  # fails when it is gone
+
+
+@pytest.mark.sqlserver
+def test_a_database_whose_making_was_cut_short_is_made_anew(beside: AxStandIn) -> None:
+    name = f"{DATABASE}_beside"
+    beside.build(READER, READER_PASSWORD)
+    _administer(name, "delete from sim.reached", "drop table dbo.INVENTSUM")
+    assert beside.night() is None
+    beside.build(READER, READER_PASSWORD)
+    assert beside.night() == date(2026, 3, 2)
+
+
+@pytest.mark.sqlserver
+def test_without_a_chain_to_load_the_database_stays(
+    beside: AxStandIn, chain: Chain, tmp_path: Path
+) -> None:
+    beside.build(READER, READER_PASSWORD)
+    nowhere = AxStandIn(World(tmp_path / "none"), TABLES, _admin(f"{DATABASE}_beside"))
+    with pytest.raises(SimulationError, match="no invented chain in"):
+        nowhere.build(READER, READER_PASSWORD)
+    assert beside.night() == chain.platform.night
 
 
 @pytest.mark.sqlserver
