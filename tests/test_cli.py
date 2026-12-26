@@ -118,6 +118,15 @@ def test_the_invented_chain_never_goes_into_a_real_ax(
     assert chain.platform.world.state() == before
 
 
+def test_the_stand_in_is_not_made_without_its_administrator(
+    axd: Axd, chain: Chain, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AXD_AX", "sqlserver")
+    monkeypatch.setenv("AXD_AX_PASSWORD", "a-secret")
+    code, said = axd("sim", "load-sqlserver")
+    assert (code, said) == (1, "axd: the chain's SQL Server needs AXD_SIM_SA_PASSWORD\n")
+
+
 def test_a_night_that_never_ran_is_noticed_from_outside(axd: Axd, chain: Chain) -> None:
     """It left no incident, for nothing was there to write one. Only a question can find it."""
     assert axd("sim", "advance")[0] == 0

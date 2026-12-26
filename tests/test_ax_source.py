@@ -222,7 +222,7 @@ def beside(chain: Chain) -> Iterator[AxStandIn]:
 
 @pytest.mark.sqlserver
 def test_a_database_that_somebody_else_made_is_not_replaced(beside: AxStandIn) -> None:
-    """AX_DATABASE is called like the real one unless somebody sets it."""
+    """Unless somebody sets another name, it is the real AX's."""
     name = f"{DATABASE}_beside"
     _administer(name, "create view dbo.CUSTOMERS as select 1 as RECID")
     said = f"^the database {name} was not made by axd and has 1 tables and other objects in it, so"

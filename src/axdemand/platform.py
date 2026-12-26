@@ -122,6 +122,8 @@ class Platform:
             raise SimulationError(
                 "AXD_CLOCK=system is for a real AX, and axd never writes into one"
             )
+        if not self.settings.sim_sa_password.get_secret_value():
+            raise SimulationError("the chain's SQL Server needs AXD_SIM_SA_PASSWORD")
         admin = self._database("sa", self.settings.sim_sa_password)
         return AxStandIn(self.world, list(ax_tables().values()), admin)
 

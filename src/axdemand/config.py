@@ -32,12 +32,12 @@ class Settings(BaseSettings):
 
     # Where AX is: `replay` is the invented chain without a database, `sqlserver` a real one.
     ax: Literal["replay", "sqlserver"] = "replay"
-    ax_server: str = "127.0.0.1"
+    ax_server: str = Field(default="127.0.0.1", min_length=1)
     ax_port: int = Field(default=1433, ge=1, le=65535)
-    ax_database: str = "MicrosoftDynamicsAX"
+    ax_database: str = Field(default="MicrosoftDynamicsAX", min_length=1)
     # AX keeps its companies in the same tables, told apart by DATAAREAID. This is the chain's.
     ax_company: str = Field(default="ua01", min_length=1, max_length=4)
-    ax_user: str = "axd_reader"
+    ax_user: str = Field(default="axd_reader", min_length=1)
     ax_password: SecretStr = SecretStr("")
     ax_trust_certificate: bool = False
     # Only for the stand-in: `axd sim load-sqlserver` makes its database as the administrator.
