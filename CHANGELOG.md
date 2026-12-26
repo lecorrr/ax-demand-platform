@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 (2026-12-25)
+## 0.1.0 (2026-12-26)
 
 - Nightly landing of 18 tables of Dynamics AX 2012 from SQL Server, through change tracking and in one
   snapshot, and of a carrier's shipments from its API. A night is a folder of Parquet files with a manifest
