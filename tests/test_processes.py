@@ -268,6 +268,28 @@ def test_two_nights_started_at_once_end_like_one(chain: Chain) -> None:
     assert chain.open_incidents() == {}
 
 
+def test_a_landing_waits_for_the_build_and_the_warehouse_is_of_one_night(chain: Chain) -> None:
+    """Every model reads the lake at its own moment, and so do some checks."""
+    platform = chain.platform
+    run = chain.start("night", "--job", "nightly")
+    log = platform.warehouse.target / "build" / "dbt.log"
+    _wait_until_dbt_has_made(log, "stg_ax__items", run)
+    chain.next_night()
+    built_on = platform.incidents.built_on
+    said = run.communicate(timeout=300)[0]
+    versions = chain.rows(
+        "select table_name from duckdb_columns()"
+        " where schema_name = 'main' and column_name = 'known_from' order by 1"
+    )
+    newest = {
+        table: chain.rows(f"select max(known_from) from {table}")[0][0] for (table,) in versions
+    }
+    assert {table: known for table, known in newest.items() if known > FIRST_NIGHT} == {}, said
+    assert (run.returncode, built_on) == (0, FIRST_NIGHT)
+    for source in ("ax", "carrier"):
+        assert platform.lake.nights(source) == [FIRST_NIGHT, SECOND_NIGHT]
+
+
 READ_FOR_A_WHILE = """
 import sys, time, duckdb
 with duckdb.connect(sys.argv[1], read_only=True) as connection:

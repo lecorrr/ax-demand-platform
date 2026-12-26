@@ -13,6 +13,7 @@ and as they were written. `check_lake` makes sure of it before each build.
 import json
 import logging
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -33,7 +34,8 @@ log = logging.getLogger(__name__)
 
 Mode = Literal["full", "changes"]
 
-# A second landing of the same night waits for the first, and then finds it done.
+# A second landing of the same night waits for the first, and then finds it done. Both wait for a
+# build that reads the lake.
 LANDING_TIMEOUT_S = 3600
 # Asked for again each night. The carrier's clock may be behind ours, or in another time zone than
 # it says, and a change missed for that reason would stay unknown until the shipment's next one.
@@ -86,6 +88,15 @@ class Lake:
     """The folder the landed nights are in."""
 
     root: Path
+
+    @contextmanager
+    def lock(self) -> Iterator[None]:
+        """Let no night land meanwhile. A landing that has begun is waited for."""
+        with (
+            folder_lock(self.root / "ax", wait_s=LANDING_TIMEOUT_S),
+            folder_lock(self.root / "carrier", wait_s=LANDING_TIMEOUT_S),
+        ):
+            yield
 
     def folder(self, source: str, night: date) -> Path:
         return self.root / source / f"night={night.isoformat()}"

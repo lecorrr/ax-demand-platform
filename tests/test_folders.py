@@ -36,7 +36,7 @@ def test_a_second_writer_waits_and_gives_up(
     begun = time.monotonic()
     try:
         with (
-            pytest.raises(FolderError, match="another process is writing to"),
+            pytest.raises(FolderError, match="another process is at work in"),
             folder_lock(tmp_path, wait_s=0.5),
         ):
             pytest.fail("two write at once")

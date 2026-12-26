@@ -54,7 +54,8 @@ at the start and three at the end.
 | Disk | a build that has no room for its tables beside the old ones does not begin, and there is an incident while there is still room for one. If something else fills the disk meanwhile, the night ends with an error that says so, and with no incident: there is no room to write one | | | the next night goes on from the folders that are whole |
 
 Two nights at once: the second waits for the first at every step. What is landed or published by then
-stays as it is, and the warehouse is made once more. `make drill` breaks four of these parts on purpose,
+stays as it is, and the warehouse is made once more. While a build reads the lake nothing lands, so all
+its tables are of the same nights. `make drill` breaks four of these parts on purpose,
 and `tests/test_processes.py` kills a landing and a training after each of their calls, and a night in
 the middle of its build.
 
@@ -198,8 +199,8 @@ AX says what is there now and not what was there before.
 - All tables are made before any is checked, so they always show last night. When a critical check
   fails, nothing is published, and the dataset of last week stays where it is.
 - The carrier is not critical: its old dates will do for a night.
-- One build at a time holds a lock of the operating system on the warehouse, which is gone with the
-  process however it ends. [Decision 9](docs/decisions/0009-a-lock-of-the-system-not-a-pool.md) says why
+- One build at a time holds locks of the operating system on the warehouse and on the lake, which are gone
+  with the process however it ends. [Decision 9](docs/decisions/0009-a-lock-of-the-system-not-a-pool.md) says why
   it is not a pool of Dagster.
 
 ## The forecast

@@ -14,7 +14,8 @@ import pytest
 from support import Chain
 
 from axdemand.contracts import Table, ax_tables
-from axdemand.errors import LandingError, SourceError
+from axdemand.errors import FolderError, LandingError, SourceError
+from axdemand.folders import folder_lock
 from axdemand.landing import Lake, Manifest, check_lake, land_ax
 from axdemand.sources.ax import AxSnapshot, AxSource, Position
 
@@ -90,6 +91,24 @@ def test_landings_of_one_night_at_the_same_time_are_one_landing(chain: Chain) ->
         manifests = list(pool.map(land, [chain] * 3))
     assert manifests == [manifests[0]] * 3
     assert chain.platform.lake.nights("ax") == [chain.platform.night]
+
+
+def test_nothing_lands_while_the_lake_is_held_and_a_landing_is_waited_for(
+    chain: Chain, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("axdemand.landing.LANDING_TIMEOUT_S", 0)
+    platform = chain.platform
+    for source, land in (("ax", platform.land_ax), ("carrier", platform.land_carrier)):
+        in_use = f"another process is at work in .*/{source}$"
+        with platform.lake.lock(), pytest.raises(FolderError, match=in_use):
+            land(platform.night)
+        assert platform.lake.nights(source) == []
+        with (
+            folder_lock(platform.lake.root / source, wait_s=0),
+            pytest.raises(FolderError, match=in_use),
+            platform.lake.lock(),
+        ):
+            pytest.fail("a night would be landed meanwhile")
 
 
 def test_the_first_night_reads_everything_and_the_next_only_what_changed(chain: Chain) -> None:

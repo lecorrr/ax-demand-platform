@@ -48,7 +48,7 @@ def write_whole(path: Path, text: str) -> None:
 
 @contextmanager
 def folder_lock(folder: Path, wait_s: float) -> Iterator[None]:
-    """Be the only one who writes here, or raise FolderError if somebody else takes too long.
+    """Be the only one at work here, or raise FolderError if somebody else takes too long.
 
     The system lets go of the lock when the process ends, however it ends.
     """
@@ -57,7 +57,7 @@ def folder_lock(folder: Path, wait_s: float) -> Iterator[None]:
     with (folder / ".lock").open("w") as file:
         while not _try_lock(file):
             if time.monotonic() >= give_up_at:
-                raise FolderError(f"another process is writing to {folder}")
+                raise FolderError(f"another process is at work in {folder}")
             time.sleep(0.2)
         yield
 

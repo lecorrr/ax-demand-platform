@@ -245,7 +245,8 @@ that is not in the list.
   have the two at different hours. *Is before the last landed one* is a night that was landed while this
   machine's clock was ahead: set the clock, and delete the folder of that night in `lake/ax` and in
   `lake/carrier`. *Not a readable manifest* and *exists already* mean that the folder of the last night is
-  damaged: delete it, and what it held is read again.
+  damaged: delete it, and what it held is read again. *Another process is at work in* means that a build
+  has been reading the lake for an hour, which it never needs: look at what holds it up.
 - **Fix** it and run `axd night`. Dagster has tried three times by itself, over eight minutes.
 - **If it takes longer than the retention**, the next landing reads the tables whole and says so
   in the manifest. That is slower and just as right, except that deletions carry the date of that
@@ -285,7 +286,7 @@ that is not in the list.
 
 - **It means** that the tables may be of two nights. `axd status` says *not to its end*, and nothing is
   published from them.
-- **Check** the log printed with the failure. *Another process is writing to* means that a second
+- **Check** the log printed with the failure. *Another process is at work in* means that a second
   build has waited for the first for an hour. *Could not set lock on file* means that a program has had
   the warehouse open for more than half a minute: close it. *MB are free in* means that the disk has no
   room for the new tables beside the old ones. *Not a valid DuckDB database file* means that the file is

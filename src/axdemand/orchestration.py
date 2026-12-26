@@ -204,7 +204,8 @@ def _warehouse_asset(platform: Platform, days: dg.PartitionsDefinition[str]) -> 
         # The resource hands dbt the environment of this process and takes no other.
         os.environ.update(platform.warehouse.environment)
         # A pool of Dagster would do the same, but a run that was killed never leaves it.
-        with platform.warehouse.lock():
+        # Every model reads the lake at its own moment, and they all have to find the same nights.
+        with platform.warehouse.lock(), platform.lake.lock():
             yield from _build(platform, context, dbt)
 
     return warehouse
