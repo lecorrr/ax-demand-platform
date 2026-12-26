@@ -28,6 +28,33 @@ def test_without_settings_the_invented_chain_runs_inside_the_project(env_file: P
     assert settings.dbt_dir == project_file("warehouse")
 
 
+def test_a_folder_is_the_projects_wherever_axd_is_started(
+    env_file: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """cron starts it in a home folder, and dbt runs in a folder of its own."""
+    env_file.write_text("AXD_DATA_DIR=data/north\nAXD_DBT_DIR=warehouse\n")
+    monkeypatch.chdir(tmp_path)
+    settings = load_settings(env_file)
+    assert settings.data_dir == project_file("data", "north")
+    assert settings.dbt_dir == project_file("warehouse")
+    monkeypatch.setenv("AXD_DATA_DIR", str(tmp_path / "elsewhere"))
+    assert load_settings(env_file).data_dir == tmp_path / "elsewhere"
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("AXD_DATA_DIR", "~/lake")
+    assert load_settings(env_file).data_dir == tmp_path / "lake"
+
+
+def test_the_example_shows_the_settings_as_they_are_without_it(env_file: Path) -> None:
+    """Whoever takes the mark off a line, and changes nothing, has changed nothing."""
+    example = project_file(".env.example").read_text(encoding="utf-8")
+    lines = [line[1:] for line in example.splitlines() if line.startswith(f"#{PREFIX}")]
+    # The number of threads is the machine's.
+    shown = [line for line in lines if not line.startswith("AXD_MODEL_THREADS=")]
+    assert len(shown) > 15
+    env_file.write_text("\n".join(shown), encoding="utf-8")
+    assert load_settings(env_file) == Settings(_env_file=None)
+
+
 @pytest.mark.parametrize(
     ("variables", "message"),
     [

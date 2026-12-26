@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Literal, Self
 
 from dotenv import dotenv_values
-from pydantic import Field, SecretStr, ValidationError, model_validator
+from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from axdemand.errors import ConfigError
@@ -60,6 +60,12 @@ class Settings(BaseSettings):
 
     # The first features are made when this many days of history are behind them.
     days_before_first_snapshot: int = Field(default=364, ge=28)
+
+    @field_validator("data_dir", "dbt_dir")
+    @classmethod
+    def _in_the_project(cls, folder: Path) -> Path:
+        """The folder a relative path means, wherever `axd` and the programs it starts are run."""
+        return PROJECT_ROOT / folder.expanduser()
 
     @model_validator(mode="after")
     def _is_consistent(self) -> Self:
