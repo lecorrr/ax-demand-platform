@@ -25,16 +25,20 @@ planners come at nine.
 | Stores and items | 12 and 120 | 100 and 150 |
 | Rows of AX on the first night, four years of them | 1.4 million | 16.9 million |
 | Item-days of stock | 1.4 million | 15.2 million |
-| First Monday, from AX to the forecast | 47 s | 197 s |
-| An ordinary night | 29 s | 124 s |
-| Memory at most, all processes together | 1.3 GB | 4.5 GB |
-| On disk after the first Monday, without the chain's own files | 0.1 GB | 1.0 GB |
+| First Monday, from AX to the forecast | 45 s | 134 s |
+| An ordinary night | 34 s | 95 s |
+| Memory at most, all processes together | 1.2 GB | 4.6 GB |
+| On disk after the first Monday, without the chain's own files | 0.1 GB | 1.1 GB |
 | What an ordinary night adds to the lake | 0.4 MB | 0.7 MB |
 
-Measured on a virtual machine with four cores and 16 GB. The whole warehouse is made anew every night, and
-one machine has hours to spare. That is why there is no cluster here, no incremental model and no state
-that has to be repaired. It does not get slower with time: a chain of five stores was taken through 400
-nights, and four weeks with their Mondays took three minutes at the start and three at the end.
+Measured on a virtual machine with four cores and 16 GB, with AX answered out of a file. From a SQL Server
+in a container of 2.5 GB, the first landing of the large chain took one minute, the changes of a night 24
+seconds, and the night after an archive of 11.8 million rows 48.
+
+The whole warehouse is made anew every night, and one machine has hours to spare. That is why there is no
+cluster here, no incremental model and no state that has to be repaired. It does not get slower with time:
+a chain of five stores was taken through 400 nights, and four weeks with their Mondays took three minutes
+at the start and three at the end.
 
 ## When a part fails
 
@@ -216,7 +220,7 @@ A person can overrule that with `axd model use` or `axd model rule`, and their c
 | [3](docs/decisions/0003-change-tracking-and-a-snapshot.md) AX is read through change tracking, in one snapshot | deletions have no date, and some tables have no date at all | the database administrator has to switch on two settings |
 | [4](docs/decisions/0004-sales-come-from-the-tills.md) Sales come from the tills | the ledger hears of them days later | whoever compares the stock with AX on screen must add what is not posted yet |
 | [5](docs/decisions/0005-out-of-stock-is-its-own-state.md) Out of stock is a state of its own | an empty shelf teaches a forecast that nobody wants the item | a day on which an item ran out counts in full, so fast items are still a little too low |
-| [6](docs/decisions/0006-a-rule-and-a-model-for-promotions.md) A rule everywhere, a model for promotion weeks | on a few pieces a month a model has little to learn | the model has a say in one unit of thirteen |
+| [6](docs/decisions/0006-a-rule-and-a-model-for-promotions.md) A rule everywhere, a model for promotion weeks | on a few pieces a month a model has little to learn | the model has a say in one unit of thirteen of the next quarter |
 | [7](docs/decisions/0007-incidents-have-a-beginning-and-an-end.md) A failed check becomes an incident | a red line in a log has no owner and no end | data science gets last week's dataset instead of this week's |
 | [8](docs/decisions/0008-files-that-do-not-change.md) Landed and published files never change | "which data was this trained on" needs an answer | the disk fills. Nothing removes old folders yet |
 | [9](docs/decisions/0009-a-lock-of-the-system-not-a-pool.md) Locks of the operating system | a killed process must not keep the next one out | one machine only |
@@ -243,6 +247,7 @@ Left out on purpose:
 
 ## Size
 
-About 6,500 lines of Python and 800 of SQL in `src`, 4,500 lines of dbt, 5,600 lines of tests, and no file
-of code longer than 500. The invented chain, which a company with a real AX would not need, is a third of
-`src`: 2,000 lines of Python, and 600 of SQL that turn its days into rows of AX.
+About 6,500 lines of Python and 800 of SQL in `src`, 5,000 lines of dbt with the unit tests of its models,
+5,700 lines of tests, and no file of code longer than 500. The invented chain, which a company with a real
+AX would not need, is a third of `src`: 2,000 lines of Python, and 600 of SQL that turn its days into rows
+of AX.

@@ -15,7 +15,7 @@ Features as of a date use only what was known that night. The present tables are
 A day of stock is restored once and not for every Monday that asks for it: `int_stock_day_versions` has
 one row for each night that learnt something new of a day, and a snapshot takes the version of its
 own night. The first way was the simple one, a year of days worked out again for each snapshot. On a
-hundred stores it wrote 20 GB of temporary files and was not done after six minutes. This one takes 26
+hundred stores it wrote 20 GB of temporary files and was not done after six minutes. This one takes 15
 seconds there. On the twelve stores of the demo both give the same rows in every table.
 
 dbt's own snapshots were not used: they can only record from the day they are switched on, and they

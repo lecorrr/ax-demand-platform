@@ -8,6 +8,7 @@
 - The warehouse in dbt, on DuckDB: versions of every row, daily stock restored from movements, days out of
   stock, sales, arrivals and promotions, and features as they were known on each Monday. The same project
   compiles for BigQuery and makes the same rows on its emulator.
+- Papers that AX archives still count, and a check names them. What AX deletes before it was posted never was.
 - One fact, one grain, one owner, checked against dbt's own description of the project, and a catalogue
   written from it.
 - Checks that open incidents with an owner and a section of the runbook, and end them when they pass again.

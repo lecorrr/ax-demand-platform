@@ -48,20 +48,20 @@ week of nights pass. Beside the truth:
 
 | Question | Answer |
 | -------- | ------ |
-| Is the restored stock what there was? | On all 1,175,029 item-days older than a week. Of the 7,378 of the last week, 23 wait for a document that is late |
-| Is each sale on the day it was made? | All 269,126 pieces |
-| Are empty shelves found? | 55,467 of 59,647 days, and 3 more by mistake. On 4,011 of those not found AX still counts goods that were stolen or broken, and nobody can see that in AX |
-| Do the marks help? | Against the true demand of the next 13 weeks the planner's rule is 8% too low. The same rule on the same sales without the marks is 22% too low, and for items that had run out before 38% instead of 9% |
+| Is the restored stock what there was? | On all 1,174,381 item-days older than a week. Of the 7,343 of the last week, 37 wait for a document that is late |
+| Is each sale on the day it was made? | All 269,764 pieces |
+| Are empty shelves found? | 56,056 of 60,513 days, and none by mistake. On the other 4,457 AX still counted goods that were stolen or broken, and nobody could see that in AX |
+| Do the marks help? | Against the true demand of the next 13 weeks the planner's rule is 8% too low. The same rule on the same sales without the marks is 14% too low, and for items that had run out before 27% instead of 7% |
 
 And beside what was sold afterwards, on six Mondays of the last year, with what was known on them. The
 error is the sum of the misses as a share of the units, for four weeks of one item in one store:
 
 | Weeks 1 to 13 | All weeks | Weeks with a promotion |
 | ------------- | --------- | ---------------------- |
-| Rule and model | 0.366 | 0.380 |
-| Planner's rule alone | 0.371 | 0.456 |
-| The rate of the last quarter | 0.523 | 0.530 |
-| The same week last year | 0.581 | 0.650 |
+| Rule and model | 0.367 | 0.377 |
+| Planner's rule alone | 0.372 | 0.446 |
+| The rate of the last quarter | 0.525 | 0.533 |
+| The same week last year | 0.574 | 0.637 |
 
 An item sells a few pieces a month in a store, so much of what is left is chance. These are numbers of
 an invented chain. They show that the machinery works and that the marks matter, and not how well a real
@@ -125,32 +125,33 @@ nightly, night of 2026-11-10
 FAILED
 warehouse: axdemand.platform.ChecksFailed: critical checks failed: restored_stock_matches_ax, till_sales_match_the_ledger. See `axd incidents list`.
 #2 CRITICAL restored_stock_matches_ax (demand_data), since 2026-11-10
-  20 rows break this rule
+  27 rows break this rule
   what to do: docs/runbook.md#stock-differs-from-ax
-#4 CRITICAL till_sales_match_the_ledger (demand_data), since 2026-11-10
-  20 rows break this rule
+#3 CRITICAL till_sales_match_the_ledger (demand_data), since 2026-11-10
+  27 rows break this rule
   what to do: docs/runbook.md#tills-differ-from-ledger
 ...
 ```
 
-`axd incidents show 4` names the items, and one of them explains itself:
+`axd incidents show 3` names the items, and one of them explains itself:
 
 ```bash
-uv run axd explain S005 PHO-00010 2026-11-09
+uv run axd explain S005 KIT-00120 2026-11-09
 ```
 
 ```
-PHO-00010 in S005 on 2026-11-09: in_stock, listed
-     14 at opening
+KIT-00120 in S005 on 2026-11-09: in_stock, listed
+      6 at opening
+     +6 transfer receipt TR-S005-261106, known since 2026-11-10
      -2 till sale ST-S005-261109, known since 2026-11-10; -4 in AX's ledger
-     12 at closing
-     12 last night, against 10 in AX
+     10 at closing
+     10 last night, against 8 in AX
 ```
 
 Two nights later (`uv run axd sim play --nights 2 --build-nightly`) AX has reversed the second posting,
-and both incidents have ended by themselves. `axd sim advance --help` lists six more troubles, among them
-a correction dated two months back, a carrier that does not answer and a SQL Server that has lost its
-record of changes.
+and both incidents have ended by themselves. `axd sim advance --help` lists the other troubles, among
+them a correction dated two months back, papers that go to an archive, a carrier that does not answer and a
+SQL Server that has lost its record of changes.
 
 ### With a SQL Server
 
