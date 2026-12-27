@@ -50,6 +50,7 @@ at the start and three at the end.
 | Warehouse file | dbt waits half a minute for whoever reads it, then a critical incident | the next night waits an hour for the lock | a build starts from the lake and not from what is there | the mark of a finished build is missing; nothing is published until a night has made it whole |
 | MLflow | the dataset is published, training is missed with a warning, no forecast is made, since nobody knows which model is in use | 30 s for a request, four tries | a repeated training finds its run by what it was made from | the next training completes the run: one run, one version |
 | Lake | every file is compared with its hash before a build, and every night has to be there: a critical incident, and nothing is built from what is left | reading a year of it again takes seconds | a copy of a night beside it is noticed: its rows would count twice | an unfinished folder has another name and is cleared away |
+| Cloud Storage, if the lake is there | two minutes of tries for each file, then as with AX: an incident, and Dagster tries again. Nothing is built, since the copy may be behind | a minute for an answer; eight files are on their way at a time | the same file under its name is the answer that got lost, and is no error. Another one under that name is refused | files that no manifest names, so nobody reads them. The night is there from the moment its manifest is |
 | Published folder | | | a date that is published stays as it is | the same |
 | The machine, or Dagster's daemon | no night begins, and nothing here can say so: `axd status --check`, asked from outside in the morning, fails | | | the next night takes the days that were missed |
 | Disk | a build that has no room for its tables beside the old ones does not begin, and there is an incident while there is still room for one. If something else fills the disk meanwhile, the night ends with an error that says so, and with no incident: there is no room to write one | | | the next night goes on from the folders that are whole |
@@ -130,7 +131,8 @@ know there is a warehouse, and nothing that makes a forecast can read the simula
 Dynamics AX (SQL Server) ─ change tracking ─┐
 carrier's shipments API ─ updated since ────┤
                                             ▼
-lake/<source>/night=N/*.parquet + manifest.json      every row as it was read, never changed
+lake/<source>/night=N/*.parquet + manifest.json      every row as it was read, never changed;
+                                            │        in Cloud Storage, or only on this disk
                                             ▼
 staging      versions of rows: known_from, known_to; AX codes become words
                                             ▼

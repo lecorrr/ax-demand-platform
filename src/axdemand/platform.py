@@ -15,7 +15,9 @@ from typing import Any
 
 from pydantic import SecretStr
 
+from axdemand.bucket import GoogleBucket
 from axdemand.catalogue import CatalogueFiles, DatasetContract
+from axdemand.cloud_lake import CloudLake
 from axdemand.config import PROJECT_ROOT, Settings
 from axdemand.contracts import ax_tables
 from axdemand.datasets import (
@@ -64,7 +66,7 @@ class Platform:
         self.clock: Clock = (
             SimulatedClock(self.world) if settings.clock == "simulated" else SystemClock()
         )
-        self.lake = Lake(data / "lake")
+        self.lake = _lake(settings)
         self.warehouse = Warehouse(
             settings.dbt_dir, data, settings.days_before_first_snapshot, settings.memory_limit
         )
@@ -248,7 +250,8 @@ class Platform:
         """Delete all that was made from an invented chain, before another one takes its place."""
         if self.settings.clock != "simulated":
             raise SimulationError("only what was made from an invented chain is ever deleted")
-        for name in ("lake", "published", "mlflow", "dagster", "dbt"):
+        self.lake.clear()
+        for name in ("published", "mlflow", "dagster", "dbt"):
             shutil.rmtree(self.settings.data_dir / name, ignore_errors=True)
         for name in ("warehouse.duckdb", "incidents.db"):
             (self.settings.data_dir / name).unlink(missing_ok=True)
@@ -303,6 +306,13 @@ class Platform:
             sample=[],
         )
         self.incidents.record(self.night, [finding])
+
+
+def _lake(settings: Settings) -> Lake:
+    folder = settings.data_dir / "lake"
+    if not settings.lake:
+        return Lake(folder)
+    return CloudLake(folder, GoogleBucket(settings.lake, settings.lake_account))
 
 
 class ChecksFailed(QualityError):

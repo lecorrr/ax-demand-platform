@@ -31,6 +31,16 @@ class Settings(BaseSettings):
     data_dir: Path = PROJECT_ROOT / "data"
     dbt_dir: Path = PROJECT_ROOT / "warehouse"
 
+    # Empty: the lake is in the data folder and nowhere else. gs://BUCKET/PATH: it is there, and
+    # the data folder has a copy.
+    lake: str = Field(
+        default="", pattern=r"^(gs://[a-z0-9][a-z0-9._-]{1,220}[a-z0-9](/[\w.=-]+)*/?)?$"
+    )
+    # The service account to land as. Empty: whoever is signed in on this machine.
+    lake_account: str = Field(
+        default="", pattern=r"^([a-z0-9-]+@[a-z0-9.-]+\.gserviceaccount\.com)?$"
+    )
+
     # Where AX is: `replay` is the invented chain without a database, `sqlserver` a real one.
     ax: Literal["replay", "sqlserver"] = "replay"
     ax_server: str = Field(default="127.0.0.1", min_length=1)
@@ -70,6 +80,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _is_consistent(self) -> Self:
+        if self.lake_account and not self.lake:
+            raise ValueError("AXD_LAKE_ACCOUNT is for a bucket, and AXD_LAKE names none")
         if self.ax == "sqlserver" and not self.ax_password.get_secret_value():
             raise ValueError("AXD_AX=sqlserver needs AXD_AX_PASSWORD")
         if self.ax == "replay" and self.clock == "system":

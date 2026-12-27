@@ -7,6 +7,7 @@ from support import project_file
 
 from axdemand.config import PREFIX, READ_ELSEWHERE, Settings, load_settings
 from axdemand.errors import ConfigError
+from axdemand.platform import Platform
 
 
 @pytest.fixture(autouse=True)
@@ -74,6 +75,17 @@ def test_the_example_shows_the_settings_as_they_are_without_it(env_file: Path) -
             {"AXD_AX": "sqlserver", "AXD_AX_PASSWORD": "x", "AXD_CLOCK": "system"},
             "AXD_CLOCK=system needs AXD_CARRIER_URL",
         ),
+        ({"AXD_LAKE": "chain-lake"}, "AXD_LAKE: String should match pattern"),
+        ({"AXD_LAKE": "gs://Chain_Lake"}, "AXD_LAKE: String should match pattern"),
+        ({"AXD_LAKE": "gs://chain-lake/a b"}, "AXD_LAKE: String should match pattern"),
+        (
+            {"AXD_LAKE": "gs://chain-lake", "AXD_LAKE_ACCOUNT": "somebody@example.com"},
+            "AXD_LAKE_ACCOUNT: String should match pattern",
+        ),
+        (
+            {"AXD_LAKE_ACCOUNT": "axd-landing@chain-lake.iam.gserviceaccount.com"},
+            "AXD_LAKE_ACCOUNT is for a bucket, and AXD_LAKE names none",
+        ),
         ({"AXD_AX_SERVR": "ax-sql"}, "no such setting: AXD_AX_SERVR. See .env.example"),
         ({"AXD_WAREHOUSE": "bigquery"}, "`axd` builds in DuckDB: unset it. See docs/bigquery.md"),
     ],
@@ -95,6 +107,14 @@ def test_a_wrong_setting_is_named(
     with pytest.raises(ConfigError) as caught:
         load_settings(env_file)
     assert message in str(caught.value)
+
+
+@pytest.mark.parametrize("lake", ["gs://chain-lake", "gs://chain-lake/", "gs://a.b-1/demo/7.x"])
+def test_the_lake_may_be_in_a_bucket(lake: str, tmp_path: Path) -> None:
+    account = "axd-landing@chain-lake.iam.gserviceaccount.com"
+    platform = Platform(Settings(data_dir=tmp_path, lake=lake, lake_account=account))
+    assert platform.lake.address == lake.rstrip("/")
+    assert platform.lake.root == tmp_path / "lake", "and there is its copy"
 
 
 def test_every_wrong_setting_is_named_at_once(

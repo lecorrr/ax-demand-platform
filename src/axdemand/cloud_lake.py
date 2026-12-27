@@ -79,6 +79,14 @@ class CloudLake(Lake):
             if there.get(name) != md5_of(path)
         ]
 
+    def clear(self) -> None:
+        if self.bucket.listing(""):
+            raise LandingError(
+                f"{self.address} holds the nights of another chain, and nothing is ever deleted"
+                " there. Choose another path in AXD_LAKE."
+            )
+        super().clear()
+
     # Between the bucket and a folder -----------------------------------------------------------
 
     def _log(self, source: str) -> dict[str, str]:

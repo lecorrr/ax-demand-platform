@@ -5,6 +5,7 @@ import errno
 import getpass
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -20,6 +21,7 @@ import pytest
 from support import HISTORY_DAYS, Chain, project_file, service
 
 from axdemand import cli
+from axdemand.bucket import GoogleBucket
 from axdemand.contracts import COMPANY
 from axdemand.lake import Lake
 from axdemand.sources.ax import SqlServerAx, SqlServerDatabase
@@ -228,6 +230,34 @@ def test_what_was_built_can_be_explained_and_judged(axd: Axd, built: Chain, tmp_
     assert code == 0
     assert "stock: 5,413 of 5,413 item-days older than a week are right" in said
     assert "sales: 0 of 1,147 units older than a week are on a wrong day" in said
+
+
+@pytest.mark.storage
+def test_a_second_computer_goes_on_from_the_lake_in_the_bucket(
+    axd: Axd, storage_stand_in: GoogleBucket, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bucket = storage_stand_in
+    monkeypatch.setenv("AXD_LAKE", bucket.address)
+    axd("sim", "build", "--size", "tiny")
+    assert axd("night", "--job", "landing")[0] == 0
+    assert f"lake                 {bucket.address}" in axd("status")[1]
+
+    # The other one can reach the same AX, and that is all it has.
+    shutil.copytree(tmp_path / "data" / "sim", tmp_path / "other" / "sim")
+    monkeypatch.setenv("AXD_DATA_DIR", str(tmp_path / "other"))
+    assert axd("night", "--job", "landing")[0] == 0
+    assert len(bucket.listing("ax/log/")) == len(bucket.listing("carrier/log/")) == 1
+    assert axd("verify")[0] == 0
+    for source in ("ax", "carrier"):
+        first, second = (
+            Lake(tmp_path / name / "lake").manifest(source, date(2026, 3, 2))
+            for name in ("data", "other")
+        )
+        assert first == second
+
+    code, said = axd("sim", "build", "--anew", "--size", "tiny")
+    assert (code, "holds the nights of another chain" in said) == (1, True)
+    assert "AX landed            2026-03-02" in axd("status")[1]
 
 
 def test_status_says_what_it_can_when_a_part_is_broken(

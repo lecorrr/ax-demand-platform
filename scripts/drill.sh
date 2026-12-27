@@ -9,7 +9,8 @@ AXD_DATA_DIR=$(mktemp -d)
 export AXD_DATA_DIR
 # The small chain is half a year old, too young for the usual year of history.
 export AXD_DAYS_BEFORE_FIRST_SNAPSHOT=56
-export AXD_AX=replay AXD_CLOCK=simulated AXD_CARRIER_URL="" AXD_MLFLOW_TRACKING_URI=""
+export AXD_AX=replay AXD_CLOCK=simulated AXD_CARRIER_URL="" AXD_MLFLOW_TRACKING_URI="" AXD_LAKE="" \
+    AXD_LAKE_ACCOUNT=""
 trap 'rm -rf "$AXD_DATA_DIR"' EXIT
 trap 'exit 130' INT TERM
 

@@ -150,6 +150,7 @@ def web(platform: Platform, arguments: Arguments) -> int:
 def status(platform: Platform, arguments: Arguments) -> int:
     """Each part is asked by itself: one that is broken must not hide how the others are."""
     print(f"{'night':20} {platform.night}")
+    print(f"{'lake':20} {platform.lake.address}")
     parts: dict[str, Callable[[], str]] = {
         "AX landed": lambda: _last(platform.lake.nights("ax")),
         "carrier landed": lambda: _last(platform.lake.nights("carrier")),

@@ -7,6 +7,7 @@ in no other, so the warehouse is right only if all of them are there and as they
 `check_lake` makes sure of it before each build.
 """
 
+import shutil
 from collections.abc import Iterator, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
@@ -90,6 +91,10 @@ class Lake:
     def lost(self, source: str) -> list[str]:
         """What of these nights is gone from where the lake is. It is here, so nothing can be."""
         return []
+
+    def clear(self) -> None:
+        """Delete every night, for an invented chain that takes the place of another."""
+        shutil.rmtree(self.root, ignore_errors=True)
 
     @contextmanager
     def lock(self, *sources: str) -> Iterator[None]:

@@ -355,3 +355,16 @@ def test_a_manifest_that_nobody_can_read_is_named(chain: Chain, machine: NewMach
     text = other.objects["ax/log/00001.json"].replace(b"INVENTTRANS.parquet", b"../../../x.parquet")
     with pytest.raises(LandingError, match="not a readable manifest"):
         machine("new", MemoryBucket({**other.objects, "ax/log/00001.json": text})).refresh()
+
+
+def test_only_an_empty_path_takes_a_new_chain(chain: Chain, machine: NewMachine) -> None:
+    bucket = MemoryBucket()
+    here = machine("here", bucket)
+    here.land(FIRST)
+    with pytest.raises(LandingError, match=r"^memory://lake holds the nights of another"):
+        here.lake.clear()
+    assert here.lake.nights("ax") == [FIRST]
+    bucket.objects.clear()
+    here.lake.clear()
+    assert here.lake.nights("ax") == []
+    here.lake.clear()  # there may be nothing yet

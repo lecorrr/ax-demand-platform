@@ -19,6 +19,9 @@ from axdemand.simulator.world import World, build_world
 
 # Before any test imports MLflow itself, or it would report the tests to its makers.
 os.environ.update(MLFLOW_SETTINGS)
+# Whoever runs the tests may have a lake of their own in .env, and no test may ever land there. The
+# environment wins over the file, in this process and in those it starts.
+os.environ.update(AXD_LAKE="", AXD_LAKE_ACCOUNT="")
 # Half a day from Kyiv and from UTC: a moment that has lost its zone lands on another date.
 os.environ["TZ"] = "Pacific/Auckland"
 time.tzset()
