@@ -206,6 +206,7 @@ src/axdemand/       landing, checks, publishing, forecast, Dagster, the axd comm
 warehouse/          the dbt project: versions, facts, features, checks
 scripts/            the drill
 tests/              pytest, with a chain of three stores
+infra/              Terraform: the bucket of the lake, who may land into it, a budget
 docs/               for whoever is on duty, plans with the numbers, trains on them or changes a model
 ```
 

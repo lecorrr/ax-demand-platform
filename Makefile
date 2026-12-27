@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install format check check-all long test mutants services demo drill drill-cloud web catalogue up down
+.PHONY: help install format check check-all long test mutants services demo drill drill-cloud infra web catalogue up down
 
 # A global PYTHONPATH, such as the one a sourced ROS 2 setup sets, would put its packages and
 # pytest plugins ahead of the virtual environment's.
@@ -28,6 +28,7 @@ help:
 	@echo "demo         12 stores and 4 years without Docker: the first Monday, a week, and how good it was"
 	@echo "drill        breaks four things on purpose and checks that they recover (three minutes)"
 	@echo "drill-cloud  two computers and one lake in Cloud Storage; without LAKE=gs://BUCKET, in its stand-in"
+	@echo "infra        checks the Terraform and tests it without Google (needs terraform)"
 	@echo "web          Dagster's pages on http://127.0.0.1:3000 (after make demo)"
 	@echo "catalogue    write docs/catalogue.md and the dataset's contract from the models"
 	@echo "up, down     the whole platform in Docker, reading AX from a SQL Server"
@@ -83,6 +84,12 @@ drill:
 drill-cloud:
 	$(if $(LAKE),,docker compose --profile google up --detach --wait storage)
 	uv run python scripts/drill_cloud.py $(LAKE) $(if $(ACCOUNT),--account $(ACCOUNT))
+
+infra:
+	terraform -chdir=infra fmt -check -diff -recursive
+	terraform -chdir=infra init -backend=false -input=false
+	terraform -chdir=infra validate
+	terraform -chdir=infra test
 
 web:
 	uv run axd web

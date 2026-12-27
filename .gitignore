@@ -7,6 +7,10 @@
 
 # Settings of one installation
 .env
+/infra/.terraform/
+/infra/*.tfvars
+*.tfplan
+*.tfstate*
 
 # Python and its tools
 .venv/

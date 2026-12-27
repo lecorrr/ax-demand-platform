@@ -12,6 +12,9 @@ their hash. Then the manifest takes the next number in a log: `ax/log/00007.json
 AX. From then on the night is there, and before that nobody knows of it. Whoever finds the number taken
 fetches the night that took it and goes on from there.
 
+The account that lands may make objects and read them. It has no right to replace or delete one, so the
+promise does not depend on the code alone.
+
 dbt reads a copy in `data/lake`, and every landing begins by making it equal to the log. A copy that is
 behind gets the missing nights. One that is ahead, because it is older than the bucket, sends them. If
 the two went different ways nothing is done, and a person says which one is the lake.
@@ -27,4 +30,5 @@ What else was looked at:
 
 **Consequences.** Any number of computers may land into one lake, and each night is there once. What a
 landing that was cut off has sent stays there unread. Every build compares the bucket with the copy, so
-it needs an answer from Google as the landing does.
+it needs an answer from Google as the landing does. To take a night away needs a person with more rights,
+and the gap in the log shows it.
