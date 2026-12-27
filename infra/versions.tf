@@ -8,7 +8,7 @@ terraform {
     }
   }
 
-  # Made by hand before the first init:
+  # Made by hand before the first init, see docs/google-cloud.md:
   #   terraform init -backend-config="bucket=PROJECT-tfstate"
   backend "gcs" {
     prefix = "ax-demand"

@@ -29,7 +29,7 @@ run "a_landed_night_stays" {
 
   assert {
     condition     = google_storage_bucket.lake.soft_delete_policy[0].retention_duration_seconds >= 7 * 24 * 3600
-    error_message = "What somebody has deleted could not be restored for a week."
+    error_message = "docs/runbook.md promises a week to restore what somebody has deleted."
   }
 
   assert {

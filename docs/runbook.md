@@ -247,6 +247,10 @@ that is not in the list.
   `lake/carrier`. *Not a readable manifest* and *exists already* mean that the folder of the last night is
   damaged: delete it, and what it held is read again. *Another process is at work in* means that a build
   has been reading the lake for an hour, which it never needs: look at what holds it up.
+- **A *BucketError*** is not about AX: the bucket of the lake does not answer. *Default credentials* and
+  *Reauthentication* mean `gcloud auth application-default login`. *403* means that a right is gone:
+  `terraform -chdir=infra plan` shows which. *Has other nights than*, and what else is different when a
+  night has to be deleted in a bucket, is in [google-cloud.md](google-cloud.md#good-to-know).
 - **Fix** it and run `axd night`. Dagster has tried three times by itself, over eight minutes.
 - **If it takes longer than the retention**, the next landing reads the tables whole and says so
   in the manifest. That is slower and just as right, except that deletions carry the date of that
@@ -260,6 +264,7 @@ that is not in the list.
   the night goes on.
 - **Fix**: nothing for a day. After that, ask the carrier. The next landing brings what changed
   meanwhile.
+- **A *BucketError*** is not about the carrier, and with it the night does not go on. See *ax-not-landed*.
 
 ### lake-damaged
 
@@ -270,6 +275,11 @@ that is not in the list.
   before.
 - **Check** `axd verify` for every file it is about. If the disk is failing, copy `data/` to another one
   before anything else.
+- **With the lake in a bucket**, `data/lake` is a copy: delete the folder of that night, run `axd night`, and
+  it is fetched again. A *BucketError* only means that the two could not be compared, see *ax-not-landed*.
+  *Missing or changed in gs://* is about the bucket itself. For a week
+  `gcloud storage restore gs://BUCKET/NAME` brings back what was deleted. After that, copy the file from
+  `data/lake` of any computer to the name in the message.
 - **Fix** it from the backup: delete the folder of that night and copy it from there. A landed folder never
   changes, so any copy of it will do. A folder that is only called like a night, such as a copy somebody
   made beside it, has to go elsewhere: its rows would be there twice.
@@ -339,7 +349,7 @@ night`, which makes the tables anew and checks all of them.
 
 | In `data/` | Delete it? | Because |
 | ---------- | ---------- | ------- |
-| `lake/` | never | AX cannot say again what it knew then. See *lake-damaged* |
+| `lake/` | never, unless `AXD_LAKE` names a bucket | AX cannot say again what it knew then. With a bucket this is a copy, and the next night fetches it. See *lake-damaged* |
 | `published/` | never | models were trained on it. A damaged folder comes from the backup; the newest one may be deleted, and `axd night --job publish` makes it again |
 | `incidents.db` | if there is no backup | the history of troubles is lost. What is wrong now is found again, and nothing is published before |
 | `mlflow/` | if there is no backup | the runs and models are lost. The planner's rule makes the forecast until the next training is better |

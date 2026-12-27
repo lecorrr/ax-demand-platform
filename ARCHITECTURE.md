@@ -107,13 +107,13 @@ The Python code is in `src/axdemand`. A module may import only from the rows bel
 | `quality` | what the checks found, as incidents that open, repeat and are resolved |
 | `landing` | one night's rows of every source, put into the lake as one folder |
 | `cloud_lake` | the lake in a bucket: its log, and the copy of it on this computer |
-| `bucket` | Cloud Storage: make an object that is not there yet, read, list. Nothing else knows Google |
 | `explain` | one item in one store on one day: every document behind its stock |
 | `datasets` | the files published for data science, their manifests and their promise not to change |
 | `lake` | the landed nights, their manifests, their lock, and whether all of them are as they were written |
 | `catalogue` | one fact, one grain, one owner: the rules for models, the contract, the catalogue page |
 | `warehouse` | the DuckDB file, its lock, and running dbt on it |
 | `sources` | reading: AX on SQL Server through change tracking, the carrier's API |
+| `bucket` | Cloud Storage: make an object that is not there yet, read, list. Nothing else knows Google |
 | `contracts` | what is expected of each AX table: columns, types, how it is loaded |
 | `config`, `folders`, `nights` | the settings; folders that appear whole or not at all; the rules of the clock |
 | `errors` | what goes wrong in ways the platform knows. The command line turns them into a message |
@@ -158,7 +158,8 @@ a night is gone from the lake, the table is read whole and the manifest says why
 
 ### What to back up
 
-`data/lake` is the one thing that nobody can make again: AX does not say what it knew last month. Its
+`data/lake` is the one thing that nobody can make again: AX does not say what it knew last month. With
+`AXD_LAKE` it is a copy of what is [in Cloud Storage](docs/google-cloud.md). Without, it needs one: its
 folders never change, so `rsync --archive --ignore-existing data/lake/ BACKUP/` after a night copies only
 that night, and never takes a damaged file over a good one. The same goes for `data/published`.
 `incidents.db` and `mlflow/` are a history that would be missed. All the rest is made anew.

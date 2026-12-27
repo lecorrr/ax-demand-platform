@@ -75,7 +75,7 @@ def refusal(command: str, capsys: pytest.CaptureFixture[str]) -> str:
     """What `axd` or `make` says against a command; empty when it would do."""
     if command.startswith("make "):
         targets = re.findall(r"^([a-z-]+):", text_of("Makefile"), re.MULTILINE)
-        goals = [word for word in command.split()[1:] if "=" not in word]
+        goals = [word for word in shlex.split(command)[1:] if "=" not in word]
         return ", ".join(f"no target {goal}" for goal in goals if goal not in targets)
     found = AXD.match(command)
     if found is None:
@@ -166,6 +166,13 @@ def test_every_image_is_pinned_by_its_digest() -> None:
     images += re.findall(r"^FROM (\S+)", text_of("Dockerfile"), re.MULTILINE)
     assert len(images) == 7
     assert [image for image in images if not re.search(r"@sha256:[0-9a-f]{64}$", image)] == []
+
+
+def test_the_guide_enables_what_terraform_uses() -> None:
+    """By hand and before the first plan, since Terraform cannot switch on what it needs to run."""
+    services = r"\b[a-z]+\.googleapis\.com\b"
+    guide = re.findall(services, text_of("docs", "google-cloud.md"))
+    assert guide == re.findall(services, text_of("infra", "project.tf"))
 
 
 def test_the_example_for_data_science_runs(tmp_path: Path) -> None:

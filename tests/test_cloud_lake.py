@@ -302,6 +302,22 @@ def test_two_lakes_are_never_made_into_one(chain: Chain, machine: NewMachine) ->
 # A bucket that is not as it was left -------------------------------------------------------------
 
 
+def test_the_last_night_can_be_taken_back_by_hand(chain: Chain, machine: NewMachine) -> None:
+    """As docs/google-cloud.md says: its folder here, and then its number in the bucket."""
+    bucket = MemoryBucket()
+    here = machine("here", bucket)
+    here.land(FIRST)
+    begin_next_night(chain.platform.world)
+    taken_back = here.land(SECOND)
+    shutil.rmtree(here.lake.folder("ax", SECOND))
+    del bucket.objects["ax/log/00002.json"]
+    assert here.land(SECOND) != taken_back
+    assert is_one_chain(bucket) == [FIRST, SECOND]
+    new = machine("new", bucket)
+    new.refresh()
+    assert new.holds == here.holds
+
+
 def test_a_night_in_the_middle_of_the_log_is_missed(chain: Chain, machine: NewMachine) -> None:
     bucket = MemoryBucket()
     here = machine("here", bucket)

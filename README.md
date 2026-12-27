@@ -164,6 +164,32 @@ This starts SQL Server 2022 with the chain in it, the carrier's API, MLflow on h
 Dagster on http://127.0.0.1:3000. Each container has a limit, and together they came to 3.7 GB of memory
 at most. All ports are open to this machine only. `make down` stops it and keeps the data.
 
+### With the lake on Google Cloud
+
+What AX said on a past night, nobody can ask it again. With `AXD_LAKE=gs://BUCKET/PATH` the landed nights
+are in Cloud Storage, `data/lake` is a copy of them, and several computers can land into one lake. The
+Terraform in [`infra/`](infra) makes a private bucket and an account that may add files to it and can
+replace or delete none. [docs/google-cloud.md](docs/google-cloud.md) goes through it step by step, and says
+what has met Google's own service and what only a stand-in for it. With the stand-in, it takes no account:
+
+```bash
+make drill-cloud   # two minutes, in Docker
+```
+
+```
+The power fails while a night is on its way to the bucket
+  some of its files are there, and nobody takes them for a night ... ok
+  the second computer lands it ... ok
+  the first is back, and has the same ... ok
+Both land the next night at the same moment
+  it is there once, and both have it ... ok
+Both computers are lost with their disks
+  a new one fetches every night, lands the next, and builds the warehouse ... ok
+  every file is as it was landed, here and in the bucket ... ok
+  the stock of every day older than a week is what there was ... ok
+stock: 4,363 of 4,363 item-days older than a week are right
+```
+
 ### With a real AX
 
 That has not been done. The way there is [docs/ax-assumptions.md](docs/ax-assumptions.md) with whoever
@@ -176,17 +202,21 @@ BigQuery in place of DuckDB: [docs/bigquery.md](docs/bigquery.md) says what was 
 
 `make check` runs the formatter, the linter, the import rules, strict mypy and the tests, and works
 without Docker: what needs a service is skipped. `make services` starts SQL Server, MLflow and stand-ins
-for BigQuery and Cloud Storage, and then `make check-all` skips nothing. CI does the same, runs the drill,
-starts the whole stack from the image, and looks for known vulnerabilities in what is installed.
+for BigQuery and Cloud Storage, and then `make check-all` skips nothing. CI does the same, runs both drills,
+tests the Terraform, starts the whole stack from the image, and looks for known vulnerabilities in what is
+installed.
 
 - The file that stands in for AX is compared with SQL Server, table by table and night by night, through
   every kind of trouble.
 - Old snapshots are made again after weeks of late receipts and corrections, and must not have changed.
 - A landing, a training and a day of the chain are killed after each of their calls and started again, a
   night is killed in the middle of its build, and two are started at once.
+- A landing into a bucket is killed after each of its calls, and another computer lands before each of them.
+  Hypothesis looks for an order of nights, deaths and lost disks that loses a change.
 - Every model makes the same rows on DuckDB and on the emulator of BigQuery.
-- `make mutants` puts one mistake at a time into the landing, the incident book, the carrier's client and
-  the rules of the clock, more than nine hundred of them, and counts how many the tests notice.
+- `make mutants` puts one mistake at a time into the landing, the lake in a bucket, the incident book, the
+  carrier's client and the rules of the clock, more than eleven hundred of them, and counts how many the
+  tests notice.
 - Commands, links, settings and runbook sections in these pages are compared with the code.
 
 | The tests look for | In |
@@ -217,6 +247,7 @@ docs/               for whoever is on duty, plans with the numbers, trains on th
 | [forecast-dataset.md](docs/forecast-dataset.md) | data science: what is promised, and how to use it |
 | [catalogue.md](docs/catalogue.md) | anybody who asks what a column means and whose it is |
 | [changing-models.md](docs/changing-models.md) | whoever changes a model or reviews the change |
+| [google-cloud.md](docs/google-cloud.md) | whoever wants the nights to outlive the computer |
 | [decisions](docs/decisions) | whoever asks why |
 
 ## Roadmap
