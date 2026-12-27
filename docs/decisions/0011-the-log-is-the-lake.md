@@ -13,7 +13,8 @@ AX. From then on the night is there, and before that nobody knows of it. Whoever
 fetches the night that took it and goes on from there.
 
 dbt reads a copy in `data/lake`, and every landing begins by making it equal to the log. A copy that is
-behind gets the missing nights.
+behind gets the missing nights. One that is ahead, because it is older than the bucket, sends them. If
+the two went different ways nothing is done, and a person says which one is the lake.
 
 What else was looked at:
 

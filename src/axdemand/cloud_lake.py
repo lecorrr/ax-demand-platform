@@ -38,11 +38,26 @@ class CloudLake(Lake):
         return self.bucket.address
 
     def refresh(self, source: str) -> None:
-        """Fetch what others have landed. Whoever calls this holds the lock of the copy."""
-        here = [self._md5_of_manifest(source, name) for name in self.folders(source)]
-        for entry, md5 in self._log(source).items():
-            if md5 not in here:
+        """Make the copy and the bucket the same. Whoever calls this holds the lock of the copy.
+
+        The copy may be behind: other machines have landed since. It may also be ahead, with nights
+        from before there was a bucket. Anything else is two lakes, and which one is right is for
+        a person to say.
+        """
+        log = self._log(source)
+        here = {name: self._md5_of_manifest(source, name) for name in self.folders(source)}
+        unknown = [name for name, md5 in here.items() if md5 not in log.values()]
+        if unknown and list(here.values())[: len(log)] != list(log.values()):
+            raise LandingError(
+                f"{source}: {self.address} has other nights than {in_short(unknown)} in"
+                f" {self.root / source}. If the bucket is right, delete them here, and what is"
+                " missing is fetched again."
+            )
+        for entry, md5 in log.items():
+            if md5 not in here.values():
                 self._fetch(source, entry)
+        for number, name in enumerate(unknown, start=len(log) + 1):
+            self._send_old(source, name, number)
 
     @contextmanager
     def new_night(self, source: str, night: date) -> Iterator[Path]:
@@ -86,6 +101,14 @@ class CloudLake(Lake):
             self.bucket.create(entry, manifest)
         except NameTaken as error:
             raise NightTaken(f"{source}: another machine has landed meanwhile: {error}") from error
+
+    def _send_old(self, source: str, name: str, number: int) -> None:
+        """Send a night that was landed before there was a bucket, if it is still as it was."""
+        night = self.folders(source)[name]
+        damaged = [MANIFEST] if night is None else self.damaged(source, night)
+        if damaged:
+            raise LandingError(f"{source}: {name} is damaged, and is not sent: {in_short(damaged)}")
+        self._send(source, self.root / source / name, number)
 
     def _fetch(self, source: str, entry: str) -> None:
         content = self.bucket.read(entry)

@@ -1,6 +1,7 @@
 """The lake in a bucket: one chain of whole nights, whoever lands them and wherever they stop."""
 
 import itertools
+import shutil
 from collections.abc import Callable
 from contextlib import nullcontext, suppress
 from dataclasses import dataclass
@@ -215,6 +216,87 @@ def test_whoever_is_overtaken_three_times_gives_up(chain: Chain, machine: NewMac
     ):
         late.land(FIRST)
     assert is_one_chain(bucket) == [date(2026, 2, 26), date(2026, 2, 27), date(2026, 2, 28)]
+
+
+# A lake from before there was a bucket ------------------------------------------------------------
+
+
+def a_folder_with_nights(chain: Chain, root: Path) -> Machine:
+    here = Machine(chain, Lake(root))
+    here.land(FIRST)
+    begin_next_night(chain.platform.world)
+    here.land(SECOND)
+    return here
+
+
+def test_a_lake_that_is_there_moves_to_the_bucket_wherever_that_is_cut_off(
+    chain: Chain, tmp_path: Path
+) -> None:
+    old = a_folder_with_nights(chain, tmp_path / "old")
+    for calls in itertools.count(1):
+        bucket = MemoryBucket()
+        try:
+            Machine(chain, CloudLake(old.lake.root, KilledAfter(bucket, calls))).refresh()  # type: ignore[arg-type]
+        except Killed:
+            assert is_one_chain(bucket) in ([], [FIRST], [FIRST, SECOND])
+            Machine(chain, CloudLake(old.lake.root, bucket)).refresh()
+        else:
+            break
+        assert is_one_chain(bucket) == [FIRST, SECOND]
+        new = Machine(chain, CloudLake(tmp_path / f"new-{calls}", bucket))
+        new.refresh()
+        assert new.holds == old.holds
+    # The list, and twice three files and a manifest.
+    assert calls == 9 + 1
+
+
+def test_a_night_that_was_landed_without_the_bucket_follows_later(
+    chain: Chain, tmp_path: Path
+) -> None:
+    bucket = MemoryBucket()
+    here = Machine(chain, CloudLake(tmp_path / "lake", bucket))
+    here.land(FIRST)
+    begin_next_night(chain.platform.world)
+    Machine(chain, Lake(tmp_path / "lake")).land(SECOND)
+    begin_next_night(chain.platform.world)
+    here.land(THIRD)
+    assert is_one_chain(bucket) == [FIRST, SECOND, THIRD]
+
+
+@pytest.mark.parametrize("file", ["INVENTTRANS.parquet", "manifest.json"])
+def test_a_damaged_night_is_not_sent_nor_what_follows_it(
+    chain: Chain, tmp_path: Path, file: str
+) -> None:
+    old = a_folder_with_nights(chain, tmp_path / "old")
+    (old.lake.folder("ax", FIRST) / file).write_bytes(b"what a dying disk leaves")
+    bucket = MemoryBucket()
+    with pytest.raises(LandingError, match=f"^ax: night=2026-03-02 is damaged, .* sent: {file}$"):
+        Machine(chain, CloudLake(old.lake.root, bucket)).refresh()
+    assert bucket.objects == {}
+
+
+def test_a_folder_that_is_no_night_is_not_sent(chain: Chain, tmp_path: Path) -> None:
+    (tmp_path / "ax" / "night=20260302").mkdir(parents=True)
+    with pytest.raises(LandingError, match="night=20260302 is damaged"):
+        Machine(chain, CloudLake(tmp_path, MemoryBucket())).refresh()
+
+
+def test_two_lakes_are_never_made_into_one(chain: Chain, machine: NewMachine) -> None:
+    bucket, wrong = MemoryBucket(), MemoryBucket()
+    here, there = machine("here", bucket), machine("there", wrong)
+    here.land(FIRST)
+    there.land(FIRST)
+    begin_next_night(chain.platform.world)
+    here.land(SECOND)
+    pointed_here = Machine(chain, CloudLake(there.lake.root, bucket))
+    before, copy = dict(bucket.objects), there.holds
+    with pytest.raises(LandingError, match=r"^ax: memory://lake has other nights than night=2026"):
+        pointed_here.land(SECOND)
+    assert (bucket.objects, there.holds) == (before, copy)
+    # What the message says to do.
+    shutil.rmtree(there.lake.folder("ax", FIRST))
+    pointed_here.land(SECOND)
+    assert pointed_here.holds == here.holds
 
 
 # A bucket that is not as it was left -------------------------------------------------------------
