@@ -169,7 +169,7 @@ def test_a_file_that_newer_code_wrote_is_left_alone(book: Incidents, tmp_path: P
     book.record(MONDAY, [FAILED])
     with closing(sqlite3.connect(tmp_path / "data" / "incidents.db")) as connection:
         connection.execute("pragma user_version = 99")
-    with pytest.raises(QualityError, match="written by a newer version"):
+    with pytest.raises(QualityError, match=r"^the incident book was written by a newer"):
         book.open()
 
 

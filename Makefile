@@ -24,7 +24,7 @@ help:
 	@echo "check-all  what CI runs: check with nothing skipped (needs make services)"
 	@echo "long       names the files of code that are longer than 500 lines; there should be none"
 	@echo "test       tests only"
-	@echo "mutants    does a test notice when a line of the core is wrong (eight minutes)"
+	@echo "mutants    does a test notice when a line of the core is wrong (ten minutes)"
 	@echo "demo       12 stores and 4 years without Docker: the first Monday, a week, and how good it was"
 	@echo "drill      breaks four things on purpose and checks that they recover (three minutes)"
 	@echo "web        Dagster's pages on http://127.0.0.1:3000 (after make demo)"
@@ -60,8 +60,10 @@ check-all:
 test:
 	uv run pytest -n auto
 
-# The floor only moves up.
+# The floor only moves up. mutmut keeps the copies it once made of files that it does not change, so
+# it starts from nothing.
 mutants:
+	rm -rf mutants
 	uv run mutmut run
 	uv run mutmut export-cicd-stats
 	uv run python -c "import json; s = json.load(open('mutants/mutmut-cicd-stats.json')); n = s['killed'] / s['total']; print(f'{n:.0%} of {s[\"total\"]} mutants killed'); raise SystemExit(n < 0.96)"
