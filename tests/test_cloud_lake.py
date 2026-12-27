@@ -316,6 +316,18 @@ def test_a_night_in_the_middle_of_the_log_is_missed(chain: Chain, machine: NewMa
             machine(name, bucket).refresh()
 
 
+def test_what_the_bucket_has_lost_or_changed_is_named(chain: Chain, machine: NewMachine) -> None:
+    bucket = MemoryBucket()
+    here = machine("here", bucket)
+    here.land(FIRST)
+    _, gone, changed = bucket.listing("ax/night=")
+    del bucket.objects[gone]
+    bucket.objects[changed] += b"!"
+    with pytest.raises(LandingError) as raised:
+        check_lake(here.lake, "ax")
+    assert str(raised.value) == f"ax: missing or changed in memory://lake: {gone}, {changed}"
+
+
 def test_a_night_that_is_not_as_it_was_landed_is_not_fetched(
     chain: Chain, machine: NewMachine
 ) -> None:

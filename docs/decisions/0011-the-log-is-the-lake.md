@@ -26,4 +26,5 @@ What else was looked at:
   and two landings would still have to be told apart.
 
 **Consequences.** Any number of computers may land into one lake, and each night is there once. What a
-landing that was cut off has sent stays there unread.
+landing that was cut off has sent stays there unread. Every build compares the bucket with the copy, so
+it needs an answer from Google as the landing does.

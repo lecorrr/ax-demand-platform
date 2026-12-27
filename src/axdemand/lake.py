@@ -87,6 +87,10 @@ class Lake:
     def refresh(self, source: str) -> None:
         """Take in what others have landed. Nobody else can reach a folder on this machine."""
 
+    def lost(self, source: str) -> list[str]:
+        """What of these nights is gone from where the lake is. It is here, so nothing can be."""
+        return []
+
     @contextmanager
     def lock(self, *sources: str) -> Iterator[None]:
         """Let nobody else land from these sources meanwhile, or from any if none is named.
@@ -198,4 +202,7 @@ def check_lake(lake: Lake, source: str) -> int:
     if gone:
         named = ", ".join(f"night={night}" for night in gone)
         raise LandingError(f"{source}: {named} is gone, and the nights after it went on from there")
+    lost = lake.lost(source)
+    if lost:
+        raise LandingError(f"{source}: missing or changed in {lake.address}: {in_short(lost)}")
     return len(nights)

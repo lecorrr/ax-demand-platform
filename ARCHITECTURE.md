@@ -234,7 +234,7 @@ A person can overrule that with `axd model use` or `axd model rule`, and their c
 | [8](docs/decisions/0008-files-that-do-not-change.md) Landed and published files never change | "which data was this trained on" needs an answer | the disk fills. Nothing removes old folders yet |
 | [9](docs/decisions/0009-a-lock-of-the-system-not-a-pool.md) Locks of the operating system | a killed process must not keep the next one out | one machine only. For the lake, 11 takes over |
 | [10](docs/decisions/0010-what-ax-deletes.md) What AX deletes can still have happened | an archived year must not take its sales back | a posting that somebody deletes by hand still counts, until the check of the stock names it |
-| [11](docs/decisions/0011-the-log-is-the-lake.md) In a bucket a night counts when its manifest has a number | nothing appears whole in a bucket, and two computers may land | what a landing that was cut off has sent stays there |
+| [11](docs/decisions/0011-the-log-is-the-lake.md) In a bucket a night counts when its manifest has a number | nothing appears whole in a bucket, and two computers may land | what a landing that was cut off has sent stays there, and every build needs an answer from Google |
 
 Left out on purpose:
 

@@ -70,6 +70,15 @@ class CloudLake(Lake):
             yield folder
             self._send(source, folder, number)
 
+    def lost(self, source: str) -> list[str]:
+        there = self.bucket.listing(f"{source}/")
+        return [
+            name
+            for number, night in enumerate(self.nights(source), start=1)
+            for name, path in self._objects(source, self.folder(source, night), number).items()
+            if there.get(name) != md5_of(path)
+        ]
+
     # Between the bucket and a folder -----------------------------------------------------------
 
     def _log(self, source: str) -> dict[str, str]:
