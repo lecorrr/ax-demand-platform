@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install format check check-all long test mutants services demo drill web catalogue up down
+.PHONY: help install format check check-all long test mutants services demo drill drill-cloud web catalogue up down
 
 # A global PYTHONPATH, such as the one a sourced ROS 2 setup sets, would put its packages and
 # pytest plugins ahead of the virtual environment's.
@@ -17,19 +17,20 @@ TEST_SERVICES := \
 COMMIT := $(shell git rev-parse --short HEAD 2>/dev/null)
 
 help:
-	@echo "install    install dependencies from uv.lock"
-	@echo "format     format and auto-fix lint findings"
-	@echo "check      format, lint, import rules, types, tests and coverage; what needs a service is skipped"
-	@echo "services   SQL Server, MLflow and stand-ins for BigQuery and Cloud Storage in Docker, for check-all"
-	@echo "check-all  what CI runs: check with nothing skipped (needs make services)"
-	@echo "long       names the files of code that are longer than 500 lines; there should be none"
-	@echo "test       tests only"
-	@echo "mutants    does a test notice when a line of the core is wrong (ten minutes)"
-	@echo "demo       12 stores and 4 years without Docker: the first Monday, a week, and how good it was"
-	@echo "drill      breaks four things on purpose and checks that they recover (three minutes)"
-	@echo "web        Dagster's pages on http://127.0.0.1:3000 (after make demo)"
-	@echo "catalogue  write docs/catalogue.md and the dataset's contract from the models"
-	@echo "up, down   the whole platform in Docker, reading AX from a SQL Server"
+	@echo "install      install dependencies from uv.lock"
+	@echo "format       format and auto-fix lint findings"
+	@echo "check        format, lint, import rules, types, tests and coverage; what needs a service is skipped"
+	@echo "services     SQL Server, MLflow and stand-ins for BigQuery and Cloud Storage in Docker, for check-all"
+	@echo "check-all    what CI runs: check with nothing skipped (needs make services)"
+	@echo "long         names the files of code that are longer than 500 lines; there should be none"
+	@echo "test         tests only"
+	@echo "mutants      does a test notice when a line of the core is wrong (ten minutes)"
+	@echo "demo         12 stores and 4 years without Docker: the first Monday, a week, and how good it was"
+	@echo "drill        breaks four things on purpose and checks that they recover (three minutes)"
+	@echo "drill-cloud  two computers and one lake in Cloud Storage; without LAKE=gs://BUCKET, in its stand-in"
+	@echo "web          Dagster's pages on http://127.0.0.1:3000 (after make demo)"
+	@echo "catalogue    write docs/catalogue.md and the dataset's contract from the models"
+	@echo "up, down     the whole platform in Docker, reading AX from a SQL Server"
 
 install:
 	uv sync --locked
@@ -77,6 +78,11 @@ demo:
 
 drill:
 	@scripts/drill.sh
+
+# LAKE=gs://BUCKET ACCOUNT=axd-landing@... for Google's own. Otherwise the stand-in, which it starts.
+drill-cloud:
+	$(if $(LAKE),,docker compose --profile google up --detach --wait storage)
+	uv run python scripts/drill_cloud.py $(LAKE) $(if $(ACCOUNT),--account $(ACCOUNT))
 
 web:
 	uv run axd web

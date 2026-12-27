@@ -62,9 +62,9 @@ and `tests/test_processes.py` kills a landing and a training after each of their
 the middle of its build.
 
 Two computers have no lock in common. With the lake in a bucket a night takes the next number in a log,
-which only one of them can get, and the other goes on from there. `tests/test_cloud_lake.py` lets
-another computer land before each call of a landing, and `tests/test_lake_histories.py` looks for an
-order of nights, deaths and lost disks that goes wrong.
+which only one of them can get, and the other goes on from there. `make drill-cloud` shows it.
+`tests/test_cloud_lake.py` lets another computer land before each call of a landing, and
+`tests/test_lake_histories.py` looks for an order of nights, deaths and lost disks that goes wrong.
 
 ## The one idea everything follows from
 
