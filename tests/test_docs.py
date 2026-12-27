@@ -139,7 +139,9 @@ def test_every_variable_a_page_names_exists_and_the_others_are_explained_somewhe
 
 
 def test_the_changelog_begins_with_this_version(capsys: pytest.CaptureFixture[str]) -> None:
-    newest = re.findall(r"^## ([\d.]+) \([\d-]+\)$", text_of("CHANGELOG.md"), re.MULTILINE)[0]
+    newest = re.findall(
+        r"^## ([\d.]+(?:a\d+)?) \([\d-]+\)$", text_of("CHANGELOG.md"), re.MULTILINE
+    )[0]
     with pytest.raises(SystemExit):
         _parser().parse_args(["--version"])
     assert capsys.readouterr().out == f"{newest}\n"

@@ -255,7 +255,7 @@ docs/               for whoever is on duty, plans with the numbers, trains on th
 | Version | Part |
 | ------- | ---- |
 | 0.1 | what is above |
-| 0.2 | the same on Google Cloud: the lake in Cloud Storage, BigQuery behind `axd`, training on Vertex AI |
+| 0.2 | the same on Google Cloud. Done: the lake in Cloud Storage. Next: BigQuery behind `axd`, then training on Vertex AI, and a night that runs there by itself |
 | 0.3 | weather, competitors' prices and delivery dates as features, each with the date it was known |
 | 0.4 | from a forecast to an order: safety stock, pack sizes, lead times |
 

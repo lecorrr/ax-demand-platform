@@ -262,7 +262,7 @@ Left out on purpose:
 
 ## Size
 
-About 6,600 lines of Python and 800 of SQL in `src`, 5,100 lines of dbt with the unit tests of its models,
-6,000 lines of tests, and no file of code longer than 500. The invented chain, which a company with a real
-AX would not need, is a third of `src`: 2,000 lines of Python, and 600 of SQL that turn its days into rows
-of AX.
+About 7,000 lines of Python and 800 of SQL in `src`, 5,100 lines of dbt with the unit tests of its models,
+7,000 lines of tests, 300 of Terraform, and no file of code longer than 500. The invented chain, which a
+company with a real AX would not need, is a third of `src`: 2,000 lines of Python, and 600 of SQL that turn
+its days into rows of AX.

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.0a1 (2026-12-27)
+
+The first part of the way to Google Cloud. Without `AXD_LAKE` the lake stays on this disk, as it was.
+
+- The landed nights can be in Cloud Storage. A night counts from the moment its manifest takes the next
+  number in a log, so it is there whole or not at all, and only once when two computers land it.
+- `data/lake` is then a copy. A new computer fetches every night and goes on, and a lake from before moves
+  to the bucket with the next night.
+- `axd verify` and every build compare the bucket with the copy, and name what is missing or changed.
+- Terraform for a private bucket, a budget, and an account that lands: it can add files and read them, and
+  neither replace nor delete one. Nobody gets a key.
+- `make drill-cloud`: a landing cut off on its way, two computers at once, and both lost with their disks.
+- A server that does not answer is asked again in every step of the night, and not only for AX.
+- If AX or the carrier answers only when the next night has begun, nothing is landed. Those rows would have
+  been filed under a night that had not seen them.
+
 ## 0.1.0 (2026-12-26)
 
 - Nightly landing of 18 tables of Dynamics AX 2012 from SQL Server, through change tracking and in one
