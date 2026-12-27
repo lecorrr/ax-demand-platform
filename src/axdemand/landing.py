@@ -6,7 +6,7 @@ There is no other record of the position, so the two cannot disagree.
 
 import json
 import logging
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -16,7 +16,7 @@ import pyarrow.parquet as pq
 from axdemand.contracts import Table
 from axdemand.errors import ChangesLost, LandingError, WrongNight
 from axdemand.folders import sha256_of
-from axdemand.lake import CONTENTS, Lake, LandedTable, Manifest, Mode
+from axdemand.lake import CONTENTS, MANIFEST, Lake, LandedTable, Manifest, Mode
 from axdemand.nights import Clock, tonight
 from axdemand.sources.ax import AxSnapshot, AxSource, Position
 from axdemand.sources.carrier import CarrierClient, shipment_table
@@ -80,7 +80,7 @@ class NightWriter:
             tables=self._tables,
         )
         text = json.dumps(manifest.model_dump(mode="json"), indent=2, ensure_ascii=False)
-        (self._folder / "manifest.json").write_text(text + "\n", encoding="utf-8")
+        (self._folder / MANIFEST).write_text(text + "\n", encoding="utf-8")
         return manifest
 
 
@@ -113,22 +113,33 @@ def _with_op(rows: pa.RecordBatchReader) -> pa.RecordBatchReader:
     return pa.RecordBatchReader.from_batches(schema, marked())
 
 
-def land_ax(ax: AxSource, tables: list[Table], lake: Lake, night: date, clock: Clock) -> Manifest:
-    """Land AX for a night. Asking for a night that is already landed changes nothing."""
-    with lake.lock("ax"):
-        landed = _tonight_or_landed(lake, "ax", night, clock)
+def _land(
+    lake: Lake, source: str, night: date, clock: Clock, read: Callable[[NightWriter], Manifest]
+) -> Manifest:
+    """Land a night, unless somebody has. Asking for one that is already landed changes nothing."""
+    with lake.lock(source):
+        landed = _tonight_or_landed(lake, source, night, clock)
         if landed is not None:
             return landed
+        with lake.new_night(source, night) as folder:
+            manifest = read(NightWriter(folder, source, night, lake.last(source)))
+    log.info("%s, night %s: %d rows", source, night, manifest.rows)
+    return manifest
+
+
+def land_ax(ax: AxSource, tables: list[Table], lake: Lake, night: date, clock: Clock) -> Manifest:
+    """Land AX for a night: what changed since the last landed one."""
+
+    def read(writer: NightWriter) -> Manifest:
         ax.check(tables)
         last, holes = lake.last("ax"), lake.holes("ax")
         read_at = clock.now()
-        with ax.snapshot() as snapshot, lake.new_night("ax", night) as folder:
-            writer = NightWriter(folder, "ax", night, last)
+        with ax.snapshot() as snapshot:
             for table in tables:
                 _land_table(snapshot, table, last, holes, writer)
-            manifest = writer.finish(read_at, snapshot.position)
-    log.info("ax, night %s: %d rows, version %d", night, manifest.rows, snapshot.position.version)
-    return manifest
+        return writer.finish(read_at, snapshot.position)
+
+    return _land(lake, "ax", night, clock, read)
 
 
 def _land_table(
@@ -172,10 +183,8 @@ def _require_all_changes(snapshot: AxSnapshot, table: Table, since: Position) ->
 
 def land_carrier(client: CarrierClient, lake: Lake, night: date, clock: Clock) -> Manifest:
     """Land the shipments that changed since the last landed night."""
-    with lake.lock("carrier"):
-        landed = _tonight_or_landed(lake, "carrier", night, clock)
-        if landed is not None:
-            return landed
+
+    def read(writer: NightWriter) -> Manifest:
         last, gone = lake.last("carrier"), lake.holes("carrier").get("shipments")
         read_at = clock.now()
         mode: Mode = "full"
@@ -183,9 +192,7 @@ def land_carrier(client: CarrierClient, lake: Lake, night: date, clock: Clock) -
         if last is not None and gone is None:
             mode, since = "changes", last.read_at - CARRIER_OVERLAP
         rows = shipment_table(client.shipments(since)).to_reader()
-        with lake.new_night("carrier", night) as folder:
-            writer = NightWriter(folder, "carrier", night, last)
-            writer.add("shipments", mode, rows, reason=_is_gone(gone) if gone else None)
-            manifest = writer.finish(read_at)
-    log.info("carrier, night %s: %d shipments", night, manifest.rows)
-    return manifest
+        writer.add("shipments", mode, rows, reason=_is_gone(gone) if gone else None)
+        return writer.finish(read_at)
+
+    return _land(lake, "carrier", night, clock, read)

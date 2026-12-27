@@ -7,7 +7,7 @@ in no other, so the warehouse is right only if all of them are there and as they
 `check_lake` makes sure of it before each build.
 """
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -23,11 +23,12 @@ from axdemand.sources.ax import Position
 Mode = Literal["full", "changes"]
 
 SOURCES = ("ax", "carrier")
+MANIFEST = "manifest.json"
 # A second landing of the same night waits for the first, and then finds it done. Both wait for a
 # build that reads the lake.
 LANDING_TIMEOUT_S = 3600
-# How many damaged files a message names. A disk that fails damages all of them.
-FILES_NAMED = 10
+# How many damaged files or nights a message names. A disk that fails damages all of them.
+NAMED_AT_MOST = 10
 # The list of a night's tables, which is a table itself.
 CONTENTS = "landed_tables"
 
@@ -62,6 +63,13 @@ class Manifest(BaseModel):
     @property
     def rows(self) -> int:
         return sum(table.rows for table in self.tables.values())
+
+
+def parse_manifest(content: bytes, where: str) -> Manifest:
+    try:
+        return Manifest.model_validate_json(content)
+    except ValidationError as error:
+        raise LandingError(f"{where}: not a readable manifest") from error
 
 
 @dataclass(frozen=True)
@@ -108,15 +116,16 @@ class Lake:
         return [
             night
             for name, night in self.folders(source).items()
-            if night and (self.root / source / name / "manifest.json").is_file()
+            if night and (self.root / source / name / MANIFEST).is_file()
         ]
 
     def manifest(self, source: str, night: date) -> Manifest:
-        path = self.folder(source, night) / "manifest.json"
+        path = self.folder(source, night) / MANIFEST
         try:
-            manifest = Manifest.model_validate_json(path.read_bytes())
-        except (OSError, ValidationError) as error:
+            content = path.read_bytes()
+        except OSError as error:
             raise LandingError(f"{path}: not a readable manifest") from error
+        manifest = parse_manifest(content, str(path))
         if (manifest.source, manifest.night) != (source, night):
             raise LandingError(f"{path} belongs to {manifest.source}, night {manifest.night}")
         return manifest
@@ -131,7 +140,7 @@ class Lake:
         try:
             tables = self.manifest(source, night).tables.values()
         except LandingError:
-            return ["manifest.json"]
+            return [MANIFEST]
         return [
             table.file
             for table in tables
@@ -160,6 +169,12 @@ class Lake:
         return found
 
 
+def in_short(names: Sequence[str]) -> str:
+    """The first of many names, and how many more there are."""
+    more = len(names) - NAMED_AT_MOST
+    return ", ".join(names[:NAMED_AT_MOST]) + (f" and {more} more" if more > 0 else "")
+
+
 def check_lake(lake: Lake, source: str) -> int:
     """Read every landed file again. Returns how many nights there are, or raises LandingError."""
     folders = lake.folders(source)
@@ -169,9 +184,7 @@ def check_lake(lake: Lake, source: str) -> int:
     nights = [night for night in folders.values() if night is not None]
     damaged = [f"night={night}/{file}" for night in nights for file in lake.damaged(source, night)]
     if damaged:
-        more = len(damaged) - FILES_NAMED
-        named = ", ".join(damaged[:FILES_NAMED]) + (f" and {more} more" if more > 0 else "")
-        raise LandingError(f"{source}: missing or damaged: {named}")
+        raise LandingError(f"{source}: missing or damaged: {in_short(damaged)}")
     gone = sorted(set(lake.holes(source).values()))
     if gone:
         named = ", ".join(f"night={night}" for night in gone)

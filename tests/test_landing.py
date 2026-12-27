@@ -6,18 +6,21 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import duckdb
 import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 from support import Chain
 
 from axdemand.contracts import Table, ax_tables
 from axdemand.errors import FolderError, LandingError, SourceError
 from axdemand.folders import folder_lock
-from axdemand.lake import Lake, Manifest, check_lake
+from axdemand.lake import Lake, Manifest, check_lake, in_short
 from axdemand.landing import land_ax
+from axdemand.nights import ONE_DAY, landing_moment
 from axdemand.sources.ax import AxSnapshot, AxSource, Position
 
 TABLES = list(ax_tables().values())
@@ -76,6 +79,10 @@ def test_a_night_is_a_folder_with_every_table_and_what_the_manifest_says(chain: 
     assert manifest.tables["INVENTTRANS"].rows > 1000
     listed = query(f"select table_name, mode, row_count from '{folder}/landed_tables.parquet'")
     assert listed == [(name, "full", manifest.tables[name].rows) for name in ax_tables()]
+    lines = (folder / "manifest.json").read_text(encoding="utf-8").splitlines()
+    assert lines[:2] == ["{", '  "source": "ax",'], "a person has to read it too"
+    movements = pq.read_metadata(folder / "INVENTTRANS.parquet")
+    assert movements.row_group(0).column(0).compression == "ZSTD"
 
 
 def test_landing_a_night_again_changes_nothing(chain: Chain) -> None:
@@ -92,6 +99,15 @@ def test_landings_of_one_night_at_the_same_time_are_one_landing(chain: Chain) ->
         manifests = list(pool.map(land, [chain] * 3))
     assert manifests == [manifests[0]] * 3
     assert chain.platform.lake.nights("ax") == [chain.platform.night]
+
+
+def test_a_night_from_a_clock_that_was_ahead_is_in_the_way(chain: Chain) -> None:
+    platform, night = chain.platform, chain.platform.night
+    ahead: Any = SimpleNamespace(now=lambda: landing_moment(night + ONE_DAY))
+    land_ax(platform.ax, TABLES, platform.lake, night + ONE_DAY, ahead)
+    before = f"^night {night} is before the last landed one, {night + ONE_DAY}$"
+    with pytest.raises(LandingError, match=before):
+        land(chain)
 
 
 def test_nothing_lands_while_the_lake_is_held_and_a_landing_is_waited_for(
@@ -288,6 +304,19 @@ def test_a_copy_of_a_night_is_not_taken_for_another(chain: Chain, name: str, sai
         check_lake(lake, "ax")
 
 
+def test_every_folder_that_is_no_night_is_named(tmp_path: Path) -> None:
+    for name in ("night=1", "night=2"):
+        (tmp_path / "ax" / name).mkdir(parents=True)
+    with pytest.raises(LandingError, match=r"^ax: night=1, night=2 is no night"):
+        check_lake(Lake(tmp_path), "ax")
+
+
+def test_a_message_names_the_first_ten_and_counts_the_rest() -> None:
+    names = [f"night={n}" for n in range(11)]
+    ten = ", ".join(names[:10])
+    assert [in_short(names[:n]) for n in (1, 10, 11)] == ["night=0", ten, f"{ten} and 1 more"]
+
+
 def test_after_a_night_that_is_gone_everything_is_read_whole(chain: Chain) -> None:
     """The nights after it went on from where it stopped, so what it brought is in none of them."""
     platform = chain.platform
@@ -333,8 +362,11 @@ def test_a_manifest_of_another_night_is_not_taken_for_this_ones(chain: Chain) ->
 
 
 def test_a_manifest_that_cannot_be_read_is_named(tmp_path: Path) -> None:
-    folder = tmp_path / "ax" / "night=2026-03-02"
-    folder.mkdir(parents=True)
-    (folder / "manifest.json").write_text("{}", encoding="utf-8")
-    with pytest.raises(LandingError, match=r"night=2026-03-02/manifest\.json: not a readable"):
-        Lake(tmp_path).manifest("ax", date(2026, 3, 2))
+    lake, night = Lake(tmp_path), date(2026, 3, 2)
+    lake.folder("ax", night).mkdir(parents=True)
+    said = r"night=2026-03-02/manifest\.json: not a readable manifest$"
+    with pytest.raises(LandingError, match=said):
+        lake.manifest("ax", night)
+    (lake.folder("ax", night) / "manifest.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(LandingError, match=said):
+        lake.manifest("ax", night)
