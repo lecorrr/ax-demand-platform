@@ -16,10 +16,10 @@ import pytest
 from support import Chain
 
 from axdemand.contracts import Table, ax_tables
-from axdemand.errors import FolderError, LandingError, SourceError
+from axdemand.errors import FolderError, LandingError, SourceError, WrongNight
 from axdemand.folders import folder_lock
 from axdemand.lake import Lake, Manifest, check_lake, in_short
-from axdemand.landing import land_ax
+from axdemand.landing import land_ax, land_carrier
 from axdemand.nights import ONE_DAY, landing_moment
 from axdemand.sources.ax import AxSnapshot, AxSource, Position
 
@@ -99,6 +99,33 @@ def test_landings_of_one_night_at_the_same_time_are_one_landing(chain: Chain) ->
         manifests = list(pool.map(land, [chain] * 3))
     assert manifests == [manifests[0]] * 3
     assert chain.platform.lake.nights("ax") == [chain.platform.night]
+
+
+class Slow:
+    """A source and the clock beside it. When it has answered, the next night has begun."""
+
+    def __init__(self, source: object, night: date) -> None:
+        self._source, self._night = source, night
+
+    def now(self) -> datetime:
+        return landing_moment(self._night)
+
+    def __getattr__(self, name: str) -> Any:
+        self._night += ONE_DAY
+        return getattr(self._source, name)
+
+
+def test_rows_that_come_when_the_night_is_over_are_not_filed_under_it(chain: Chain) -> None:
+    """The server took until the next morning, or this computer was asleep."""
+    platform, night = chain.platform, chain.platform.night
+    over = f"night {night} cannot be landed: it is night"
+    ax: Any = Slow(platform.ax, night)
+    with pytest.raises(WrongNight, match=over):
+        land_ax(ax, TABLES, platform.lake, night, ax)
+    carrier: Any = Slow(platform.carrier, night)
+    with pytest.raises(WrongNight, match=over):
+        land_carrier(carrier, platform.lake, night, carrier)
+    assert platform.lake.nights("ax") == platform.lake.nights("carrier") == []
 
 
 def test_a_night_from_a_clock_that_was_ahead_is_in_the_way(chain: Chain) -> None:

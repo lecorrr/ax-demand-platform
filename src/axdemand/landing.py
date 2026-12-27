@@ -89,6 +89,14 @@ def _tonight_or_landed(lake: Lake, source: str, night: date, clock: Clock) -> Ma
     last = lake.last(source)
     if last is not None and night in lake.nights(source):
         return lake.manifest(source, night)
+    _require_tonight(night, clock)
+    if last is not None and night < last.night:
+        raise LandingError(f"night {night} is before the last landed one, {last.night}")
+    return None
+
+
+def _require_tonight(night: date, clock: Clock) -> None:
+    """Raise WrongNight when what is read now belongs to another night."""
     now = tonight(clock.now())
     if night != now:
         raise WrongNight(
@@ -96,9 +104,6 @@ def _tonight_or_landed(lake: Lake, source: str, night: date, clock: Clock) -> Ma
             f" under a night that had not seen them. Land {now}: it has every change since the last"
             " landed night."
         )
-    if last is not None and night < last.night:
-        raise LandingError(f"night {night} is before the last landed one, {last.night}")
-    return None
 
 
 def _with_op(rows: pa.RecordBatchReader) -> pa.RecordBatchReader:
@@ -135,6 +140,8 @@ def land_ax(ax: AxSource, tables: list[Table], lake: Lake, night: date, clock: C
         last, holes = lake.last("ax"), lake.holes("ax")
         read_at = clock.now()
         with ax.snapshot() as snapshot:
+            # Again: AX may have taken long to answer, or this computer was asleep.
+            _require_tonight(night, clock)
             for table in tables:
                 _land_table(snapshot, table, last, holes, writer)
         return writer.finish(read_at, snapshot.position)
@@ -192,6 +199,7 @@ def land_carrier(client: CarrierClient, lake: Lake, night: date, clock: Clock) -
         if last is not None and gone is None:
             mode, since = "changes", last.read_at - CARRIER_OVERLAP
         rows = shipment_table(client.shipments(since)).to_reader()
+        _require_tonight(night, clock)
         writer.add("shipments", mode, rows, reason=_is_gone(gone) if gone else None)
         return writer.finish(read_at)
 
