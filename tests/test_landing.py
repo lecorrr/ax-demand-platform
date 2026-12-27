@@ -16,7 +16,8 @@ from support import Chain
 from axdemand.contracts import Table, ax_tables
 from axdemand.errors import FolderError, LandingError, SourceError
 from axdemand.folders import folder_lock
-from axdemand.landing import Lake, Manifest, check_lake, land_ax
+from axdemand.lake import Lake, Manifest, check_lake
+from axdemand.landing import land_ax
 from axdemand.sources.ax import AxSnapshot, AxSource, Position
 
 TABLES = list(ax_tables().values())
@@ -96,7 +97,7 @@ def test_landings_of_one_night_at_the_same_time_are_one_landing(chain: Chain) ->
 def test_nothing_lands_while_the_lake_is_held_and_a_landing_is_waited_for(
     chain: Chain, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("axdemand.landing.LANDING_TIMEOUT_S", 0)
+    monkeypatch.setattr("axdemand.lake.LANDING_TIMEOUT_S", 0)
     platform = chain.platform
     for source, land in (("ax", platform.land_ax), ("carrier", platform.land_carrier)):
         in_use = f"another process is at work in .*/{source}$"

@@ -15,7 +15,7 @@ from axdemand.catalogue import check_catalogue, write_catalogue
 from axdemand.config import load_settings
 from axdemand.datasets import check_published
 from axdemand.errors import AxDemandError
-from axdemand.landing import check_lake
+from axdemand.lake import SOURCES, check_lake
 from axdemand.nights import ONE_DAY
 from axdemand.platform import Platform
 from axdemand.quality import Incident
@@ -199,7 +199,7 @@ def _last(dates: list[date]) -> str:
 
 
 def verify(platform: Platform, _: Arguments) -> int:
-    for source in ("ax", "carrier"):
+    for source in SOURCES:
         print(f"{source}: {check_lake(platform.lake, source)} landed nights are as they were")
     for dataset in (platform.dataset, platform.forecasts):
         print(f"{dataset.name}: {check_published(dataset)} published files are as they were")

@@ -22,7 +22,8 @@ from support import Chain, Killed, KilledAfter, digests
 
 from axdemand.contracts import Table, ax_tables
 from axdemand.errors import DatasetError, SourceError
-from axdemand.landing import Lake, land_ax
+from axdemand.lake import Lake
+from axdemand.landing import land_ax
 from axdemand.ml import registry
 from axdemand.ml.backtest import backtest_dates, rows_known_on, run_backtest
 from axdemand.ml.model import PromotionModel

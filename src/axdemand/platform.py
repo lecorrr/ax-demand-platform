@@ -35,7 +35,8 @@ from axdemand.errors import (
     WrongNight,
 )
 from axdemand.folders import folder_lock
-from axdemand.landing import Lake, Manifest, check_lake, land_ax, land_carrier
+from axdemand.lake import SOURCES, Lake, Manifest, check_lake
+from axdemand.landing import land_ax, land_carrier
 from axdemand.ml.forecasting import Training, publish_forecast, train
 from axdemand.ml.registry import ModelRegistry
 from axdemand.nights import Clock, SystemClock, tonight
@@ -162,7 +163,7 @@ class Platform:
         A damaged file can still be read, and gives other numbers.
         """
         with self.step(steps.CHECK_LAKE):
-            for source in ("ax", "carrier"):
+            for source in SOURCES:
                 check_lake(self.lake, source)
 
     def last_landed(self) -> date:

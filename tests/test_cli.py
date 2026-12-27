@@ -21,7 +21,7 @@ from support import HISTORY_DAYS, Chain, project_file, service
 
 from axdemand import cli
 from axdemand.contracts import COMPANY
-from axdemand.landing import Lake
+from axdemand.lake import Lake
 from axdemand.sources.ax import SqlServerAx, SqlServerDatabase
 from axdemand.sources.carrier import CarrierClient
 from axdemand.warehouse import Finding

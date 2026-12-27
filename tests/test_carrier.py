@@ -14,7 +14,8 @@ import pytest
 from support import Chain
 
 from axdemand.errors import SourceError
-from axdemand.landing import CARRIER_OVERLAP, CARRIER_STARTS, Manifest, land_carrier
+from axdemand.lake import Manifest
+from axdemand.landing import CARRIER_OVERLAP, CARRIER_STARTS, land_carrier
 from axdemand.simulator.carrier_api import CarrierStandIn
 from axdemand.simulator.faults import begin_next_night
 from axdemand.simulator.world import SimulatedClock, World

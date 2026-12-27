@@ -1,0 +1,179 @@
+"""The lake: every landed night, a folder of Parquet files with a manifest for each.
+
+    lake/ax/night=2026-12-01/INVENTTRANS.parquet ... manifest.json
+
+A folder appears complete or not at all and never changes afterwards. Every night holds only what is
+in no other, so the warehouse is right only if all of them are there and as they were written.
+`check_lake` makes sure of it before each build.
+"""
+
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
+from dataclasses import dataclass
+from datetime import date, datetime
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, ValidationError
+
+from axdemand.errors import LandingError
+from axdemand.folders import folder_lock, new_folder, sha256_of
+from axdemand.sources.ax import Position
+
+Mode = Literal["full", "changes"]
+
+SOURCES = ("ax", "carrier")
+# A second landing of the same night waits for the first, and then finds it done. Both wait for a
+# build that reads the lake.
+LANDING_TIMEOUT_S = 3600
+# How many damaged files a message names. A disk that fails damages all of them.
+FILES_NAMED = 10
+# The list of a night's tables, which is a table itself.
+CONTENTS = "landed_tables"
+
+
+class LandedTable(BaseModel):
+    """What a night's manifest says about one of its files."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    file: str
+    mode: Mode
+    rows: int
+    sha256: str
+    # Why a table that is read by its changes was read whole.
+    reason: str | None = None
+
+
+class Manifest(BaseModel):
+    """What a landed night holds and how far it read."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    source: str
+    night: date
+    # The landed night that this one went on from. The first one has none.
+    after: date | None = None
+    read_at: datetime
+    # How far AX was read. The carrier is asked by time and has none.
+    position: Position | None = None
+    tables: dict[str, LandedTable]
+
+    @property
+    def rows(self) -> int:
+        return sum(table.rows for table in self.tables.values())
+
+
+@dataclass(frozen=True)
+class Lake:
+    """The folder the landed nights are in."""
+
+    root: Path
+
+    @contextmanager
+    def lock(self, *sources: str) -> Iterator[None]:
+        """Let nobody else land from these sources meanwhile, or from any if none is named.
+
+        A landing that has begun is waited for.
+        """
+        with ExitStack() as held:
+            for source in sources or SOURCES:
+                held.enter_context(folder_lock(self.root / source, wait_s=LANDING_TIMEOUT_S))
+            yield
+
+    @contextmanager
+    def new_night(self, source: str, night: date) -> Iterator[Path]:
+        """A folder to write a night into, which is in the lake when the block has ended well."""
+        with new_folder(self.folder(source, night)) as folder:
+            yield folder
+
+    def folder(self, source: str, night: date) -> Path:
+        return self.root / source / f"night={night.isoformat()}"
+
+    def folders(self, source: str) -> dict[str, date | None]:
+        """Every folder that dbt will read, for it goes by the name, and the night it stands for."""
+        found: dict[str, date | None] = {}
+        for path in sorted((self.root / source).glob("night=*")):
+            try:
+                night = date.fromisoformat(path.name.removeprefix("night="))
+            except ValueError:
+                night = None
+            # Python also reads 20260302, and what is under that name is not what was landed.
+            is_landed = night is not None and path == self.folder(source, night)
+            found[path.name] = night if is_landed else None
+        return found
+
+    def nights(self, source: str) -> list[date]:
+        """The landed nights, oldest first."""
+        return [
+            night
+            for name, night in self.folders(source).items()
+            if night and (self.root / source / name / "manifest.json").is_file()
+        ]
+
+    def manifest(self, source: str, night: date) -> Manifest:
+        path = self.folder(source, night) / "manifest.json"
+        try:
+            manifest = Manifest.model_validate_json(path.read_bytes())
+        except (OSError, ValidationError) as error:
+            raise LandingError(f"{path}: not a readable manifest") from error
+        if (manifest.source, manifest.night) != (source, night):
+            raise LandingError(f"{path} belongs to {manifest.source}, night {manifest.night}")
+        return manifest
+
+    def last(self, source: str) -> Manifest | None:
+        nights = self.nights(source)
+        return self.manifest(source, nights[-1]) if nights else None
+
+    def damaged(self, source: str, night: date) -> list[str]:
+        """The files of a night that are missing or not what the manifest says."""
+        folder = self.folder(source, night)
+        try:
+            tables = self.manifest(source, night).tables.values()
+        except LandingError:
+            return ["manifest.json"]
+        return [
+            table.file
+            for table in tables
+            if not (folder / table.file).is_file() or sha256_of(folder / table.file) != table.sha256
+        ]
+
+    def holes(self, source: str) -> dict[str, date]:
+        """The tables that miss some of their changes, with the night that is gone.
+
+        The nights after it went on from where it stopped, so what it brought is in none of them.
+        Only a whole read makes up for it.
+        """
+        found: dict[str, date] = {}
+        before = None
+        for night in self.nights(source):
+            manifest = self.manifest(source, night)
+            if manifest.after is not None and manifest.after != before:
+                found = dict.fromkeys(manifest.tables, manifest.after)
+            read_by_changes = {
+                name
+                for name, table in manifest.tables.items()
+                if table.mode == "changes" and name != CONTENTS
+            }
+            found = {name: gone for name, gone in found.items() if name in read_by_changes}
+            before = night
+        return found
+
+
+def check_lake(lake: Lake, source: str) -> int:
+    """Read every landed file again. Returns how many nights there are, or raises LandingError."""
+    folders = lake.folders(source)
+    strays = [name for name, night in folders.items() if night is None]
+    if strays:
+        raise LandingError(f"{source}: {', '.join(strays)} is no night, and would be read as one")
+    nights = [night for night in folders.values() if night is not None]
+    damaged = [f"night={night}/{file}" for night in nights for file in lake.damaged(source, night)]
+    if damaged:
+        more = len(damaged) - FILES_NAMED
+        named = ", ".join(damaged[:FILES_NAMED]) + (f" and {more} more" if more > 0 else "")
+        raise LandingError(f"{source}: missing or damaged: {named}")
+    gone = sorted(set(lake.holes(source).values()))
+    if gone:
+        named = ", ".join(f"night={night}" for night in gone)
+        raise LandingError(f"{source}: {named} is gone, and the nights after it went on from there")
+    return len(nights)

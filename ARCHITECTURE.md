@@ -101,6 +101,7 @@ The Python code is in `src/axdemand`. A module may import only from the rows bel
 | `landing` | one night's rows of every source, put into the lake as one folder |
 | `explain` | one item in one store on one day: every document behind its stock |
 | `datasets` | the files published for data science, their manifests and their promise not to change |
+| `lake` | the landed nights, their manifests, their lock, and whether all of them are as they were written |
 | `catalogue` | one fact, one grain, one owner: the rules for models, the contract, the catalogue page |
 | `warehouse` | the DuckDB file, its lock, and running dbt on it |
 | `sources` | reading: AX on SQL Server through change tracking, the carrier's API |

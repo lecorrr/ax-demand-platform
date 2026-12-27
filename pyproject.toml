@@ -116,7 +116,7 @@ layers = [
     "platform",
     "simulator",
     "ml | quality | landing | explain",
-    "datasets",
+    "datasets | lake",
     "catalogue | warehouse",
     "sources",
     "config | contracts | folders | nights",
@@ -128,7 +128,8 @@ name = "Settings are read where the parts are put together, and passed on as val
 type = "forbidden"
 source_modules = [
     "axdemand.simulator", "axdemand.ml", "axdemand.quality", "axdemand.landing", "axdemand.explain",
-    "axdemand.datasets", "axdemand.catalogue", "axdemand.warehouse", "axdemand.sources",
+    "axdemand.datasets", "axdemand.lake", "axdemand.catalogue", "axdemand.warehouse",
+    "axdemand.sources",
 ]
 forbidden_modules = ["axdemand.config", "pydantic_settings"]
 
@@ -169,7 +170,8 @@ markers = [
 [tool.mutmut]
 source_paths = ["src/"]
 only_mutate = [
-    "src/axdemand/nights.py", "src/axdemand/folders.py", "src/axdemand/landing.py",
+    "src/axdemand/nights.py", "src/axdemand/folders.py", "src/axdemand/lake.py",
+    "src/axdemand/landing.py",
     "src/axdemand/quality/__init__.py", "src/axdemand/sources/carrier.py",
 ]
 also_copy = ["warehouse/"]
