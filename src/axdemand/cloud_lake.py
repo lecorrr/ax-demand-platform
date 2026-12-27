@@ -1,0 +1,117 @@
+"""The lake in a bucket. The folder on this machine is a copy of it, and dbt reads the copy.
+
+    gs://BUCKET/ax/night=2026-12-01/INVENTTRANS-5f0c....parquet    a file, named by what is in it
+    gs://BUCKET/ax/log/00007.json                                  the manifest of the seventh night
+
+A bucket has no folders that could get their name once they are complete. So the files go first, and
+nobody looks for them until the manifest has taken the next number in the log. A number is taken
+once: if two machines went on from the same night, one of them gets the next number, and the other
+starts again from there.
+
+What a landing that was cut off has left behind is in no manifest, so nobody reads it.
+"""
+
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+
+from axdemand.bucket import Bucket, md5_of
+from axdemand.errors import LandingError, NameTaken, NightTaken
+from axdemand.folders import sha256_of
+from axdemand.lake import MANIFEST, Lake, Manifest, in_short, parse_manifest
+
+# How many files are on their way at a time. A small one mostly waits for the answer.
+TRANSFERS = 8
+
+
+@dataclass(frozen=True)
+class CloudLake(Lake):
+    """The lake in a bucket, with a copy in `root`."""
+
+    bucket: Bucket
+
+    @property
+    def address(self) -> str:
+        return self.bucket.address
+
+    def refresh(self, source: str) -> None:
+        """Fetch what others have landed. Whoever calls this holds the lock of the copy."""
+        here = [self._md5_of_manifest(source, name) for name in self.folders(source)]
+        for entry, md5 in self._log(source).items():
+            if md5 not in here:
+                self._fetch(source, entry)
+
+    @contextmanager
+    def new_night(self, source: str, night: date) -> Iterator[Path]:
+        """As in a folder, but the night is in the lake as soon as the bucket has it.
+
+        Raises NightTaken when another machine has landed since the copy was refreshed.
+        """
+        number = len(self.nights(source)) + 1
+        with super().new_night(source, night) as folder:
+            yield folder
+            self._send(source, folder, number)
+
+    # Between the bucket and a folder -----------------------------------------------------------
+
+    def _log(self, source: str) -> dict[str, str]:
+        """The manifests in the order they were landed in, each with its MD5."""
+        log = self.bucket.listing(f"{source}/log/")
+        for number, entry in enumerate(log, start=1):
+            if entry != _entry(source, number):
+                raise LandingError(
+                    f"{self.address}/{_entry(source, number)} is gone, and the nights after it"
+                    " went on from there"
+                )
+        return log
+
+    def _md5_of_manifest(self, source: str, name: str) -> str:
+        path = self.root / source / name / MANIFEST
+        return md5_of(path) if path.is_file() else ""
+
+    def _objects(self, source: str, folder: Path, number: int) -> dict[str, Path]:
+        """The files of a night by the names they have in the bucket, the manifest last."""
+        path = folder / MANIFEST
+        files = _files(parse_manifest(path.read_bytes(), str(path)), folder)
+        return {**files, _entry(source, number): path}
+
+    def _send(self, source: str, folder: Path, number: int) -> None:
+        *files, (entry, manifest) = self._objects(source, folder, number).items()
+        with ThreadPoolExecutor(TRANSFERS) as pool:
+            list(pool.map(lambda file: self.bucket.create(*file), files))
+        try:
+            self.bucket.create(entry, manifest)
+        except NameTaken as error:
+            raise NightTaken(f"{source}: another machine has landed meanwhile: {error}") from error
+
+    def _fetch(self, source: str, entry: str) -> None:
+        content = self.bucket.read(entry)
+        manifest = parse_manifest(content, f"{self.address}/{entry}")
+        with super().new_night(source, manifest.night) as folder:
+            files = _files(manifest, folder)
+            with ThreadPoolExecutor(TRANSFERS) as pool:
+                list(pool.map(self.bucket.fetch, files, files.values()))
+            damaged = [
+                name
+                for (name, path), table in zip(files.items(), manifest.tables.values(), strict=True)
+                if sha256_of(path) != table.sha256
+            ]
+            if damaged:
+                raise LandingError(f"{self.address}: damaged: {in_short(damaged)}")
+            (folder / MANIFEST).write_bytes(content)
+
+
+def _entry(source: str, number: int) -> str:
+    return f"{source}/log/{number:05}.json"
+
+
+def _files(manifest: Manifest, folder: Path) -> dict[str, Path]:
+    """The files of a night by the names they have in the bucket."""
+    night = f"{manifest.source}/night={manifest.night.isoformat()}"
+    return {
+        f"{night}/{name}-{table.sha256[:16]}.parquet": folder / table.file
+        for name, table in manifest.tables.items()
+    }

@@ -14,7 +14,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from axdemand.contracts import Table
-from axdemand.errors import ChangesLost, LandingError, WrongNight
+from axdemand.errors import ChangesLost, LandingError, NightTaken, WrongNight
 from axdemand.folders import sha256_of
 from axdemand.lake import CONTENTS, MANIFEST, Lake, LandedTable, Manifest, Mode
 from axdemand.nights import Clock, tonight
@@ -27,6 +27,9 @@ log = logging.getLogger(__name__)
 # it says, and a change missed for that reason would stay unknown until the shipment's next one.
 CARRIER_OVERLAP = timedelta(days=1)
 CARRIER_STARTS = datetime(2020, 1, 1, tzinfo=UTC)
+
+# Another machine may be faster once. Whoever loses three times in a row should be looked at.
+TRIES = 3
 
 CONTENTS_SCHEMA = pa.schema(
     [("table_name", pa.string()), ("mode", pa.string()), ("row_count", pa.int64())]
@@ -122,14 +125,25 @@ def _land(
     lake: Lake, source: str, night: date, clock: Clock, read: Callable[[NightWriter], Manifest]
 ) -> Manifest:
     """Land a night, unless somebody has. Asking for one that is already landed changes nothing."""
+    overtaken = 0
     with lake.lock(source):
-        landed = _tonight_or_landed(lake, source, night, clock)
-        if landed is not None:
-            return landed
-        with lake.new_night(source, night) as folder:
-            manifest = read(NightWriter(folder, source, night, lake.last(source)))
-    log.info("%s, night %s: %d rows", source, night, manifest.rows)
-    return manifest
+        while True:
+            lake.refresh(source)
+            landed = _tonight_or_landed(lake, source, night, clock)
+            if landed is not None:
+                return landed
+            try:
+                with lake.new_night(source, night) as folder:
+                    manifest = read(NightWriter(folder, source, night, lake.last(source)))
+            except NightTaken as error:
+                # What was read went on from a night that is no longer the last one.
+                log.warning("%s", error)
+                overtaken += 1
+                if overtaken == TRIES:
+                    raise
+            else:
+                log.info("%s, night %s: %d rows", source, night, manifest.rows)
+                return manifest
 
 
 def land_ax(ax: AxSource, tables: list[Table], lake: Lake, night: date, clock: Clock) -> Manifest:

@@ -14,6 +14,7 @@ and features as they were known on a given morning.
 4. A change in AX is missed in silence. Either every change since the last landing is read, or the table
    is read whole and the manifest says why.
 5. A file that was landed or published changes. What a model was trained on can be looked up for good.
+6. Two computers that land into one lake make two of it, or lose a change between them.
 
 ## How much, how often, how fast
 
@@ -59,6 +60,10 @@ its tables are of the same nights. `make drill` breaks four of these parts on pu
 and `tests/test_processes.py` kills a landing and a training after each of their calls, and a night in
 the middle of its build.
 
+Two computers have no lock in common. With the lake in a bucket a night takes the next number in a log,
+which only one of them can get, and the other goes on from there. `tests/test_cloud_lake.py` lets
+another computer land before each call of a landing.
+
 ## The one idea everything follows from
 
 Every row carries two times: the business day it is about, and the night the platform first knew it.
@@ -99,6 +104,8 @@ The Python code is in `src/axdemand`. A module may import only from the rows bel
 | `ml` | the forecast: training rows, the rule, the model, the backtest, MLflow. Reads published files only |
 | `quality` | what the checks found, as incidents that open, repeat and are resolved |
 | `landing` | one night's rows of every source, put into the lake as one folder |
+| `cloud_lake` | the lake in a bucket: its log, and the copy of it on this computer |
+| `bucket` | Cloud Storage: make an object that is not there yet, read, list. Nothing else knows Google |
 | `explain` | one item in one store on one day: every document behind its stock |
 | `datasets` | the files published for data science, their manifests and their promise not to change |
 | `lake` | the landed nights, their manifests, their lock, and whether all of them are as they were written |
@@ -225,8 +232,9 @@ A person can overrule that with `axd model use` or `axd model rule`, and their c
 | [6](docs/decisions/0006-a-rule-and-a-model-for-promotions.md) A rule everywhere, a model for promotion weeks | on a few pieces a month a model has little to learn | the model has a say in one unit of thirteen of the next quarter |
 | [7](docs/decisions/0007-incidents-have-a-beginning-and-an-end.md) A failed check becomes an incident | a red line in a log has no owner and no end | data science gets last week's dataset instead of this week's |
 | [8](docs/decisions/0008-files-that-do-not-change.md) Landed and published files never change | "which data was this trained on" needs an answer | the disk fills. Nothing removes old folders yet |
-| [9](docs/decisions/0009-a-lock-of-the-system-not-a-pool.md) Locks of the operating system | a killed process must not keep the next one out | one machine only |
+| [9](docs/decisions/0009-a-lock-of-the-system-not-a-pool.md) Locks of the operating system | a killed process must not keep the next one out | one machine only. For the lake, 11 takes over |
 | [10](docs/decisions/0010-what-ax-deletes.md) What AX deletes can still have happened | an archived year must not take its sales back | a posting that somebody deletes by hand still counts, until the check of the stock names it |
+| [11](docs/decisions/0011-the-log-is-the-lake.md) In a bucket a night counts when its manifest has a number | nothing appears whole in a bucket, and two computers may land | what a landing that was cut off has sent stays there |
 
 Left out on purpose:
 
@@ -242,6 +250,7 @@ Left out on purpose:
 | ------ | -------------- |
 | another AX version or a renamed column | `contracts/ax.toml` and that table's staging model |
 | a new source | a client in `sources`, its landing, one staging model |
+| another store than Google's | `bucket.py`, which has four methods; `tests/test_bucket.py` says what they promise |
 | BigQuery instead of DuckDB | SQL that differs is in `warehouse/macros/dialect.sql`; [what a move would need](docs/bigquery.md) |
 | a new feature | `demand_features.sql` and the contract: added columns are free, others need a new version |
 | another model | `ml/model.py`; the backtest and what it is compared with stay as they are |

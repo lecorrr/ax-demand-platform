@@ -116,7 +116,7 @@ layers = [
     "orchestration",
     "platform",
     "simulator",
-    "ml | quality | landing | explain",
+    "ml | quality | landing | cloud_lake | explain",
     "datasets | lake",
     "catalogue | warehouse",
     "sources | bucket",
@@ -129,10 +129,17 @@ name = "Settings are read where the parts are put together, and passed on as val
 type = "forbidden"
 source_modules = [
     "axdemand.simulator", "axdemand.ml", "axdemand.quality", "axdemand.landing", "axdemand.explain",
-    "axdemand.datasets", "axdemand.lake", "axdemand.catalogue", "axdemand.warehouse",
-    "axdemand.sources", "axdemand.bucket",
+    "axdemand.datasets", "axdemand.lake", "axdemand.cloud_lake", "axdemand.catalogue",
+    "axdemand.warehouse", "axdemand.sources", "axdemand.bucket",
 ]
 forbidden_modules = ["axdemand.config", "pydantic_settings"]
+
+[[tool.importlinter.contracts]]
+name = "Only the bucket knows Google"
+type = "forbidden"
+source_modules = ["axdemand"]
+forbidden_modules = ["google"]
+ignored_imports = ["axdemand.bucket -> google"]
 
 [[tool.importlinter.contracts]]
 name = "Steps work without Dagster, and only it knows how they follow each other"

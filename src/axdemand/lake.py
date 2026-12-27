@@ -14,7 +14,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from axdemand.errors import LandingError
 from axdemand.folders import folder_lock, new_folder, sha256_of
@@ -38,7 +38,8 @@ class LandedTable(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    file: str
+    # A name and no path: it may come from another machine, by way of a bucket.
+    file: str = Field(pattern=r"^\w+\.parquet$")
     mode: Mode
     rows: int
     sha256: str
@@ -77,6 +78,14 @@ class Lake:
     """The folder the landed nights are in."""
 
     root: Path
+
+    @property
+    def address(self) -> str:
+        """Where the lake is, for a person."""
+        return str(self.root)
+
+    def refresh(self, source: str) -> None:
+        """Take in what others have landed. Nobody else can reach a folder on this machine."""
 
     @contextmanager
     def lock(self, *sources: str) -> Iterator[None]:

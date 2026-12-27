@@ -1,10 +1,12 @@
 """What several tests need: a small chain, a way through its nights, and a way to die."""
 
+import itertools
 import json
 import os
 import shutil
 import subprocess
 import sys
+import threading
 from base64 import b64encode
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -137,18 +139,22 @@ class Killed(BaseException):
 
 
 class KilledAfter:
-    """A port whose n-th call still happens, and after that nothing does."""
+    """A port whose n-th call still happens, and after that nothing does, in no thread."""
 
     def __init__(self, port: object, calls: int) -> None:
         self._port, self._left = port, calls
+        self._one_at_a_time = threading.Lock()
 
     def __getattr__(self, name: str) -> Callable[..., Any]:
         def call(*args: Any, **kwargs: Any) -> Any:
-            answer = getattr(self._port, name)(*args, **kwargs)
-            self._left -= 1
-            if self._left == 0:
-                raise Killed
-            return answer
+            with self._one_at_a_time:
+                if self._left == 0:
+                    raise Killed
+                answer = getattr(self._port, name)(*args, **kwargs)
+                self._left -= 1
+                if self._left == 0:
+                    raise Killed
+                return answer
 
         return call
 
@@ -158,8 +164,8 @@ class MemoryBucket:
 
     address = "memory://lake"
 
-    def __init__(self) -> None:
-        self.objects: dict[str, bytes] = {}
+    def __init__(self, objects: dict[str, bytes] | None = None) -> None:
+        self.objects = dict(objects or {})
 
     def create(self, name: str, file: Path) -> None:
         content = file.read_bytes()
@@ -181,6 +187,26 @@ class MemoryBucket:
             for name, content in sorted(self.objects.items())
             if name.startswith(prefix)
         }
+
+
+class InBetween:
+    """A bucket before whose n-th call something else happens."""
+
+    address = MemoryBucket.address
+
+    def __init__(self, bucket: MemoryBucket, calls: int, happens: Callable[[], object]) -> None:
+        self._bucket, self._calls, self._happens = bucket, itertools.count(1), happens
+        self._at = calls
+        self.has_happened = False
+
+    def __getattr__(self, name: str) -> Callable[..., Any]:
+        def call(*args: Any) -> Any:
+            if next(self._calls) == self._at:
+                self.has_happened = True
+                self._happens()
+            return getattr(self._bucket, name)(*args)
+
+        return call
 
 
 def service(variable: str, what: str) -> str:
