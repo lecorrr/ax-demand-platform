@@ -15,7 +15,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from support import MemoryBucket, service, storage_stand_in
+from support import MemoryBucket, service
 
 from axdemand.bucket import Bucket, GoogleBucket, _credentials, md5_of
 from axdemand.errors import BucketError, NameTaken
@@ -37,12 +37,13 @@ def real_bucket() -> GoogleBucket:
         pytest.param("real", marks=pytest.mark.cloud),
     ]
 )
-def bucket(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Bucket:
+def bucket(request: pytest.FixtureRequest) -> Bucket:
     if request.param == "fake":
         return MemoryBucket()
     if request.param == "real":
         return real_bucket()
-    return storage_stand_in(service("AXD_TEST_STORAGE", "Cloud Storage"), monkeypatch)
+    stand_in: Bucket = request.getfixturevalue("storage_stand_in")
+    return stand_in
 
 
 def a_file(folder: Path, content: bytes) -> Path:
@@ -111,9 +112,9 @@ def test_what_is_not_there_is_named(bucket: Bucket, tmp_path: Path) -> None:
 
 @pytest.mark.storage
 def test_a_path_in_a_bucket_does_not_see_its_neighbours(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    storage_stand_in: GoogleBucket, tmp_path: Path
 ) -> None:
-    here = storage_stand_in(service("AXD_TEST_STORAGE", "Cloud Storage"), monkeypatch)
+    here = storage_stand_in
     longer, whole = GoogleBucket(f"{here.address}0/"), GoogleBucket(here.address.rpartition("/")[0])
     here.create("night", a_file(tmp_path, b"ours"))
     longer.create("night", a_file(tmp_path, b"theirs"))

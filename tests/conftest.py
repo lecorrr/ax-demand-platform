@@ -5,12 +5,15 @@ import os
 import shutil
 import time
 from collections.abc import Callable, Iterator
+from contextlib import suppress
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from hypothesis import settings
-from support import EARLIER_NIGHT, LAST_NIGHT, SEED, Chain
+from support import EARLIER_NIGHT, LAST_NIGHT, SEED, Chain, service
 
+from axdemand.bucket import GoogleBucket
 from axdemand.ml.registry import MLFLOW_SETTINGS
 from axdemand.simulator.world import World, build_world
 
@@ -94,3 +97,23 @@ def built_earlier(built: Chain, tmp_path_factory: pytest.TempPathFactory) -> Cha
         chain.build()
 
     return Chain.at(_once(tmp_path_factory, "built_earlier", make))
+
+
+@pytest.fixture
+def storage_stand_in(monkeypatch: pytest.MonkeyPatch) -> Iterator[GoogleBucket]:
+    """An empty path in the stand-in for Cloud Storage, reached as Google's library reaches it.
+
+    It keeps everything in its memory, so a test takes back what it has put there.
+    """
+    address = service("AXD_TEST_STORAGE", "Cloud Storage")
+    from google.api_core.exceptions import Conflict
+    from google.cloud import storage
+
+    monkeypatch.setenv("STORAGE_EMULATOR_HOST", address)
+    client = storage.Client(project="axd-local")
+    with suppress(Conflict):
+        client.create_bucket("axd-lake")
+    path = uuid4().hex
+    yield GoogleBucket(f"gs://axd-lake/{path}")
+    for blob in client.list_blobs("axd-lake", prefix=path):
+        blob.delete()

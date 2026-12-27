@@ -7,18 +7,15 @@ import subprocess
 import sys
 from base64 import b64encode
 from collections.abc import Callable
-from contextlib import suppress
 from dataclasses import dataclass
 from datetime import date
 from hashlib import md5
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
 
 import duckdb
 import pytest
 
-from axdemand.bucket import GoogleBucket
 from axdemand.config import PROJECT_ROOT, Settings
 from axdemand.errors import BucketError, NameTaken, WarehouseError
 from axdemand.platform import Platform
@@ -184,17 +181,6 @@ class MemoryBucket:
             for name, content in sorted(self.objects.items())
             if name.startswith(prefix)
         }
-
-
-def storage_stand_in(address: str, monkeypatch: pytest.MonkeyPatch) -> GoogleBucket:
-    """An empty path in the stand-in for Cloud Storage, reached as Google's library reaches it."""
-    from google.api_core.exceptions import Conflict
-    from google.cloud import storage
-
-    monkeypatch.setenv("STORAGE_EMULATOR_HOST", address)
-    with suppress(Conflict):
-        storage.Client(project="axd-local").create_bucket("axd-lake")
-    return GoogleBucket(f"gs://axd-lake/{uuid4().hex}")
 
 
 def service(variable: str, what: str) -> str:
