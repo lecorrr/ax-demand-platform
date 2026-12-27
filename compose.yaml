@@ -129,7 +129,7 @@ services:
   # The image knows no user but root. Without a single capability that is a name and not a power.
   mlflow:
     <<: *hardened
-    image: ghcr.io/mlflow/mlflow:v3.18.2@sha256:fd627a926b12cc242fa12617b5709dfe3b272a842b85ede1d7117a3edd4ee5e7
+    image: ghcr.io/mlflow/mlflow:v3.19.0@sha256:a4d5f76fe30e96644497b5d9ec8956364b73f4a5e6164806df1536926437a056
     command:
       - mlflow
       - server
