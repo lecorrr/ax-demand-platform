@@ -3,13 +3,16 @@
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import dagster as dg
 import pytest
 from support import Chain
 
+from axdemand import orchestration
 from axdemand import play as playing
 from axdemand.contracts import ax_tables
+from axdemand.errors import BucketError, LandingError, SourceError
 from axdemand.nights import KYIV, ONE_DAY
 from axdemand.orchestration import (
     TRY_AGAIN,
@@ -22,6 +25,12 @@ from axdemand.orchestration import (
 from axdemand.quality.steps import FORECAST, TRAIN
 
 FIRST_NIGHT = date(2026, 3, 2)
+REAL = {
+    "ax": "sqlserver",
+    "ax_password": "x",
+    "clock": "system",
+    "carrier_url": "http://127.0.0.1:8765",
+}
 
 
 @pytest.fixture(scope="module")
@@ -109,16 +118,31 @@ def test_a_real_installation_runs_by_itself_and_tries_again(
         landing = next(asset.node_def for asset in assets if asset.node_def.name == "ax")
         return {schedule.default_status for schedule in schedules}, landing.retry_policy
 
-    real = Chain.at(
-        tmp_path / "real",
-        ax="sqlserver",
-        ax_password="x",
-        clock="system",
-        carrier_url="http://127.0.0.1:8765",
-    )
+    real = Chain.at(tmp_path / "real", **REAL)
     running, stopped = dg.DefaultScheduleStatus.RUNNING, dg.DefaultScheduleStatus.STOPPED
     assert settings_of(build_definitions(real.platform)) == ({running}, TRY_AGAIN)
     assert settings_of(definitions) == ({stopped}, None)
+
+
+def test_only_a_service_that_does_not_answer_is_asked_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(orchestration, "TRY_AGAIN", dg.RetryPolicy(max_retries=2))
+    platform = Chain.at(tmp_path, **REAL).platform
+    job = build_definitions(platform).resolve_job_def("nightly")
+    steps = {"ax": "land_ax", "carrier__shipments": "land_carrier", "warehouse": "check_lake"}
+    for error, times in ((SourceError, 3), (BucketError, 3), (LandingError, 1)):
+        for step, method in steps.items():
+            answers = Mock(side_effect=error("no answer"))
+            monkeypatch.setattr(platform, method, answers)
+            with dg.DagsterInstance.ephemeral() as instance:
+                result = job.execute_in_process(
+                    instance=instance,
+                    partition_key=business_day_of(platform.night),
+                    op_selection=[step],
+                    raise_on_error=False,
+                )
+            assert (result.success, answers.call_count) == (False, times), (step, error)
 
 
 # The jobs --------------------------------------------------------------------------------------

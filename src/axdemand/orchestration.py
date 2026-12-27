@@ -21,7 +21,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from axdemand.config import load_settings
 from axdemand.contracts import ax_tables
-from axdemand.errors import AxDemandError, RecordsError, SourceError, WarehouseError
+from axdemand.errors import BucketError, RecordsError, SourceError, WarehouseError
 from axdemand.folders import folder_lock
 from axdemand.nights import KYIV, LANDING_AT, ONE_DAY, is_week_start
 from axdemand.platform import ChecksFailed, Platform
@@ -30,6 +30,7 @@ from axdemand.warehouse import CHECK_TABLES, MAKE_TABLES, Finding
 
 LANDING, PUBLISHED = "landing", "published"
 TRY_AGAIN = dg.RetryPolicy(max_retries=2, delay=120, backoff=dg.Backoff.EXPONENTIAL)
+WRAPPERS = ("DagsterExecutionStepExecutionError", "Failure")
 
 
 @dg.definitions
@@ -122,6 +123,22 @@ def _schedule(platform: Platform, job: Any, weekdays: str) -> dg.ScheduleDefinit
     return at_five
 
 
+def _tries(platform: Platform) -> dg.RetryPolicy | None:
+    """Nothing about the invented chain gets better by waiting."""
+    return TRY_AGAIN if platform.settings.clock == "system" else None
+
+
+@contextlib.contextmanager
+def _only_silence_is_tried_again() -> Iterator[None]:
+    """AX or Google may answer in two minutes. Any other error would only come again."""
+    try:
+        yield
+    except (SourceError, BucketError):
+        raise
+    except Exception as error:
+        raise dg.Failure(str(error), allow_retries=False) from error
+
+
 def _ax_asset(platform: Platform, days: dg.PartitionsDefinition[str]) -> dg.AssetsDefinition:
     names = [*ax_tables(), "landed_tables"]
     abouts = {name: table.about for name, table in ax_tables().items()}
@@ -139,18 +156,13 @@ def _ax_asset(platform: Platform, days: dg.PartitionsDefinition[str]) -> dg.Asse
             for name in names
         ],
         partitions_def=days,
-        # Nothing about the invented chain gets better by waiting.
-        retry_policy=TRY_AGAIN if platform.settings.clock == "system" else None,
+        retry_policy=_tries(platform),
         # Everything is read in one snapshot, so one table alone cannot be landed.
         can_subset=False,
     )
     def ax(context: dg.AssetExecutionContext) -> Iterator[dg.MaterializeResult]:
-        try:
+        with _only_silence_is_tried_again():
             manifest = platform.land_ax(night_of(context.partition_key))
-        except SourceError:
-            raise  # an unreachable server may answer in two minutes
-        except AxDemandError as error:
-            raise dg.Failure(str(error), allow_retries=False) from error
         for name in names:
             table = manifest.tables[name]
             metadata: dict[str, Any] = {
@@ -172,6 +184,7 @@ def _carrier_asset(platform: Platform, days: dg.PartitionsDefinition[str]) -> dg
         group_name=LANDING,
         kinds={"api", "parquet"},
         partitions_def=days,
+        retry_policy=_tries(platform),
         check_specs=[
             dg.AssetCheckSpec(
                 "carrier_answers",
@@ -181,7 +194,8 @@ def _carrier_asset(platform: Platform, days: dg.PartitionsDefinition[str]) -> dg
         ],
     )
     def shipments(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
-        landed = platform.land_carrier(night_of(context.partition_key))
+        with _only_silence_is_tried_again():
+            landed = platform.land_carrier(night_of(context.partition_key))
         if isinstance(landed, Missed):
             return dg.MaterializeResult(check_results=[_warning(landed)])
         return dg.MaterializeResult(
@@ -200,13 +214,15 @@ def _warning(missed: Missed) -> dg.AssetCheckResult:
 
 
 def _warehouse_asset(platform: Platform, days: dg.PartitionsDefinition[str]) -> dg.AssetsDefinition:
-    @dbt_assets(manifest=platform.warehouse.manifest, name="warehouse")
+    @dbt_assets(
+        manifest=platform.warehouse.manifest, name="warehouse", retry_policy=_tries(platform)
+    )
     def warehouse(context: dg.AssetExecutionContext, dbt: DbtCliResource) -> Iterator[Any]:
         # The resource hands dbt the environment of this process and takes no other.
         os.environ.update(platform.warehouse.environment)
         # A pool of Dagster would do the same, but a run that was killed never leaves it.
         # Every model reads the lake at its own moment, and they all have to find the same nights.
-        with platform.warehouse.lock(), platform.lake.lock():
+        with _only_silence_is_tried_again(), platform.warehouse.lock(), platform.lake.lock():
             yield from _build(platform, context, dbt)
 
     return warehouse
@@ -407,8 +423,8 @@ def _execute(platform: Platform, job: str, level: str) -> dg.ExecuteInProcessRes
 
 
 def _why(event: Any) -> str:
-    """The step and our own error, without what Dagster wraps around it."""
+    """The step and our own error, without what is wrapped around it for Dagster."""
     error = event.step_failure_data.error
-    while error.cls_name == "DagsterExecutionStepExecutionError" and error.cause is not None:
+    while error.cls_name in WRAPPERS and error.cause is not None:
         error = error.cause
     return f"{event.step_key}: {error.message.strip()}"
