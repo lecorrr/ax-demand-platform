@@ -13,6 +13,7 @@ dependencies = [
     "dbt-core>=1.12.8,<1.13",
     "dbt-duckdb>=1.12,<1.13",
     "duckdb>=2.0.1,<2.1",
+    "google-cloud-storage>=3.18.2,<4",
     "httpx>=0.28,<1",
     "lightgbm>=4.7,<5",
     "mlflow-skinny>=3.18.2,<4",
@@ -91,7 +92,7 @@ explicit_package_bases = true
 
 # These publish no type information. What comes out of them gets a type where it is first used.
 [[tool.mypy.overrides]]
-module = ["pyarrow.*", "lightgbm.*", "dagster_dbt.*"]
+module = ["pyarrow.*", "lightgbm.*", "dagster_dbt.*", "google.cloud.*"]
 ignore_missing_imports = true
 
 # Dagster reads the annotations of an asset and does not know its own generic class with a parameter.
@@ -118,7 +119,7 @@ layers = [
     "ml | quality | landing | explain",
     "datasets | lake",
     "catalogue | warehouse",
-    "sources",
+    "sources | bucket",
     "config | contracts | folders | nights",
     "errors",
 ]
@@ -129,7 +130,7 @@ type = "forbidden"
 source_modules = [
     "axdemand.simulator", "axdemand.ml", "axdemand.quality", "axdemand.landing", "axdemand.explain",
     "axdemand.datasets", "axdemand.lake", "axdemand.catalogue", "axdemand.warehouse",
-    "axdemand.sources",
+    "axdemand.sources", "axdemand.bucket",
 ]
 forbidden_modules = ["axdemand.config", "pydantic_settings"]
 
@@ -149,6 +150,7 @@ forbidden_modules = ["mssql_python", "httpx", "mlflow", "dagster"]
 addopts = [
     "--import-mode=importlib", "--strict-markers", "--strict-config", "-ra",
     "--disable-plugin-autoload", "-p", "hypothesispytest", "-p", "xdist", "-p", "pytest_cov",
+    "-m", "not cloud",
 ]
 pythonpath = ["tests"]
 testpaths = ["tests"]
@@ -163,6 +165,8 @@ filterwarnings = [
 markers = [
     "sqlserver: needs a real SQL Server in AXD_TEST_SQLSERVER",
     "bigquery: needs the BigQuery emulator in AXD_TEST_BIGQUERY",
+    "storage: needs the stand-in for Cloud Storage in AXD_TEST_STORAGE",
+    "cloud: needs a real bucket in AXD_TEST_LAKE, and is left out unless it is asked for",
     "mlflow: needs an MLflow server in AXD_TEST_MLFLOW",
 ]
 

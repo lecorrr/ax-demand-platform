@@ -175,9 +175,9 @@ BigQuery in place of DuckDB: [docs/bigquery.md](docs/bigquery.md) says what was 
 ## Checks
 
 `make check` runs the formatter, the linter, the import rules, strict mypy and the tests, and works
-without Docker: what needs a service is skipped. `make services` starts SQL Server, MLflow and an emulator
-of BigQuery, and then `make check-all` skips nothing. CI does the same, runs the drill, starts the whole
-stack from the image, and looks for known vulnerabilities in what is installed.
+without Docker: what needs a service is skipped. `make services` starts SQL Server, MLflow and stand-ins
+for BigQuery and Cloud Storage, and then `make check-all` skips nothing. CI does the same, runs the drill,
+starts the whole stack from the image, and looks for known vulnerabilities in what is installed.
 
 - The file that stands in for AX is compared with SQL Server, table by table and night by night, through
   every kind of trouble.
@@ -194,6 +194,8 @@ stack from the image, and looks for known vulnerabilities in what is installed.
 | SQL Server | `AXD_TEST_SQLSERVER`, `AXD_TEST_SQLSERVER_PASSWORD` |
 | MLflow | `AXD_TEST_MLFLOW` |
 | BigQuery's emulator | `AXD_TEST_BIGQUERY` |
+| Cloud Storage's stand-in | `AXD_TEST_STORAGE` |
+| a real bucket, when it is asked for with `pytest -m cloud` | `AXD_TEST_LAKE`, `AXD_TEST_LAKE_ACCOUNT` |
 
 ## Layout
 

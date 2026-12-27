@@ -5,17 +5,22 @@ import os
 import shutil
 import subprocess
 import sys
+from base64 import b64encode
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import date
+from hashlib import md5
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import duckdb
 import pytest
 
+from axdemand.bucket import GoogleBucket
 from axdemand.config import PROJECT_ROOT, Settings
-from axdemand.errors import WarehouseError
+from axdemand.errors import BucketError, NameTaken, WarehouseError
 from axdemand.platform import Platform
 from axdemand.quality import Incident
 from axdemand.simulator.faults import begin_next_night
@@ -149,6 +154,47 @@ class KilledAfter:
             return answer
 
         return call
+
+
+class MemoryBucket:
+    """A bucket in this process. tests/test_bucket.py holds it to the promises of a real one."""
+
+    address = "memory://lake"
+
+    def __init__(self) -> None:
+        self.objects: dict[str, bytes] = {}
+
+    def create(self, name: str, file: Path) -> None:
+        content = file.read_bytes()
+        if self.objects.setdefault(name, content) != content:
+            raise NameTaken(f"{self.address}/{name} is there and holds something else")
+
+    def read(self, name: str) -> bytes:
+        try:
+            return self.objects[name]
+        except KeyError:
+            raise BucketError(f"{self.address}: there is no {name}") from None
+
+    def fetch(self, name: str, to: Path) -> None:
+        to.write_bytes(self.read(name))
+
+    def listing(self, prefix: str) -> dict[str, str]:
+        return {
+            name: b64encode(md5(content, usedforsecurity=False).digest()).decode()
+            for name, content in sorted(self.objects.items())
+            if name.startswith(prefix)
+        }
+
+
+def storage_stand_in(address: str, monkeypatch: pytest.MonkeyPatch) -> GoogleBucket:
+    """An empty path in the stand-in for Cloud Storage, reached as Google's library reaches it."""
+    from google.api_core.exceptions import Conflict
+    from google.cloud import storage
+
+    monkeypatch.setenv("STORAGE_EMULATOR_HOST", address)
+    with suppress(Conflict):
+        storage.Client(project="axd-local").create_bucket("axd-lake")
+    return GoogleBucket(f"gs://axd-lake/{uuid4().hex}")
 
 
 def service(variable: str, what: str) -> str:

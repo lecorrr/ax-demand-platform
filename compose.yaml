@@ -209,7 +209,26 @@ services:
     command: ["--project=axd-local", "--dataset=empty", "--log-level=error"]
     ports:
       - 127.0.0.1:${BIGQUERY_PORT:-9050}:9050
-    profiles: [bigquery]
+    profiles: [google]
+
+  # For tests/test_bucket.py and the lake in a bucket: Cloud Storage's stand-in. It keeps everything in
+  # memory and lets anybody do anything.
+  storage:
+    <<: *hardened
+    image: fsouza/fake-gcs-server:1.56.1@sha256:797ce226d62f947c009dc40246b30cfb456b8473d8241407f9d6f2c04e4d69ef
+    command:
+      - -scheme=http
+      - -port=4443
+      - -backend=memory
+      # Where it tells a client to send a large file.
+      - -external-url=http://127.0.0.1:${STORAGE_PORT:-4443}
+      - -public-host=127.0.0.1:${STORAGE_PORT:-4443}
+      - -log-level=error
+    mem_limit: 512m
+    memswap_limit: 512m
+    ports:
+      - 127.0.0.1:${STORAGE_PORT:-4443}:4443
+    profiles: [google]
 
 volumes:
   data:

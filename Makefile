@@ -11,7 +11,8 @@ TEST_SERVICES := \
 	AXD_TEST_SQLSERVER=127.0.0.1:$(or $(SQLSERVER_PORT),1433) \
 	AXD_TEST_SQLSERVER_PASSWORD=$(or $(AXD_SIM_SA_PASSWORD),Admin-Of-Invented-Data-1) \
 	AXD_TEST_MLFLOW=http://127.0.0.1:$(or $(MLFLOW_PORT),5000) \
-	AXD_TEST_BIGQUERY=http://127.0.0.1:$(or $(BIGQUERY_PORT),9050)
+	AXD_TEST_BIGQUERY=http://127.0.0.1:$(or $(BIGQUERY_PORT),9050) \
+	AXD_TEST_STORAGE=http://127.0.0.1:$(or $(STORAGE_PORT),4443)
 # Every published file names the commit it was made with.
 COMMIT := $(shell git rev-parse --short HEAD 2>/dev/null)
 
@@ -19,7 +20,7 @@ help:
 	@echo "install    install dependencies from uv.lock"
 	@echo "format     format and auto-fix lint findings"
 	@echo "check      format, lint, import rules, types, tests and coverage; what needs a service is skipped"
-	@echo "services   SQL Server, MLflow and the BigQuery emulator in Docker, for check-all"
+	@echo "services   SQL Server, MLflow and stand-ins for BigQuery and Cloud Storage in Docker, for check-all"
 	@echo "check-all  what CI runs: check with nothing skipped (needs make services)"
 	@echo "long       names the files of code that are longer than 500 lines; there should be none"
 	@echo "test       tests only"
@@ -51,7 +52,7 @@ long:
 		| awk '$$2 != "total" && $$1 > 500 {print $$2, $$1; long = 1} END {exit long}'
 
 services:
-	docker compose --profile bigquery up --detach --wait sqlserver mlflow bigquery
+	docker compose --profile google up --detach --wait sqlserver mlflow bigquery storage
 
 check-all:
 	CI=true $(TEST_SERVICES) $(MAKE) check

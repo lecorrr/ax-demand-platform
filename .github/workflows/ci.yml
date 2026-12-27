@@ -24,8 +24,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # SQL Server, MLflow and BigQuery's emulator come from compose.yaml: there the images are
-      # pinned by digest, which Dependabot moves.
+      # SQL Server, MLflow and the stand-ins for Google's services come from compose.yaml: there the
+      # images are pinned by digest, which Dependabot moves.
       - run: make services
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
@@ -39,7 +39,7 @@ jobs:
       - run: make drill
       - name: The services' logs
         if: failure()
-        run: docker compose --profile bigquery logs --no-color --tail 200
+        run: docker compose --profile google logs --no-color --tail 200
 
   mutants:
     runs-on: ubuntu-24.04

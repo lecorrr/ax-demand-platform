@@ -29,8 +29,20 @@ class WrongNight(LandingError):
     """A night other than the present one was asked for: a mistake in the asking, not the data."""
 
 
+class NightTaken(LandingError):
+    """Another machine has landed meanwhile. What this night went on from is not the last now."""
+
+
 class ChangesLost(LandingError):
     """SQL Server cannot tell all that changed since the last landing: the table is read whole."""
+
+
+class BucketError(AxDemandError):
+    """The bucket that holds the lake cannot be read or written."""
+
+
+class NameTaken(BucketError):
+    """An object is there already and holds something else. Nothing in the lake is ever replaced."""
 
 
 class WarehouseError(AxDemandError):
