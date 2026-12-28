@@ -49,6 +49,10 @@ class WarehouseError(AxDemandError):
     """dbt could not build the warehouse."""
 
 
+class BigQueryError(WarehouseError):
+    """BigQuery cannot be asked, or refuses."""
+
+
 class RecordsError(AxDemandError):
     """Dagster cannot read or write its own records of what has run."""
 

@@ -1,0 +1,173 @@
+"""BigQuery beside dbt: landed files go in, rows come out.
+
+dbt makes the tables of the models over a connection of its own. Of what is done here Google bills
+nothing but the queries for the rows of one item: loading files and handing out a whole table are
+free.
+"""
+
+from collections.abc import Iterator, Mapping, Sequence
+from concurrent.futures import TimeoutError as TookTooLong
+from contextlib import contextmanager
+from dataclasses import dataclass
+from functools import cached_property
+from typing import TYPE_CHECKING, Protocol
+
+import pyarrow as pa
+
+from axdemand.errors import BigQueryError, WarehouseError
+from axdemand.google_account import ANY_SERVICE, credentials_for, in_one_line
+
+if TYPE_CHECKING:
+    from google.cloud import bigquery
+
+JOB_TIMEOUT_S = 900
+OWNER = "data_folder"
+KINDS = {
+    pa.string(): "STRING",
+    pa.int32(): "INT64",
+    pa.int64(): "INT64",
+    pa.date32(): "DATE",
+    # AX and the carrier keep a moment without its zone, and so does a DATETIME.
+    pa.timestamp("us"): "DATETIME",
+    # AX has sixteen decimals, and a NUMERIC has room for nine.
+    pa.decimal128(32, 16): "BIGNUMERIC",
+}
+
+
+class BigQuery(Protocol):
+    """What the warehouse needs of BigQuery. A table is named PROJECT.DATASET.TABLE."""
+
+    def claim(self, table: str, owner: str) -> None:
+        """Make a table that says whose the tables beside it are. Whoever comes first has them.
+
+        Raises WarehouseError if somebody else does.
+        """
+
+    def load(self, table: str, schema: pa.Schema, files: Sequence[str], day: str) -> int:
+        """Put what the files hold, and nothing else, into a table with a partition for each `day`.
+
+        It changes at one moment, or not at all. Returns how many rows it has then.
+        """
+
+    def has(self, table: str) -> bool: ...
+
+    def rows(
+        self, table: str, *, only: Mapping[str, str] | None = None, limit: int | None = None
+    ) -> pa.Table:
+        """The rows of a table, or the first few.
+
+        Where a table has the columns in `only`, it is the rows with these values. A column that it
+        does not have leaves nothing out.
+        """
+
+
+@dataclass(frozen=True)
+class GoogleBigQuery:
+    """BigQuery itself, in one project and one place, asked as one account."""
+
+    project: str
+    location: str
+    # What one query can be billed for. BigQuery refuses a larger one before it runs.
+    max_bytes: int
+    account: str = ""
+
+    @cached_property
+    def _client(self) -> "bigquery.Client":
+        """Google's library, which not every installation has: it comes with dbt's for BigQuery."""
+        try:
+            from google.cloud import bigquery
+        except ImportError as error:
+            raise BigQueryError(
+                "the packages for BigQuery are not installed: uv sync --group bigquery"
+            ) from error
+        with self._errors_as_ours("signing in"):
+            return bigquery.Client(
+                project=self.project,
+                location=self.location,
+                credentials=credentials_for(self.account, ANY_SERVICE),
+            )
+
+    def claim(self, table: str, owner: str) -> None:
+        from google.api_core.exceptions import Conflict
+        from google.cloud import bigquery
+
+        mark = bigquery.Table(table, schema=[bigquery.SchemaField(OWNER, "STRING")])
+        mark.labels = {OWNER: owner}
+        with self._errors_as_ours(table):
+            try:
+                self._client.create_table(mark)
+            except Conflict:
+                found = self._client.get_table(table).labels.get(OWNER)
+                if found != owner:
+                    raise WarehouseError(
+                        f"the tables beside {table} are built from another data folder, whose"
+                        " incidents are not known here. Choose another AXD_BIGQUERY_DATASET, or"
+                        " delete that table if the other folder is gone."
+                    ) from None
+
+    def load(self, table: str, schema: pa.Schema, files: Sequence[str], day: str) -> int:
+        from google.cloud import bigquery
+
+        config = bigquery.LoadJobConfig(
+            source_format=bigquery.SourceFormat.PARQUET,
+            write_disposition=bigquery.WriteDisposition.WRITE_TRUNCATE,
+            schema=[bigquery.SchemaField(field.name, KINDS[field.type]) for field in schema],
+            # Without this a decimal of a file is a NUMERIC or a mistake.
+            decimal_target_types=["NUMERIC", "BIGNUMERIC"],
+            time_partitioning=bigquery.TimePartitioning(field=day),
+            # What nobody waits for any more must not change the table later.
+            job_timeout_ms=JOB_TIMEOUT_S * 1000,
+        )
+        with self._errors_as_ours(table):
+            job = self._client.load_table_from_uri(list(files), table, job_config=config)
+            job.result(timeout=JOB_TIMEOUT_S)
+        return int(job.output_rows or 0)
+
+    def has(self, table: str) -> bool:
+        from google.api_core.exceptions import NotFound
+
+        with self._errors_as_ours(table):
+            try:
+                self._client.get_table(table)
+            except NotFound:
+                return False
+        return True
+
+    def rows(
+        self, table: str, *, only: Mapping[str, str] | None = None, limit: int | None = None
+    ) -> pa.Table:
+        from google.cloud import bigquery
+
+        with self._errors_as_ours(table):
+            found = self._client.get_table(table)
+            wanted = {
+                name: value
+                for name, value in (only or {}).items()
+                if name in {column.name for column in found.schema}
+            }
+            if found.table_type == "TABLE" and not wanted:
+                rows = self._client.list_rows(found, max_results=limit)
+            else:
+                # Names come from dbt's own description and from us, and values go as parameters.
+                condition = " and ".join(f"{name} = @{name}" for name in wanted) or "true"
+                config = bigquery.QueryJobConfig(
+                    query_parameters=[
+                        bigquery.ScalarQueryParameter(name, "STRING", value)
+                        for name, value in wanted.items()
+                    ],
+                    maximum_bytes_billed=self.max_bytes,
+                )
+                sql = f"select * from `{table}` where {condition}"  # noqa: S608
+                rows = self._client.query_and_wait(sql, job_config=config, max_results=limit)
+            found_rows: pa.Table = rows.to_arrow(create_bqstorage_client=False)
+        return found_rows.slice(0, limit)
+
+    @contextmanager
+    def _errors_as_ours(self, what: str) -> Iterator[None]:
+        from google.api_core.exceptions import GoogleAPIError
+        from google.auth.exceptions import GoogleAuthError
+
+        try:
+            yield
+        except (GoogleAPIError, GoogleAuthError, TookTooLong, OSError) as error:
+            raise BigQueryError(f"BigQuery, {what}: {in_one_line(error)}") from error

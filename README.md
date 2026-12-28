@@ -226,6 +226,7 @@ installed.
 | BigQuery's emulator | `AXD_TEST_BIGQUERY` |
 | Cloud Storage's stand-in | `AXD_TEST_STORAGE` |
 | a real bucket, when it is asked for with `pytest -m cloud` | `AXD_TEST_LAKE`, `AXD_TEST_LAKE_ACCOUNT` |
+| a real dataset of BigQuery, likewise | `AXD_TEST_DATASET`, `AXD_TEST_DATASET_ACCOUNT` |
 
 ## Layout
 

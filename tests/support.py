@@ -8,7 +8,7 @@ import subprocess
 import sys
 import threading
 from base64 import b64encode
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from hashlib import md5
@@ -16,11 +16,13 @@ from pathlib import Path
 from typing import Any
 
 import duckdb
+import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import pytest
 
 from axdemand.config import PROJECT_ROOT, Settings
-from axdemand.errors import BucketError, NameTaken, WarehouseError
+from axdemand.errors import BigQueryError, BucketError, NameTaken, WarehouseError
 from axdemand.platform import Platform
 from axdemand.quality import Incident
 from axdemand.simulator.faults import begin_next_night
@@ -188,6 +190,48 @@ class MemoryBucket:
             for name, content in sorted(self.objects.items())
             if name.startswith(prefix)
         }
+
+
+class MemoryBigQuery:
+    """BigQuery in this process. tests/test_bigquery.py holds it to the promises of the real one."""
+
+    def __init__(self, bucket: MemoryBucket) -> None:
+        self.bucket = bucket
+        self.tables: dict[str, pa.Table] = {}
+        self._owners: dict[str, str] = {}
+
+    def claim(self, table: str, owner: str) -> None:
+        self.tables.setdefault(table, pa.table({"data_folder": pa.array([], pa.string())}))
+        if self._owners.setdefault(table, owner) != owner:
+            raise WarehouseError(f"the tables beside {table} are built from another data folder")
+
+    def load(self, table: str, schema: pa.Schema, files: Sequence[str], day: str) -> int:
+        try:
+            parts = [
+                pq.read_table(pa.BufferReader(self.bucket.read(file.partition("//lake/")[2])))
+                for file in files
+            ]
+        except BucketError as error:
+            raise BigQueryError(str(error)) from error
+        found = pa.concat_tables([schema.empty_table(), *parts], promote_options="default")
+        assert found.schema == schema, f"{found.schema} is not {schema}"
+        assert day in schema.names
+        self.tables[table] = found
+        return int(found.num_rows)
+
+    def has(self, table: str) -> bool:
+        return table in self.tables
+
+    def rows(
+        self, table: str, *, only: Mapping[str, str] | None = None, limit: int | None = None
+    ) -> pa.Table:
+        if table not in self.tables:
+            raise BigQueryError(f"there is no {table}")
+        found = self.tables[table]
+        for name, value in (only or {}).items():
+            if name in found.column_names:
+                found = found.filter(pc.equal(found[name], value))
+        return found.slice(0, limit)
 
 
 class InBetween:
