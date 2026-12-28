@@ -202,7 +202,7 @@ services:
         condition: service_healthy
     profiles: [tools]
 
-  # For tests/test_bigquery.py: the models on BigQuery's emulator.
+  # For tests/test_cloud_warehouse.py: the models on BigQuery's emulator.
   bigquery:
     <<: *hardened
     image: ghcr.io/goccy/bigquery-emulator:0.8.1@sha256:f4e428d265a93dc5ce36c294e1c584c7c9b384117d47ab8ddbb63d8d50b7f393
