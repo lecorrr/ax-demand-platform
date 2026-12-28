@@ -28,7 +28,7 @@ The project needs a billing account all the same.
 | Google's own library, with large files, names that are taken and many writers at once | in CI, against [a stand-in](https://github.com/fsouza/fake-gcs-server) |
 | A computer that is lost, and another that goes on in its place | `make drill-cloud` in CI, against the same stand-in |
 | The Terraform | `terraform test`, with a mock in place of Google |
-| Google Cloud Storage | not yet |
+| Google Cloud itself | on 28 December 2026, from an empty project: `terraform apply` and then a plan with nothing left to change, the eight tests, the drill, and `make demo` with its lake there |
 
 ## Setting it up
 
@@ -39,7 +39,8 @@ are written for bash and zsh. In another shell, type `bash` first.
 
 ### 1. A project of its own
 
-Sign in, first yourself and then the programs on this computer. Both open the browser.
+Sign in, first yourself and then the programs on this computer, both times with the account that the
+billing account belongs to. Both open the browser.
 
 ```bash
 gcloud auth login
@@ -59,12 +60,22 @@ PROJECT=ax-demand-$RANDOM; echo "$PROJECT"
 gcloud projects create "$PROJECT"
 ```
 
+Whoever has used gcloud before is signed in for the project of that time, and Terraform would ask for its
+notes in the name of that one. In this terminal, and nowhere else, it is the new one:
+
+```bash
+export GOOGLE_CLOUD_QUOTA_PROJECT="$PROJECT"
+```
+
 This has to print one billing account, such as `012345-6789AB-CDEF01`. If there are several, put the one
 that should pay into `BILLING` yourself.
 
 ```bash
 BILLING=$(gcloud billing accounts list --filter=open=true --format="value(name.basename())"); echo "$BILLING"
 ```
+
+This has to say `billingEnabled: true`. Without it the next step ends with *billing account ... is disabled
+in state absent*.
 
 ```bash
 gcloud billing projects link "$PROJECT" --billing-account="$BILLING"
@@ -88,8 +99,14 @@ gcloud storage buckets update "gs://$PROJECT-tfstate" --versioning
 
 ### 3. The lake
 
-The budget is a whole amount in the currency of the billing account: 5 for dollars, 200 for hryvnias.
-Git ignores this file, because it says who you are and which account pays.
+The budget is a whole amount in the currency of the billing account, which this prints:
+
+```bash
+gcloud billing accounts describe "$BILLING" --format="value(currencyCode)"
+```
+
+5 is for dollars. For hryvnias, make it 200. Git ignores this file, because it says who you are and which
+account pays.
 
 ```bash
 cat > infra/terraform.tfvars <<END
@@ -171,9 +188,17 @@ own rights, since the landing account cannot delete: `gcloud storage rm gs://BUC
 
 **What was cut off** leaves files that no manifest names. Nobody reads them.
 
+**Terraform in a new terminal** has to be told the project again, as in step 1:
+
+```bash
+export GOOGLE_CLOUD_QUOTA_PROJECT="$(sed -n 's/^project_id *= *"\(.*\)"/\1/p' infra/terraform.tfvars)"
+```
+
 ## Taking it away
 
-The bucket does not go while there are nights in it, unless it is told so first:
+Take the two lines out of `.env` first: the lake is in `data/lake` alone from then on, with every night this
+computer has seen. The bucket does not go while there are nights in it, unless it is told so. In a new
+terminal, Terraform needs the line [above](#good-to-know) for that.
 
 ```bash
 terraform -chdir=infra apply -var allow_destroy=true
