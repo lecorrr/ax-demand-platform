@@ -1,4 +1,4 @@
-"""BigQuery as the warehouse uses it: files go in, rows come out.
+"""BigQuery as the warehouse uses it: files go in, queries are priced, rows come out.
 
 The same promises are asked of the fake that other tests use, of the emulator with our own server in
 front of it, and, where AXD_TEST_DATASET names a dataset, of BigQuery itself.
@@ -20,7 +20,7 @@ from bigquery_stand_in import PROJECT, StandIn
 from support import MemoryBigQuery, MemoryBucket, service
 from test_bucket import real_bucket
 
-from axdemand.bigquery import BigQuery, GoogleBigQuery
+from axdemand.bigquery import LEAST_PER_TABLE, BigQuery, GoogleBigQuery
 from axdemand.bucket import Bucket
 from axdemand.errors import BigQueryError, WarehouseError
 
@@ -69,13 +69,14 @@ class Place:
         return {tuple(row.values()) for row in found}
 
 
-@pytest.fixture(
-    params=[
-        "fake",
-        pytest.param("stand-in", marks=pytest.mark.bigquery),
-        pytest.param("real", marks=pytest.mark.cloud),
-    ]
-)
+# What reads SQL as BigQuery does. The fake only looks for the names of tables.
+READERS = [
+    pytest.param("stand-in", marks=pytest.mark.bigquery),
+    pytest.param("real", marks=pytest.mark.cloud),
+]
+
+
+@pytest.fixture(params=["fake", *READERS])
 def place(
     request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[Place]:
@@ -135,6 +136,25 @@ def test_a_load_that_fails_changes_nothing(place: Place) -> None:
             place.table("T"), SCHEMA, [file, f"{place.bucket.address}/none.parquet"], "night"
         )
     assert place.rows("T") == {OLD}
+
+
+def test_a_query_has_a_price_once_its_tables_are_there(place: Place) -> None:
+    quoted = ".".join(f"`{name}`" for name in place.table("T").split("."))
+    query = f"select item, qty from {quoted}"
+    assert place.bigquery.price(query) is None
+    place.bigquery.load(place.table("T"), SCHEMA, [place.file(OLD, *NEW)], "night")
+    price = place.bigquery.price(query)
+    assert price is not None
+    assert LEAST_PER_TABLE < price < LEAST_PER_TABLE + 10_000
+
+
+@pytest.mark.parametrize("place", READERS, indirect=True)
+def test_a_query_has_no_price_before_its_columns_are_there(place: Place) -> None:
+    """After an upgrade a model reads what the tables of last night do not have."""
+    place.bigquery.load(place.table("T"), SCHEMA, [place.file(OLD)], "night")
+    quoted = ".".join(f"`{name}`" for name in place.table("T").split("."))
+    assert place.bigquery.price(f"select item from {quoted}") is not None
+    assert place.bigquery.price(f"select item, colour from {quoted}") is None
 
 
 def test_what_is_not_there_has_no_rows_to_give(place: Place) -> None:

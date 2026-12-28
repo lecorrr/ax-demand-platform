@@ -1,8 +1,8 @@
-"""BigQuery beside dbt: landed files go in, rows come out.
+"""BigQuery beside dbt: landed files go in, queries are priced, rows come out.
 
 dbt makes the tables of the models over a connection of its own. Of what is done here Google bills
-nothing but the queries for the rows of one item: loading files and handing out a whole table are
-free.
+nothing but the queries for the rows of one item: loading files, a dry run and handing out a whole
+table are free.
 """
 
 from collections.abc import Iterator, Mapping, Sequence
@@ -21,6 +21,8 @@ if TYPE_CHECKING:
     from google.cloud import bigquery
 
 JOB_TIMEOUT_S = 900
+# What a query is billed for each table it reads, however little it reads of it.
+LEAST_PER_TABLE = 10 * 2**20
 OWNER = "data_folder"
 KINDS = {
     pa.string(): "STRING",
@@ -47,6 +49,11 @@ class BigQuery(Protocol):
         """Put what the files hold, and nothing else, into a table with a partition for each `day`.
 
         It changes at one moment, or not at all. Returns how many rows it has then.
+        """
+
+    def price(self, sql: str) -> int | None:
+        """The most bytes a query can be billed for, or None if it reads what is not there yet: a
+        table before the first build, a column after a model got a new one.
         """
 
     def has(self, table: str) -> bool: ...
@@ -122,6 +129,18 @@ class GoogleBigQuery:
             job = self._client.load_table_from_uri(list(files), table, job_config=config)
             job.result(timeout=JOB_TIMEOUT_S)
         return int(job.output_rows or 0)
+
+    def price(self, sql: str) -> int | None:
+        from google.api_core.exceptions import BadRequest, NotFound
+        from google.cloud import bigquery
+
+        config = bigquery.QueryJobConfig(dry_run=True, use_query_cache=False)
+        with self._errors_as_ours("a dry run"):
+            try:
+                job = self._client.query(sql, job_config=config)
+            except (NotFound, BadRequest):
+                return None
+        return int(job.total_bytes_processed) + LEAST_PER_TABLE * len(job.referenced_tables)
 
     def has(self, table: str) -> bool:
         from google.api_core.exceptions import NotFound

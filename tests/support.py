@@ -3,6 +3,7 @@
 import itertools
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -22,7 +23,7 @@ import pyarrow.parquet as pq
 import pytest
 from bigquery_stand_in import PROJECT
 
-from axdemand.bigquery import BigQuery
+from axdemand.bigquery import LEAST_PER_TABLE, BigQuery
 from axdemand.cloud_lake import CloudLake
 from axdemand.cloud_warehouse import CloudWarehouse
 from axdemand.config import PROJECT_ROOT, Settings
@@ -222,6 +223,12 @@ class MemoryBigQuery:
         assert day in schema.names
         self.tables[table] = found
         return int(found.num_rows)
+
+    def price(self, sql: str) -> int | None:
+        read = {name.replace("`", "") for name in re.findall(r"`[\w-]+`\.`\w+`\.`\w+`", sql)}
+        if not read <= self.tables.keys():
+            return None
+        return sum(self.tables[name].nbytes + LEAST_PER_TABLE for name in read)
 
     def has(self, table: str) -> bool:
         return table in self.tables

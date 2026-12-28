@@ -49,7 +49,7 @@ class Settings(BaseSettings):
     bigquery_location: str = Field(default="us-central1", pattern=r"^[A-Za-z0-9-]+$")
     # The service account to build as. Empty: whoever is signed in on this machine.
     bigquery_account: str = Field(default="", pattern=SERVICE_ACCOUNT)
-    # What a query may be billed for, in GB (10^9 bytes).
+    # What a build may be billed for, in GB (10^9 bytes). A night of the demo's chain takes 3.
     bigquery_max_gb: int = Field(default=10, ge=1)
 
     # Where AX is: `replay` is the invented chain without a database, `sqlserver` a real one.

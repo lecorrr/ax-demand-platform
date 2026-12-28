@@ -30,7 +30,7 @@ from support import (
 from axdemand.bigquery import BigQuery
 from axdemand.bucket import GoogleBucket
 from axdemand.cloud_lake import CloudLake
-from axdemand.cloud_warehouse import CloudWarehouse
+from axdemand.cloud_warehouse import GB, CloudWarehouse
 from axdemand.contracts import ax_tables
 from axdemand.datasets import Provenance, publish_forecast_dataset
 from axdemand.errors import WarehouseError
@@ -218,6 +218,49 @@ def test_the_tables_belong_to_one_data_folder(
     chain.land()
     bigquery.find(chain)
     in_bigquery(chain, bigquery).prepare()
+
+
+# What it costs ---------------------------------------------------------------------------------
+
+
+def test_a_build_that_would_read_too_much_is_refused_before_it_runs(
+    made: tuple[Chain, MemoryBigQuery], in_bigquery: InBigQuery
+) -> None:
+    chain, bigquery = made
+    warehouse = in_bigquery(chain, bigquery)
+    warehouse.prepare()
+    said = warehouse.cost()
+    assert said.startswith("0.0 GB billed, after dry runs said ")
+    assert said.endswith(" at most; 10 are allowed")
+    with pytest.raises(WarehouseError, match=r"up to \d\.\d GB .* allows 1: no query was run"):
+        replace(warehouse, max_gb=1).prepare()
+
+
+def test_a_check_has_a_price_like_a_model(
+    made: tuple[Chain, MemoryBigQuery], in_bigquery: InBigQuery
+) -> None:
+    chain, bigquery = made
+    # No model reads this table, and one check does.
+    del bigquery.tables[f"{DATASET}.int_stock_against_ax"]
+    warehouse = in_bigquery(chain, bigquery)
+    warehouse.prepare()
+    assert warehouse.cost().endswith(" at most (queries without a price: 1); 10 are allowed")
+
+
+def test_what_a_build_was_billed_is_added_up(chain: Chain, in_bigquery: InBigQuery) -> None:
+    chain.land()
+    warehouse = in_bigquery(chain, Landed(chain))
+    billed = {"results": [{"adapter_response": {"bytes_billed": GB}}, {"adapter_response": {}}]}
+    warehouse.note(billed)
+    assert warehouse.cost() == "", "nobody knows what the build was allowed"
+    for _ in range(2):
+        warehouse.prepare()
+        for _ in range(2):
+            warehouse.note(billed)
+        assert warehouse.cost().startswith("2.0 GB billed, after dry runs said ")
+        assert "queries without a price" in warehouse.cost(), "no model has a table yet"
+    (warehouse.target / "cost.json").write_text("{")
+    assert warehouse.cost() == ""
 
 
 # What is read of it ----------------------------------------------------------------------------

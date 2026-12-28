@@ -1,7 +1,9 @@
 """The warehouse in BigQuery: the same dbt project, made out of the lake in the bucket.
 
 Before a build BigQuery loads every landed file again, all files of a table in one job. That costs
-nothing, and nobody has to remember what a table holds: it is what the lake's log says.
+nothing, and nobody has to remember what a table holds: it is what the lake's log says. Then every
+query of the build is priced by a dry run, which costs nothing either. If they read more than is
+allowed, none of them is run.
 """
 
 from collections.abc import Iterable, Iterator, Mapping
@@ -15,6 +17,7 @@ from uuid import uuid4
 import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
+from pydantic import BaseModel, ConfigDict
 
 from axdemand.bigquery import BigQuery
 from axdemand.errors import WarehouseError
@@ -27,6 +30,18 @@ JOBS = 8
 GB = 10**9
 
 
+class Cost(BaseModel):
+    """What the last build took of BigQuery, in bytes."""
+
+    model_config = ConfigDict(frozen=True)
+
+    # What the dry runs said, and how many queries read a table that was not there yet. The very
+    # first build makes nearly all of its tables itself.
+    at_most: int
+    without_price: int
+    billed: int = 0
+
+
 @dataclass(frozen=True, kw_only=True)
 class CloudWarehouse(Warehouse):
     """Tables in a dataset of BigQuery that this data folder has for itself."""
@@ -37,10 +52,10 @@ class CloudWarehouse(Warehouse):
     dataset: str
     location: str
     account: str
-    # What a query may be billed for.
+    # What a build may be billed for.
     max_gb: int
 
-    # With the SQL of every query. Nobody has to be signed in for it.
+    # With the SQL of every query, because each has a price.
     describe = (
         *("compile", "--target", "bigquery_on_paper"),
         *("--no-introspect", "--no-populate-cache"),
@@ -71,6 +86,7 @@ class CloudWarehouse(Warehouse):
     def prepare(self) -> None:
         self.bigquery.claim(self._mark, self._name_of_data_folder())
         self._load()
+        self._price()
 
     def is_there(self) -> bool:
         return self.bigquery.has(self._mark)
@@ -117,6 +133,58 @@ class CloudWarehouse(Warehouse):
         expected = sum(night.tables[name].rows for night in nights)
         if rows != expected:
             raise WarehouseError(f"BigQuery took {rows} rows of {name}, and {expected} were landed")
+
+    # What it costs ----------------------------------------------------------------------------
+
+    def _price(self) -> None:
+        """Ask what each query would be billed for, and refuse a build that is too dear.
+
+        What has no price yet is held by the limit of a single query, which is the same.
+        """
+        nodes = self.manifest["nodes"].values()
+        queries = [
+            node["compiled_code"] for node in nodes if node["resource_type"] in {"model", "test"}
+        ]
+        with ThreadPoolExecutor(JOBS) as pool:
+            prices = list(pool.map(self.bigquery.price, queries))
+        known = [price for price in prices if price is not None]
+        if sum(known) > self.max_gb * GB:
+            raise WarehouseError(
+                f"a build would read up to {sum(known) / GB:.1f} GB in BigQuery, and"
+                f" AXD_BIGQUERY_MAX_GB allows {self.max_gb}: no query was run"
+            )
+        self._keep(Cost(at_most=sum(known), without_price=len(prices) - len(known)))
+
+    def note(self, run_results: dict[str, Any]) -> None:
+        cost = self._kept()
+        if cost:
+            answers = [result["adapter_response"] for result in run_results["results"]]
+            billed = sum(int(answer.get("bytes_billed") or 0) for answer in answers)
+            self._keep(cost.model_copy(update={"billed": cost.billed + billed}))
+
+    def cost(self) -> str:
+        cost = self._kept()
+        if not cost:
+            return ""
+        unknown = f" (queries without a price: {cost.without_price})" if cost.without_price else ""
+        return (
+            f"{cost.billed / GB:.1f} GB billed, after dry runs said {cost.at_most / GB:.1f} at"
+            f" most{unknown}; {self.max_gb} are allowed"
+        )
+
+    @property
+    def _cost_file(self) -> Path:
+        return self.target / "cost.json"
+
+    def _keep(self, cost: Cost) -> None:
+        self.target.mkdir(parents=True, exist_ok=True)
+        self._cost_file.write_text(cost.model_dump_json(), "utf-8")
+
+    def _kept(self) -> Cost | None:
+        try:
+            return Cost.model_validate_json(self._cost_file.read_bytes())
+        except (FileNotFoundError, ValueError):
+            return None
 
     # Reading ----------------------------------------------------------------------------------
 

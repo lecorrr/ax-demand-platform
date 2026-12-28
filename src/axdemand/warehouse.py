@@ -119,6 +119,13 @@ class Warehouse:
                 f" {(old + ROOM_FOR_LOGS) >> 20}"
             )
 
+    def note(self, run_results: dict[str, Any]) -> None:
+        """Keep what a run of dbt was billed. Nobody is paid for what DuckDB does."""
+
+    def cost(self) -> str:
+        """What the last build was billed, for a person. Empty if there is nothing to say."""
+        return ""
+
     # Reading ----------------------------------------------------------------------------------
 
     @cached_property

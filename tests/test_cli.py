@@ -11,14 +11,18 @@ from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import duckdb
 import pytest
 from support import HISTORY_DAYS, Chain, project_file, service
 
-from axdemand import cli
+from axdemand import cli, orchestration
+from axdemand.bigquery import GoogleBigQuery
 from axdemand.bucket import GoogleBucket
+from axdemand.cloud_warehouse import Cost
 from axdemand.contracts import COMPANY
+from axdemand.errors import BigQueryError
 from axdemand.lake import Lake
 from axdemand.sources.ax import SqlServerAx, SqlServerDatabase
 from axdemand.warehouse import Finding
@@ -252,6 +256,40 @@ def test_a_second_computer_goes_on_from_the_lake_in_the_bucket(
     code, said = axd("sim", "build", "--anew", "--size", "tiny")
     assert (code, "holds the nights of another chain" in said) == (1, True)
     assert "AX landed            2026-03-02" in axd("status")[1]
+
+
+@pytest.fixture
+def in_bigquery(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name, value in {
+        "AXD_WAREHOUSE": "bigquery",
+        "AXD_BIGQUERY_PROJECT": "chain-lake",
+        "AXD_LAKE": "gs://chain-lake",
+    }.items():
+        monkeypatch.setenv(name, value)
+
+
+def test_what_a_night_in_bigquery_was_billed_is_said(
+    axd: Axd, built: Chain, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, in_bigquery: None
+) -> None:
+    data = built.copy_to(tmp_path / "data").platform.settings.data_dir
+    (data / "dbt" / "bigquery").mkdir(parents=True)
+    cost = Cost(at_most=2_640_000_000, without_price=0, billed=2_510_000_000)
+    (data / "dbt" / "bigquery" / "cost.json").write_text(cost.model_dump_json())
+    monkeypatch.setattr(GoogleBigQuery, "has", Mock(return_value=True))
+    code, said = axd("status")
+    assert code == 0
+    assert re.search(r"^warehouse built +not to its end", said, re.MULTILINE), "it is DuckDB's"
+    billed = "2.5 GB billed, after dry runs said 2.6 at most; 10 are allowed"
+    assert re.search(rf"^BigQuery +{billed}$", said, re.MULTILINE)
+    monkeypatch.setattr(orchestration, "run_job", Mock(return_value=Mock(failures=())))
+    code, said = axd("night")
+    assert (code, f"\ndone\nBigQuery: {billed}\n" in said) == (0, True)
+
+    monkeypatch.setattr(GoogleBigQuery, "has", Mock(side_effect=BigQueryError("no answer")))
+    code, said = axd("status")
+    assert code == 1
+    assert re.search(r"^warehouse built +unknown: no answer$", said, re.MULTILINE)
+    assert re.search(r"^AX landed +2026-03-30$", said, re.MULTILINE)
 
 
 def test_status_says_what_it_can_when_a_part_is_broken(

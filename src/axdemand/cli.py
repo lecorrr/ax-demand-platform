@@ -128,6 +128,8 @@ def night(platform: Platform, arguments: Arguments) -> int:
         print("FAILED")
         return _failed(platform, run)
     print("done")
+    if platform.warehouse.cost():
+        print(f"BigQuery: {platform.warehouse.cost()}")
     _print_open_incidents(platform)
     return 0
 
@@ -170,6 +172,8 @@ def status(platform: Platform, arguments: Arguments) -> int:
             said[name] = f"unknown: {error}"
             code = 1
         print(f"{name:20} {said[name]}")
+    if platform.warehouse.cost():
+        print(f"{'BigQuery':20} {platform.warehouse.cost()}")
     _print_open_incidents(platform)
     if arguments.check:
         late = [name for name, day in _due(platform).items() if said[name] != day.isoformat()]

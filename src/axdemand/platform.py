@@ -177,6 +177,7 @@ class Platform:
 
     def record_checks(self, night: date, run_results: dict[str, Any]) -> list[Finding]:
         """Take what a dbt run found into the incident book. Returns the failed critical checks."""
+        self.warehouse.note(run_results)
         found = findings(self.warehouse, run_results)
         self.incidents.record(night, found)
         return [finding for finding in found if finding.is_critical and not finding.passed]
