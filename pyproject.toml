@@ -121,7 +121,7 @@ layers = [
     "datasets | lake",
     "catalogue | warehouse",
     "sources | bucket",
-    "config | contracts | folders | nights | parquet",
+    "config | contracts | folders | nights | parquet | google_account",
     "errors",
 ]
 
@@ -131,7 +131,7 @@ type = "forbidden"
 source_modules = [
     "axdemand.simulator", "axdemand.ml", "axdemand.quality", "axdemand.landing", "axdemand.explain",
     "axdemand.datasets", "axdemand.lake", "axdemand.cloud_lake", "axdemand.catalogue",
-    "axdemand.warehouse", "axdemand.sources", "axdemand.bucket",
+    "axdemand.warehouse", "axdemand.sources", "axdemand.bucket", "axdemand.google_account",
 ]
 forbidden_modules = ["axdemand.config", "pydantic_settings"]
 
@@ -140,7 +140,7 @@ name = "Only the bucket knows Google"
 type = "forbidden"
 source_modules = ["axdemand"]
 forbidden_modules = ["google"]
-ignored_imports = ["axdemand.bucket -> google"]
+ignored_imports = ["axdemand.bucket -> google", "axdemand.google_account -> google"]
 
 [[tool.importlinter.contracts]]
 name = "Steps work without Dagster, and only it knows how they follow each other"

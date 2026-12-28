@@ -17,8 +17,9 @@ from uuid import uuid4
 import pytest
 from support import MemoryBucket, service
 
-from axdemand.bucket import Bucket, GoogleBucket, _credentials, md5_of
+from axdemand.bucket import STORAGE_ONLY, Bucket, GoogleBucket, md5_of
 from axdemand.errors import BucketError, NameTaken
+from axdemand.google_account import credentials_for
 
 # The library sends what is larger than 8 MB another way: it asks where to first.
 LARGE = 9_000_000
@@ -207,7 +208,7 @@ def test_a_person_acts_as_the_account_in_the_accounts_own_project(
     }  # fmt: skip
     file = a_file(tmp_path, json.dumps(signed_in).encode())
     monkeypatch.setenv("GOOGLE_APPLICATION_CREDENTIALS", str(file))
-    acting = _credentials("axd-landing@chain-lake.iam.gserviceaccount.com")
+    acting = credentials_for("axd-landing@chain-lake.iam.gserviceaccount.com", STORAGE_ONLY)
     assert acting.service_account_email == "axd-landing@chain-lake.iam.gserviceaccount.com"
     assert acting._source_credentials.quota_project_id == "chain-lake"
     assert acting._target_scopes == ["https://www.googleapis.com/auth/devstorage.read_write"]

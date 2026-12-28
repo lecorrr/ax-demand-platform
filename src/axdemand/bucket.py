@@ -10,17 +10,15 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from functools import cached_property
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from axdemand.errors import BucketError, NameTaken
+from axdemand.google_account import credentials_for, in_one_line
 
 if TYPE_CHECKING:
     from google.cloud import storage
 
-ANY_SERVICE = "https://www.googleapis.com/auth/cloud-platform"
 STORAGE_ONLY = "https://www.googleapis.com/auth/devstorage.read_write"
-# Google answers with whole pages. This much of one says what is wrong.
-LETTERS_OF_AN_ERROR = 500
 
 
 class Bucket(Protocol):
@@ -64,7 +62,9 @@ class GoogleBucket:
         """Google's library, imported when it is first needed: that takes most of a second."""
         from google.cloud import storage
 
-        client = storage.Client(project=None, credentials=_credentials(self._account))
+        client = storage.Client(
+            project=None, credentials=credentials_for(self._account, STORAGE_ONLY)
+        )
         return client.bucket(self._bucket_name)
 
     def create(self, name: str, file: Path) -> None:
@@ -113,20 +113,4 @@ class GoogleBucket:
         try:
             yield
         except (GoogleAPIError, GoogleAuthError, InvalidResponse, DataCorruption, OSError) as error:
-            said = " ".join(str(error).split())[:LETTERS_OF_AN_ERROR]
-            raise BucketError(f"{self.address}: {said or type(error).__name__}") from error
-
-
-def _credentials(account: str) -> Any:
-    """Whoever is signed in on this machine, or that person acting as the account for an hour."""
-    if not account:
-        return None  # Google's library finds out by itself
-    import google.auth
-    from google.auth import impersonated_credentials
-
-    # Asked for in the account's own project, and not in the one gcloud was last used with.
-    project = account.partition("@")[2].partition(".")[0]
-    person, _ = google.auth.default(scopes=[ANY_SERVICE], quota_project_id=project)
-    return impersonated_credentials.Credentials(  # type: ignore[no-untyped-call]
-        source_credentials=person, target_principal=account, target_scopes=[STORAGE_ONLY]
-    )
+            raise BucketError(f"{self.address}: {in_one_line(error)}") from error
