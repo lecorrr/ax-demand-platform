@@ -14,7 +14,6 @@ from typing import Any
 from uuid import uuid4
 
 import pyarrow as pa
-import pyarrow.parquet as pq
 import pytest
 from bigquery_stand_in import PROJECT, StandIn
 from support import MemoryBigQuery, MemoryBucket, service
@@ -23,6 +22,7 @@ from test_bucket import real_bucket
 from axdemand.bigquery import LEAST_PER_TABLE, BigQuery, GoogleBigQuery
 from axdemand.bucket import Bucket
 from axdemand.errors import BigQueryError, WarehouseError
+from axdemand.parquet import parquet_writer
 
 # Every type that a source has.
 SCHEMA = pa.schema(
@@ -58,9 +58,12 @@ class Place:
         return self.tables + name
 
     def file(self, *rows: tuple[object, ...], schema: pa.Schema = SCHEMA) -> str:
+        """Put a file into the bucket as a night does, which writes no group of rows for none."""
         name = f"{uuid4().hex}.parquet"
         as_dicts = [dict(zip(schema.names, row, strict=True)) for row in rows]
-        pq.write_table(pa.Table.from_pylist(as_dicts, schema=schema), self.folder / name)
+        with parquet_writer(self.folder / name, schema) as writer:
+            if rows:
+                writer.write_table(pa.Table.from_pylist(as_dicts, schema=schema))
         self.bucket.create(name, self.folder / name)
         return f"{self.bucket.address}/{name}"
 
