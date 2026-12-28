@@ -43,12 +43,8 @@ STATEMENTS = {
     "alter table": "ALTER_TABLE",
     "drop table": "DROP_TABLE",
 }
-# Or BigQuery would read CSV, add to what is there, or refuse a decimal with many digits.
-LOAD = {
-    "sourceFormat": "PARQUET",
-    "writeDisposition": "WRITE_TRUNCATE",
-    "decimalTargetTypes": ["NUMERIC", "BIGNUMERIC"],
-}
+# Or BigQuery would read CSV, or add to what is there.
+LOAD = {"sourceFormat": "PARQUET", "writeDisposition": "WRITE_TRUNCATE"}
 
 Json = dict[str, Any]
 
@@ -215,6 +211,7 @@ class StandIn:
             raise NotImplementedError(f"a load without {LOAD}")
         done = {**job, "kind": "bigquery#job", "status": {"state": "DONE"}}
         try:
+            _check(load)
             rows = _rows_of([(uri, self._fetch(uri)) for uri in load["sourceUris"]], load["schema"])
         except (OSError, ValueError) as error:
             done["status"]["errorResult"] = {"reason": "invalid", "message": str(error)}
@@ -280,6 +277,12 @@ def _refusal(status: int, reason: str, message: str) -> Answer:
 
 def _reference(names: Iterable[str]) -> dict[str, str]:
     return dict(zip(("projectId", "datasetId", "tableId"), names, strict=True))
+
+
+def _check(load: Json) -> None:
+    """What BigQuery refuses before it looks at a file."""
+    if "schema" in load and "decimalTargetTypes" in load:
+        raise ValueError("Cannot specify both decimal target types and schema.")
 
 
 def _rows_of(files: list[tuple[str, bytes]], schema: Json) -> list[Json]:

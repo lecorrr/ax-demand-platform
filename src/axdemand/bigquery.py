@@ -119,8 +119,6 @@ class GoogleBigQuery:
             source_format=bigquery.SourceFormat.PARQUET,
             write_disposition=bigquery.WriteDisposition.WRITE_TRUNCATE,
             schema=[bigquery.SchemaField(field.name, KINDS[field.type]) for field in schema],
-            # Without this a decimal of a file is a NUMERIC or a mistake.
-            decimal_target_types=["NUMERIC", "BIGNUMERIC"],
             time_partitioning=bigquery.TimePartitioning(field=day),
             # What nobody waits for any more must not change the table later.
             job_timeout_ms=JOB_TIMEOUT_S * 1000,
