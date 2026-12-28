@@ -1,5 +1,6 @@
 -- Units sold of an item in a store on a business day, tills and web orders together, as known last
 -- night. A day without a row sold nothing, if fct_store_day says that the store reported.
+{{ config(daily_table()) }}
 select
     sales.location_id,
     sales.item_id,

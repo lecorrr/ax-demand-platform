@@ -3,6 +3,7 @@
 --
 -- A night learns mostly of the day before. What it learns of an earlier day, because a document was
 -- dated back or a store had been offline, gives that day and those after it one more version.
+{{ config(daily_table()) }}
 {%- set last_night -%}
 (select as_of from {{ ref('int_nights') }} where purpose = 'last night')
 {%- endset %}

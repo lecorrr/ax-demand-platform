@@ -98,3 +98,20 @@
 {% macro rate(units, days) -%}
   cast(round({{ units }} / nullif({{ days }}, 0), 4) as numeric(18, 4))
 {%- endmacro %}
+
+{#
+  How a table is laid out that has a row for every day of an item in a place. In BigQuery a question about
+  some months or about one item then reads no others. By month, because a query there may fill 4,000
+  partitions at most, and AX has more days than that after eleven years. DuckDB skips by itself what it
+  need not read.
+#}
+{% macro daily_table() %}{{ return(adapter.dispatch('daily_table', 'axdemand')()) }}{% endmacro %}
+
+{% macro default__daily_table() %}{{ return({}) }}{% endmacro %}
+
+{% macro bigquery__daily_table() %}
+  {{ return({
+    'partition_by': {'field': 'business_day', 'data_type': 'date', 'granularity': 'month'},
+    'cluster_by': ['location_id', 'item_id'],
+  }) }}
+{% endmacro %}

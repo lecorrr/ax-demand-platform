@@ -1,5 +1,6 @@
 -- How much of an item a place had to sell at the start and the end of a business day, restored from
 -- movements, as known last night.
+{{ config(daily_table()) }}
 select
     location_id,
     item_id,
