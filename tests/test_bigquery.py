@@ -4,7 +4,9 @@ The same promises are asked of the fake that other tests use, of the emulator wi
 front of it, and, where AXD_TEST_DATASET names a dataset, of BigQuery itself.
 """
 
+import re
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -13,11 +15,12 @@ from typing import Any
 from uuid import uuid4
 
 import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 from bigquery_stand_in import PROJECT, StandIn
-from support import MemoryBigQuery, MemoryBucket, service
+from support import Chain, MemoryBigQuery, MemoryBucket, service
 
-from axdemand.bigquery import LEAST_PER_TABLE, BigQuery, GoogleBigQuery
+from axdemand.bigquery import KINDS, LEAST_PER_TABLE, BigQuery, GoogleBigQuery
 from axdemand.bucket import Bucket
 from axdemand.errors import BigQueryError, WarehouseError
 from axdemand.parquet import parquet_writer
@@ -33,6 +36,9 @@ SCHEMA = pa.schema(
         ("night", pa.date32()),
     ]
 )
+# And what the models make of them.
+MADE = KINDS | dict.fromkeys([pa.decimal128(18, 2), pa.decimal128(18, 4)], "NUMERIC")
+MADE[pa.bool_()] = "BOOL"
 FIRST, SECOND = date(2026, 3, 2), date(2026, 3, 3)
 AT = datetime(2026, 3, 1, 22, 59, 59, 999999)  # noqa: DTZ001  # as the sources keep it
 OLD = ("A-1", 1, 5_637_144_576, Decimal("-1.0000000000000001"), AT, FIRST)
@@ -55,6 +61,9 @@ class Place:
     def table(self, name: str) -> str:
         return self.tables + name
 
+    def quoted(self, name: str) -> str:
+        return ".".join(f"`{part}`" for part in self.table(name).split("."))
+
     def file(self, *rows: tuple[object, ...], schema: pa.Schema = SCHEMA) -> str:
         """Put a file into the bucket as a night does, which writes no group of rows for none."""
         name = f"{uuid4().hex}.parquet"
@@ -70,11 +79,9 @@ class Place:
         return {tuple(row.values()) for row in found}
 
 
+REAL = pytest.param("real", marks=pytest.mark.cloud)
 # What reads SQL as BigQuery does. The fake only looks for the names of tables.
-READERS = [
-    pytest.param("stand-in", marks=pytest.mark.bigquery),
-    pytest.param("real", marks=pytest.mark.cloud),
-]
+READERS = [pytest.param("stand-in", marks=pytest.mark.bigquery), REAL]
 
 
 @pytest.fixture(params=["fake", *READERS])
@@ -138,8 +145,7 @@ def test_a_load_that_fails_changes_nothing(place: Place) -> None:
 
 
 def test_a_query_has_a_price_once_its_tables_are_there(place: Place) -> None:
-    quoted = ".".join(f"`{name}`" for name in place.table("T").split("."))
-    query = f"select item, qty from {quoted}"
+    query = f"select item, qty from {place.quoted('T')}"
     assert place.bigquery.price(query) is None
     place.bigquery.load(place.table("T"), SCHEMA, [place.file(OLD, *NEW)], "night")
     price = place.bigquery.price(query)
@@ -151,9 +157,56 @@ def test_a_query_has_a_price_once_its_tables_are_there(place: Place) -> None:
 def test_a_query_has_no_price_before_its_columns_are_there(place: Place) -> None:
     """After an upgrade a model reads what the tables of last night do not have."""
     place.bigquery.load(place.table("T"), SCHEMA, [place.file(OLD)], "night")
-    quoted = ".".join(f"`{name}`" for name in place.table("T").split("."))
-    assert place.bigquery.price(f"select item from {quoted}") is not None
-    assert place.bigquery.price(f"select item, colour from {quoted}") is None
+    assert place.bigquery.price(f"select item from {place.quoted('T')}") is not None
+    assert place.bigquery.price(f"select item, colour from {place.quoted('T')}") is None
+
+
+@pytest.mark.parametrize("place", [REAL], indirect=True)
+def test_every_query_of_a_build_would_run(
+    place: Place, built: Chain, described: dict[str, Any]
+) -> None:
+    """Asked on tables without rows, which is free. A night would name one mistake at a time.
+
+    The stand-in is not asked: tests/test_cloud_warehouse.py does a whole night with it.
+    """
+    from google.api_core.exceptions import GoogleAPICallError
+    from google.cloud import bigquery
+
+    assert isinstance(place.bigquery, GoogleBigQuery)
+    client, dry = place.bigquery._client, bigquery.QueryJobConfig(dry_run=True)
+
+    def make(table: tuple[str, pa.Schema]) -> None:
+        name, schema = table
+        columns = [bigquery.SchemaField(field.name, MADE[field.type]) for field in schema]
+        client.create_table(bigquery.Table(place.table(name), columns))
+
+    def refusal(sql: str) -> str | None:
+        try:
+            client.query(re.sub(r"`[\w-]+`\.`\w+`\.`(\w+)`", place.quoted(r"\1"), sql), dry)
+        except GoogleAPICallError as error:
+            return str(error.message).partition("\n")[0]
+        return None
+
+    nodes = [n for n in described["nodes"].values() if n["resource_type"] in {"model", "test"}]
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(make, _tables_of(built, described)))
+        said = list(pool.map(refusal, [node["compiled_code"] for node in nodes]))
+    refused = [f"{node['name']}: {why}" for node, why in zip(nodes, said, strict=True) if why]
+    assert not refused, "\n".join(refused)
+    assert len(said) > 100
+
+
+def _tables_of(chain: Chain, described: dict[str, Any]) -> Iterator[tuple[str, pa.Schema]]:
+    """What the queries of a build read, with the columns that it has in DuckDB."""
+    lake = chain.platform.lake
+    for table in described["sources"].values():
+        source = table["source_name"]
+        file = lake.folder(source, lake.nights(source)[0]) / f"{table['name']}.parquet"
+        yield table["name"], pq.read_schema(file)
+    with chain.platform.warehouse.read() as connection:
+        for node in described["nodes"].values():
+            if node["resource_type"] in {"model", "seed"}:
+                yield node["name"], connection.table(node["name"]).limit(0).to_arrow_table().schema
 
 
 def test_what_is_not_there_has_no_rows_to_give(place: Place) -> None:

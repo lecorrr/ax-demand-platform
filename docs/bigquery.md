@@ -61,7 +61,7 @@ column, so [a server of our own](../tests/bigquery_stand_in.py) in front of it d
 documentation says. Neither can show how long a query takes, or what BigQuery refuses only when it plans one.
 The tests look for three such things in every query: an outer join with nothing that is equal on both sides, a
 join that asks a third table for its condition, and CTEs that build on each other until one query reads tables
-a hundred times.
+a hundred times. And `make check-cloud` asks BigQuery itself: a dry run of every query, on tables without rows.
 
 ## What the models have to know of it
 
