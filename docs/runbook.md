@@ -248,9 +248,10 @@ that is not in the list.
   damaged: delete it, and what it held is read again. *Another process is at work in* means that a build
   has been reading the lake for an hour, which it never needs: look at what holds it up.
 - **A *BucketError*** is not about AX: the bucket of the lake does not answer. *Default credentials* and
-  *Reauthentication* mean `gcloud auth application-default login`. *403* means that a right is gone:
-  `terraform -chdir=infra plan` shows which. *Has other nights than*, and what else is different when a
-  night has to be deleted in a bucket, is in [google-cloud.md](google-cloud.md#good-to-know).
+  *Reauthentication* mean `gcloud auth application-default login`. *403* means that a right is gone, and
+  `terraform -chdir=infra plan` shows which, or that it is only minutes old. *Has other nights than*, and what
+  else is different when a night has to be deleted in a bucket, is in
+  [google-cloud.md](google-cloud.md#good-to-know).
 - **Fix** it and run `axd night`. Dagster has tried three times by itself, over eight minutes.
 - **If it takes longer than the retention**, the next landing reads the tables whole and says so
   in the manifest. That is slower and just as right, except that deletions carry the date of that
@@ -302,12 +303,12 @@ that is not in the list.
   room for the new tables beside the old ones. *Not a valid DuckDB database file* means that the file is
   damaged: delete it. After a power cut there is no log and nothing to look for.
 - **If the message names BigQuery**, the tables of the last build are still there. *Default credentials* and
-  *Reauthentication* mean `gcloud auth application-default login`. *403* means that a right is gone:
-  `terraform -chdir=infra plan` shows which. *A build would read up to* means that the queries would cost
-  more than `AXD_BIGQUERY_MAX_GB` allows, and none was run: raise it if the chain has grown, and look for the
-  model that was changed last if it has not. *QueryUsagePerDay* means that all queries of this day together
-  have read what Terraform allows. That ends at ten in the morning in Kyiv, midnight in California. *Built
-  from another data folder* is in [bigquery.md](bigquery.md#good-to-know).
+  *Reauthentication* mean `gcloud auth application-default login`. *403* means that a right is gone, and
+  `terraform -chdir=infra plan` shows which, or that it is only minutes old. *A build would read up to* means
+  that the queries would cost more than `AXD_BIGQUERY_MAX_GB` allows, and none was run: raise it if the chain
+  has grown, and look for the model that was changed last if it has not. *QueryUsagePerDay* means that all
+  queries of this day together have read what Terraform allows. That ends at ten in the morning in Kyiv,
+  midnight in California. *Built from another data folder* is in [bigquery.md](bigquery.md#good-to-know).
 - **Fix** the cause and run `axd night`. `data/warehouse.duckdb` may be deleted at any time, because it
   is made from the lake.
 

@@ -53,12 +53,14 @@ the network: five million for the chain of `make demo`.
 | Every model and every check compiles to BigQuery's SQL | in every run of the tests, without a connection |
 | Google's own library: files go in whole or not at all, queries are priced, rows come out as they went in | in CI, against a stand-in |
 | A night after a week with seven kinds of trouble: the same checks fail as in DuckDB, the same four incidents open, and every row of every table is the same | in CI, against the stand-in, with 3 stores and 9 items |
-| BigQuery itself | not yet |
+| The same queries on [the engine that Google publishes](https://github.com/google/googlesql) for its SQL: every row of every table is the same as in DuckDB, every check finds the same, and the unit tests pass | by hand, for 0.2.0a4: 24 chains, most of them in some trouble, with 1.3 million rows |
+| BigQuery itself | on 28 December 2026 the accounts, their rights and the daily limit. It refused the first file of the first night, because of a setting that the stand-in had asked for. That is mended in 0.2.0a4. Still to come: a night there, and one over the tables of the night before |
 
 The stand-in is [an emulator](https://github.com/goccy/bigquery-emulator) that reads SQL with the parser
 Google publishes and works it out in SQLite. It cannot load Parquet, knows no price and cannot negate a
 column, so [a server of our own](../tests/bigquery_stand_in.py) in front of it does what Google's
-documentation says. Neither can show how long a query takes, or what BigQuery refuses only when it plans one.
+documentation says. It cannot replace a table that is there either, so its nights begin with empty datasets.
+Neither can show how long a query takes, or what BigQuery refuses only when it plans one.
 The tests look for three such things in every query: an outer join with nothing that is equal on both sides, a
 join that asks a third table for its condition, and CTEs that build on each other until one query reads tables
 a hundred times. And `make check-cloud` asks BigQuery itself: a dry run of every query, on tables without rows.
@@ -67,10 +69,12 @@ a hundred times. And `make check-cloud` asks BigQuery itself: a dry run of every
 
 Nothing. Dates, weeks, time zones, series of days and the layout of the daily tables are written differently
 for the two, and all of it is in [`dialect.sql`](../warehouse/macros/dialect.sql). The models call its macros.
-Two rules keep their numbers the same:
+Three rules keep their rows the same:
 
 - **Rounding is written out**, and not left to the type of a column. The two round an exact half differently
   otherwise.
+- **A code loses the spaces after it, and nothing else.** That is how AX compares codes. Told only to trim,
+  BigQuery takes off tabs and line breaks too, and DuckDB leaves them.
 - **An amount that is divided is rounded in whole kopecks.** DuckDB divides in binary fractions. There half a
   kopeck is exact as 0.5 and not as 0.005, and of 3.5 million made-up amounts one in twenty-five came out a
   kopeck off.

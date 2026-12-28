@@ -34,7 +34,7 @@ The project needs a billing account all the same.
 | A computer that is lost, and another that goes on in its place | `make drill-cloud` in CI, against the same stand-in |
 | The Terraform | `terraform test`, with a mock in place of Google |
 | Cloud Storage itself | on 28 December 2026, from an empty project: `terraform apply` and then a plan with nothing left to change, the tests, the drill, and `make demo` with its lake there |
-| BigQuery | [against a stand-in](bigquery.md#what-has-been-tried), and not yet against Google's own |
+| BigQuery | what Terraform makes there, on 28 December 2026. A night [with a stand-in](bigquery.md#what-has-been-tried), and not yet with Google's own |
 
 ## Setting it up
 
@@ -134,8 +134,8 @@ This shows what it is about to make, `Plan: 31 to add`, and waits for a `yes`:
 terraform -chdir=infra apply
 ```
 
-*Google does not enforce the daily limit yet* at the end is a warning. It takes some minutes, and then
-`terraform -chdir=infra plan` has nothing to say.
+If *Google does not enforce the daily limit yet* stands at the end, it is a warning. It can take some minutes,
+and then `terraform -chdir=infra plan` has nothing to say.
 
 ### 4. Does it keep its promises
 
