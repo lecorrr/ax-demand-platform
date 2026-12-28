@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0a2 (2026-12-28)
+
+- The lake has met Google's own Cloud Storage: from an empty project, with the tests, the drill and the demo.
+- The guide says what that first run has shown. Terraform asks for its notes in the name of the project that
+  gcloud was last used with, and a billing account that nobody has linked shows only at the first bucket.
+- Parquet files keep the pages they had, of version 1, which every reader knows. pyarrow 27 would have
+  changed them without a word.
+- pyarrow 27 and MLflow 3.19. The new MLflow moves the record of runs in `data/mlflow` over to its own
+  schema when it first opens it. 0.2.0a1 and older cannot read it after that.
+
 ## 0.2.0a1 (2026-12-27)
 
 The first part of the way to Google Cloud. Without `AXD_LAKE` the lake stays on this disk, as it was.
