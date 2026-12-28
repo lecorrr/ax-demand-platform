@@ -43,6 +43,11 @@ class Warehouse:
     memory_limit: str = "4GB"
 
     @property
+    def name(self) -> str:
+        """Which tables these are, for the incident book and for a person."""
+        return self.database.name
+
+    @property
     def database(self) -> Path:
         return self.data_dir / "warehouse.duckdb"
 

@@ -70,7 +70,7 @@ class Platform:
         self.warehouse = Warehouse(
             settings.dbt_dir, data, settings.days_before_first_snapshot, settings.memory_limit
         )
-        self.incidents = Incidents(data / "incidents.db")
+        self.incidents = Incidents(data / "incidents.db", self.warehouse.name)
         self.registry = ModelRegistry(settings.mlflow_tracking_uri, data / "mlflow")
         self.catalogue = CatalogueFiles(
             contract=settings.dbt_dir / "contracts" / "forecast_dataset.json",

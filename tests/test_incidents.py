@@ -6,13 +6,14 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import replace
 from datetime import date, timedelta
+from importlib.resources import files
 from pathlib import Path
 
 import pytest
 from support import Chain
 
 from axdemand.errors import DatasetError, LandingError, QualityError
-from axdemand.quality import Event, Incidents
+from axdemand.quality import MIGRATIONS, Event, Incidents
 from axdemand.quality.steps import BUILD, FORECAST, TRAIN
 from axdemand.warehouse import Finding
 
@@ -33,7 +34,7 @@ PASSED = replace(FAILED, passed=True, failures=0, message="", sample=[])
 
 @pytest.fixture
 def book(tmp_path: Path) -> Incidents:
-    return Incidents(tmp_path / "data" / "incidents.db")
+    return Incidents(tmp_path / "data" / "incidents.db", "warehouse.duckdb")
 
 
 def nights(count: int) -> list[date]:
@@ -174,6 +175,29 @@ def test_a_file_that_newer_code_wrote_is_left_alone(book: Incidents, tmp_path: P
 
 
 # What blocks -----------------------------------------------------------------------------------
+
+
+def test_a_build_says_nothing_of_the_tables_in_another_place(tmp_path: Path) -> None:
+    """A folder can go over from DuckDB to BigQuery, and back to a file that is weeks old."""
+    file = tmp_path / "incidents.db"
+    here, there = Incidents(file, "warehouse.duckdb"), Incidents(file, "chain.axdemand in BigQuery")
+    here.end_build(MONDAY)
+    assert (here.built_on, there.built_on) == (MONDAY, None)
+    there.begin_build()
+    there.end_build(MONDAY)
+    assert (here.built_on, there.built_on) == (None, MONDAY)
+
+
+def test_a_book_from_before_bigquery_is_about_the_tables_in_duckdb(tmp_path: Path) -> None:
+    file = tmp_path / "incidents.db"
+    with closing(sqlite3.connect(file)) as connection:
+        for number, name in enumerate(MIGRATIONS[:2], start=1):
+            sql = files("axdemand.quality").joinpath(name).read_text("utf-8")
+            connection.executescript(f"{sql}; pragma user_version = {number}")
+        connection.execute("insert into finished_build values (1, '2026-03-02')")
+        connection.commit()
+    assert Incidents(file, "warehouse.duckdb").built_on == MONDAY
+    assert Incidents(file, "chain.axdemand in BigQuery").built_on is None
 
 
 def test_a_book_that_was_begun_anew_lets_nothing_be_published(chain: Chain) -> None:

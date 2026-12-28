@@ -264,7 +264,7 @@ def results(chain: Chain, **statuses: str) -> dict[str, object]:
 
 
 def test_a_model_that_builds_again_ends_the_incident_about_it(built: Chain, tmp_path: Path) -> None:
-    book = Incidents(tmp_path / "incidents.db")
+    book = Incidents(tmp_path / "incidents.db", "warehouse.duckdb")
     broken = findings(built.platform.warehouse, results(built, fct_stock_daily="error"))
     (incident,) = book.record(EARLIER_NIGHT, broken)
     assert (incident.check, incident.is_critical) == ("fct_stock_daily is built", True)

@@ -19,7 +19,7 @@ from pathlib import Path
 from axdemand.errors import QualityError
 from axdemand.warehouse import Finding
 
-MIGRATIONS = ("0001_incidents.sql", "0002_finished_build.sql")
+MIGRATIONS = ("0001_incidents.sql", "0002_finished_build.sql", "0003_place_of_the_build.sql")
 PIPELINE = "pipeline"
 RETURN_WINDOW = timedelta(days=14)
 LOCK_TIMEOUT_S = 10.0
@@ -59,10 +59,11 @@ class Incident:
 
 
 class Incidents:
-    """The incident book, a SQLite file."""
+    """The incident book, a SQLite file, about the tables of one warehouse."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, place: str) -> None:
         self._path = path
+        self._place = place
 
     @contextmanager
     def _change(self) -> Iterator[sqlite3.Connection]:
@@ -90,7 +91,9 @@ class Incidents:
     def built_on(self) -> date | None:
         """The night all tables are of, or None while they may be of two."""
         with self._change() as connection:
-            row = connection.execute("select night from finished_build").fetchone()
+            row = connection.execute(
+                "select night from finished_build where place = ?", (self._place,)
+            ).fetchone()
         return date.fromisoformat(row["night"]) if row else None
 
     def begin_build(self) -> None:
@@ -102,8 +105,8 @@ class Incidents:
         """Every table is of this night, and what every check found is in here."""
         with self._change() as connection:
             connection.execute(
-                "insert or replace into finished_build (only_one, night) values (1, ?)",
-                (night.isoformat(),),
+                "insert or replace into finished_build (only_one, night, place) values (1, ?, ?)",
+                (night.isoformat(), self._place),
             )
 
     # The incidents ------------------------------------------------------------------------------
