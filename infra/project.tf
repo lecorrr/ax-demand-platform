@@ -3,7 +3,9 @@ data "google_project" "this" {}
 resource "google_project_service" "used" {
   # docs/google-cloud.md enables the same ones before the first plan. tests/test_docs.py compares them.
   for_each = toset([
+    "bigquery.googleapis.com",
     "billingbudgets.googleapis.com",
+    "cloudquotas.googleapis.com",
     "cloudresourcemanager.googleapis.com",
     "iam.googleapis.com",
     "iamcredentials.googleapis.com",

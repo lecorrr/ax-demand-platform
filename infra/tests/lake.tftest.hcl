@@ -1,15 +1,13 @@
-# What has to stay true of the lake, checked without Google: the provider is a mock.
+# What has to stay true of the lake, checked without Google: the provider is a mock, so nothing is made
+# where a run applies.
 
 mock_provider "google" {
-  mock_data "google_project" {
-    defaults = {
-      number = "123456789012"
-    }
-  }
+  source = "./tests/google"
 }
 
 mock_provider "google" {
-  alias = "billing"
+  alias  = "billing"
+  source = "./tests/google"
 }
 
 variables {
@@ -20,8 +18,6 @@ variables {
 }
 
 run "a_landed_night_stays" {
-  command = plan
-
   assert {
     condition     = google_storage_bucket.lake.force_destroy == false
     error_message = "terraform destroy would delete the nights without being told so first."
@@ -52,8 +48,6 @@ run "a_landed_night_stays" {
 }
 
 run "nobody_outside_gets_in" {
-  command = plan
-
   assert {
     condition = (
       google_storage_bucket.lake.public_access_prevention == "enforced"
@@ -69,8 +63,6 @@ run "nobody_outside_gets_in" {
 }
 
 run "the_operator_need_not_own_the_project" {
-  command = plan
-
   assert {
     condition = (
       google_project_iam_member.operator_asks_in_this_project.member == "user:you@example.com"
@@ -81,8 +73,6 @@ run "the_operator_need_not_own_the_project" {
 }
 
 run "deleting_the_lake_takes_a_decision" {
-  command = plan
-
   variables {
     allow_destroy = true
   }

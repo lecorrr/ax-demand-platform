@@ -82,7 +82,7 @@ gcloud billing projects link "$PROJECT" --billing-account="$BILLING"
 ```
 
 ```bash
-gcloud services enable --project="$PROJECT" billingbudgets.googleapis.com cloudresourcemanager.googleapis.com iam.googleapis.com iamcredentials.googleapis.com serviceusage.googleapis.com storage.googleapis.com
+gcloud services enable --project="$PROJECT" bigquery.googleapis.com billingbudgets.googleapis.com cloudquotas.googleapis.com cloudresourcemanager.googleapis.com iam.googleapis.com iamcredentials.googleapis.com serviceusage.googleapis.com storage.googleapis.com
 ```
 
 ### 2. A place for Terraform's notes

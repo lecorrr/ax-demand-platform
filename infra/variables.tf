@@ -29,7 +29,7 @@ variable "budget_amount" {
 }
 
 variable "operator" {
-  description = "The Google account of whoever runs axd on their own computer, and so may act as the landing account."
+  description = "The Google account of whoever runs axd on their own computer, and so may act as the two service accounts."
   type        = string
 
   validation {
@@ -39,13 +39,24 @@ variable "operator" {
 }
 
 variable "region" {
-  description = "Where the lake is. Cloud Storage has its free tier in these three regions only."
+  description = "Where the lake and the tables are. Cloud Storage has its free tier in these three regions only."
   type        = string
   default     = "us-central1"
 
   validation {
     condition     = contains(["us-central1", "us-east1", "us-west1"], var.region)
     error_message = "The free tier of Cloud Storage is in us-central1, us-east1 and us-west1."
+  }
+}
+
+variable "query_gb_a_day" {
+  description = "What all queries of a day may read in BigQuery, in GB. The first 1,100 of a month are free."
+  type        = number
+  default     = 50
+
+  validation {
+    condition     = var.query_gb_a_day >= 1 && var.query_gb_a_day <= 1000
+    error_message = "A day may read 1 to 1000 GB. A build of the demo reads 3."
   }
 }
 
