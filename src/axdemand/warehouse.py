@@ -33,6 +33,7 @@ ROOM_FOR_LOGS = 100 * 2**20
 # on it, and the warehouse is left with tables of two different nights.
 MAKE_TABLES = ("build", "--exclude-resource-type", "test")
 CHECK_TABLES = ("test", "--exclude-resource-type", "unit_test")
+ONLY_TABLES = (*MAKE_TABLES, "--exclude-resource-type", "unit_test")
 
 
 @dataclass(frozen=True)

@@ -28,6 +28,8 @@ Command = Callable[[Platform, Arguments], int]
 
 # What a shell reports of a program that nobody listens to any more.
 CLOSED_PIPE = 141
+# Of the rows that two warehouses do not share.
+ROWS_SHOWN = 3
 # Whoever reads the warehouse does not wait for a whole build.
 READER_WAITS_S = 10
 
@@ -214,6 +216,24 @@ def verify(platform: Platform, _: Arguments) -> int:
     return 0
 
 
+def compare(platform: Platform, _: Arguments) -> int:
+    """Exit code 1 if any row of any table is in only one of them."""
+    tables, rows, different = 0, 0, 0
+    for found in platform.compare():
+        tables, rows = tables + 1, rows + found.rows
+        if not found.is_same:
+            different += 1
+            print(
+                f"{found.table}: {len(found.only_here):,} rows are only in DuckDB and"
+                f" {len(found.only_there):,} only in BigQuery"
+            )
+            for where, some in (("DuckDB", found.only_here), ("BigQuery", found.only_there)):
+                for row in some[:ROWS_SHOWN]:
+                    print(f"  only in {where}: {', '.join(map(str, row))}")
+    print(f"{tables - different} of {tables} tables have the same rows, {rows:,} in DuckDB's")
+    return 1 if different else 0
+
+
 def explain(platform: Platform, arguments: Arguments) -> int:
     from axdemand.explain import explain_day
 
@@ -339,6 +359,7 @@ def _parser() -> argparse.ArgumentParser:
         "--check", action="store_true", help="fail when a part is late or an incident is critical"
     )
     _add(commands, "verify", verify, "read every landed and published file again")
+    _add(commands, "compare", compare, "build in DuckDB too, and compare every row with BigQuery's")
     one = _add(commands, "explain", explain, "what makes up one day of one item in one store")
     one.add_argument("location")
     one.add_argument("item")

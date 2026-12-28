@@ -21,9 +21,11 @@ from axdemand import cli, orchestration
 from axdemand.bigquery import GoogleBigQuery
 from axdemand.bucket import GoogleBucket
 from axdemand.cloud_warehouse import Cost
+from axdemand.compare import Comparison
 from axdemand.contracts import COMPANY
 from axdemand.errors import BigQueryError
 from axdemand.lake import Lake
+from axdemand.platform import Platform
 from axdemand.sources.ax import SqlServerAx, SqlServerDatabase
 from axdemand.warehouse import Finding
 
@@ -290,6 +292,38 @@ def test_what_a_night_in_bigquery_was_billed_is_said(
     assert code == 1
     assert re.search(r"^warehouse built +unknown: no answer$", said, re.MULTILINE)
     assert re.search(r"^AX landed +2026-03-30$", said, re.MULTILINE)
+
+
+def test_two_warehouses_are_compared_row_by_row(
+    axd: Axd, built: Chain, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, in_bigquery: None
+) -> None:
+    built.copy_to(tmp_path / "data")
+    code, said = axd("compare")
+    assert code == 1
+    assert "not built of the last landed night, 2026-03-30: run `axd night` first" in said
+    days = [("S001", day, 1.5) for day in range(4)]
+    same = Comparison("dim_item", 1200, [], [])
+    monkeypatch.setattr(Platform, "compare", lambda _: iter([same]))
+    assert axd("compare") == (0, "1 of 1 tables have the same rows, 1,200 in DuckDB's\n")
+    different = Comparison("fct_stock_daily", 1000, days, days[:1])
+    monkeypatch.setattr(Platform, "compare", lambda _: iter([same, different]))
+    code, said = axd("compare")
+    assert code == 1
+    assert said.splitlines() == [
+        "fct_stock_daily: 4 rows are only in DuckDB and 1 only in BigQuery",
+        "  only in DuckDB: S001, 0, 1.5",
+        "  only in DuckDB: S001, 1, 1.5",
+        "  only in DuckDB: S001, 2, 1.5",
+        "  only in BigQuery: S001, 0, 1.5",
+        "1 of 2 tables have the same rows, 2,200 in DuckDB's",
+    ]
+
+
+def test_duckdb_is_not_compared_with_itself(axd: Axd, chain: Chain) -> None:
+    assert axd("compare") == (
+        1,
+        "axd: AXD_WAREHOUSE is duckdb, so there is nothing to compare it with\n",
+    )
 
 
 def test_status_says_what_it_can_when_a_part_is_broken(

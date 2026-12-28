@@ -20,6 +20,7 @@ from axdemand.bucket import GoogleBucket
 from axdemand.catalogue import CatalogueFiles, DatasetContract
 from axdemand.cloud_lake import CloudLake
 from axdemand.cloud_warehouse import GB, CloudWarehouse
+from axdemand.compare import Comparison, compare
 from axdemand.config import PROJECT_ROOT, Settings
 from axdemand.contracts import ax_tables
 from axdemand.datasets import (
@@ -31,11 +32,13 @@ from axdemand.datasets import (
     publish_forecast_dataset,
 )
 from axdemand.errors import (
+    ConfigError,
     DatasetError,
     LandingError,
     QualityError,
     SimulationError,
     SourceError,
+    WarehouseError,
     WrongNight,
 )
 from axdemand.folders import folder_lock
@@ -52,7 +55,7 @@ from axdemand.simulator.sqlserver import AxStandIn
 from axdemand.simulator.world import SimulatedClock, World
 from axdemand.sources.ax import AxSource, SqlServerAx, SqlServerDatabase
 from axdemand.sources.carrier import CarrierClient
-from axdemand.warehouse import Finding, Warehouse, findings
+from axdemand.warehouse import ONLY_TABLES, Finding, Warehouse, findings
 
 FORECAST_VERSION = 1
 TRAINING_TIMEOUT_S = 3600
@@ -219,6 +222,23 @@ class Platform:
                 self.registry.champion(),
                 Provenance(self.clock.now(), {"code": self.code}),
             )
+
+    def compare(self) -> Iterator[Comparison]:
+        """Build the same nights in DuckDB too, and set its tables beside those in BigQuery."""
+        if self.settings.warehouse == "duckdb":
+            raise ConfigError("AXD_WAREHOUSE is duckdb, so there is nothing to compare it with")
+        with self.warehouse.lock(), self.lake.lock():
+            night = self.last_landed()
+            if self.incidents.built_on != night:
+                raise WarehouseError(
+                    f"what is in BigQuery was not built of the last landed night, {night}:"
+                    " run `axd night` first"
+                )
+            self.check_lake()
+            here = _in_duckdb(self.settings)
+            here.prepare()
+            here.dbt(*ONLY_TABLES)
+            yield from compare(here, self.warehouse)
 
     # What is published ------------------------------------------------------------------------
 

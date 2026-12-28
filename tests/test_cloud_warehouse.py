@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
+import pyarrow.compute as pc
 import pytest
 from bigquery_stand_in import PROJECT, StandIn
 from everyday import add_everyday_rows
@@ -31,6 +32,7 @@ from axdemand.bigquery import BigQuery
 from axdemand.bucket import GoogleBucket
 from axdemand.cloud_lake import CloudLake
 from axdemand.cloud_warehouse import GB, CloudWarehouse
+from axdemand.compare import compare
 from axdemand.contracts import ax_tables
 from axdemand.datasets import Provenance, publish_forecast_dataset
 from axdemand.errors import WarehouseError
@@ -308,6 +310,33 @@ def test_no_more_is_fetched_than_was_asked_for(
     assert len(there.first_rows(quoted, 2)) == 2
 
 
+def test_a_row_that_only_one_of_them_has_is_found(
+    made: tuple[Chain, MemoryBigQuery], in_bigquery: InBigQuery
+) -> None:
+    chain, bigquery = made
+    here, there = chain.platform.warehouse, in_bigquery(chain, bigquery)
+    found = list(compare(here, there))
+    assert all(table.is_same for table in found)
+    assert {table.table for table in found} == {
+        node["name"] for node in here.manifest["nodes"].values() if node["resource_type"] == "model"
+    }
+    name = f"{DATASET}.fct_stock_daily"
+    days = bigquery.tables[name]
+    changed = pc.add(days["closing_units"], pa.array([1] + [0] * (len(days) - 1)))
+    where = days.schema.get_field_index("closing_units")
+    bigquery.tables[name] = days.set_column(where, "closing_units", changed)
+    weeks = bigquery.tables[f"{DATASET}.calendar_weeks"]
+    bigquery.tables[f"{DATASET}.calendar_weeks"] = pa.concat_tables([weeks, weeks])
+    different = {table.table: table for table in compare(here, there) if not table.is_same}
+    assert different.keys() == {"calendar_weeks", "fct_stock_daily"}
+    assert len(different["fct_stock_daily"].only_here) == 1
+    assert len(different["fct_stock_daily"].only_there) == 1
+    assert len(different["calendar_weeks"].only_there) == len(weeks)
+    bigquery.tables[f"{DATASET}.calendar_weeks"] = weeks.drop_columns(["week_start"])
+    with pytest.raises(WarehouseError, match=r"^calendar_weeks has the columns "):
+        list(compare(here, there))
+
+
 # A whole night ---------------------------------------------------------------------------------
 
 
@@ -327,7 +356,7 @@ def stand_in(
 
 
 @pytest.mark.bigquery
-def test_a_night_in_bigquery_finds_the_same_trouble(
+def test_a_night_in_bigquery_makes_the_same_rows_and_finds_the_same_trouble(
     stand_in: StandIn,
     storage_stand_in: GoogleBucket,
     tmp_path: Path,
@@ -356,3 +385,6 @@ def test_a_night_in_bigquery_finds_the_same_trouble(
         name: (trouble.message, trouble.is_critical, trouble.failures)
         for name, trouble in here.open_incidents().items()
     }
+    compared = list(there.platform.compare())
+    assert [table.table for table in compared if not table.is_same] == []
+    assert all(table.rows for table in compared), "a table without rows would show nothing"
