@@ -12,7 +12,7 @@ from support import Chain
 from axdemand import orchestration
 from axdemand import play as playing
 from axdemand.contracts import ax_tables
-from axdemand.errors import BucketError, LandingError, SourceError
+from axdemand.errors import BigQueryError, BucketError, LandingError, SourceError
 from axdemand.nights import KYIV, ONE_DAY
 from axdemand.orchestration import (
     TRY_AGAIN,
@@ -131,7 +131,8 @@ def test_only_a_service_that_does_not_answer_is_asked_again(
     platform = Chain.at(tmp_path, **REAL).platform
     job = build_definitions(platform).resolve_job_def("nightly")
     steps = {"ax": "land_ax", "carrier__shipments": "land_carrier", "warehouse": "check_lake"}
-    for error, times in ((SourceError, 3), (BucketError, 3), (LandingError, 1)):
+    answered = ((SourceError, 3), (BucketError, 3), (BigQueryError, 3), (LandingError, 1))
+    for error, times in answered:
         for step, method in steps.items():
             answers = Mock(side_effect=error("no answer"))
             monkeypatch.setattr(platform, method, answers)

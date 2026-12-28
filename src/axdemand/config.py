@@ -14,13 +14,13 @@ from axdemand.errors import ConfigError
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 ENV_FILE = PROJECT_ROOT / ".env"
 PREFIX = "AXD_"
-# Read by warehouse/profiles.yml when dbt is run by hand, and by the tests.
+# Read by the tests.
 READ_ELSEWHERE = {
-    "AXD_WAREHOUSE", "AXD_BIGQUERY_PROJECT", "AXD_BIGQUERY_DATASET", "AXD_BIGQUERY_LOCATION",
     "AXD_TEST_SQLSERVER", "AXD_TEST_SQLSERVER_PASSWORD", "AXD_TEST_BIGQUERY", "AXD_TEST_MLFLOW",
     "AXD_TEST_STORAGE", "AXD_TEST_LAKE", "AXD_TEST_LAKE_ACCOUNT", "AXD_TEST_DATASET",
     "AXD_TEST_DATASET_ACCOUNT",
 }  # fmt: skip
+SERVICE_ACCOUNT = r"^([a-z0-9-]+@[a-z0-9.-]+\.gserviceaccount\.com)?$"
 
 
 class Settings(BaseSettings):
@@ -38,9 +38,19 @@ class Settings(BaseSettings):
         default="", pattern=r"^(gs://[a-z0-9][a-z0-9._-]{1,220}[a-z0-9](/[\w.=-]+)*/?)?$"
     )
     # The service account to land as. Empty: whoever is signed in on this machine.
-    lake_account: str = Field(
-        default="", pattern=r"^([a-z0-9-]+@[a-z0-9.-]+\.gserviceaccount\.com)?$"
-    )
+    lake_account: str = Field(default="", pattern=SERVICE_ACCOUNT)
+
+    # Where the tables of the models are: in a DuckDB file in the data folder, or in BigQuery.
+    warehouse: Literal["duckdb", "bigquery"] = "duckdb"
+    bigquery_project: str = Field(default="", pattern=r"^([a-z][a-z0-9-]{4,28}[a-z0-9])?$")
+    # What the names of its datasets begin with.
+    bigquery_dataset: str = Field(default="axdemand", pattern=r"^[A-Za-z0-9_]{1,1000}$")
+    # Where the bucket is.
+    bigquery_location: str = Field(default="us-central1", pattern=r"^[A-Za-z0-9-]+$")
+    # The service account to build as. Empty: whoever is signed in on this machine.
+    bigquery_account: str = Field(default="", pattern=SERVICE_ACCOUNT)
+    # What a query may be billed for, in GB (10^9 bytes).
+    bigquery_max_gb: int = Field(default=10, ge=1)
 
     # Where AX is: `replay` is the invented chain without a database, `sqlserver` a real one.
     ax: Literal["replay", "sqlserver"] = "replay"
@@ -83,6 +93,11 @@ class Settings(BaseSettings):
     def _is_consistent(self) -> Self:
         if self.lake_account and not self.lake:
             raise ValueError("AXD_LAKE_ACCOUNT is for a bucket, and AXD_LAKE names none")
+        if self.warehouse == "bigquery" and not (self.lake and self.bigquery_project):
+            raise ValueError(
+                "AXD_WAREHOUSE=bigquery needs AXD_BIGQUERY_PROJECT, and AXD_LAKE in a bucket: that"
+                " is where BigQuery takes the nights from"
+            )
         if self.ax == "sqlserver" and not self.ax_password.get_secret_value():
             raise ValueError("AXD_AX=sqlserver needs AXD_AX_PASSWORD")
         if self.ax == "replay" and self.clock == "system":
@@ -102,11 +117,6 @@ def load_settings(env_file: Path = ENV_FILE) -> Settings:
     unknown = sorted(name for name in given if name.startswith(PREFIX) and name not in known)
     if unknown:
         raise ConfigError(f"no such setting: {', '.join(unknown)}. See .env.example")
-    if given.get("AXD_WAREHOUSE", "duckdb") != "duckdb":
-        raise ConfigError(
-            "AXD_WAREHOUSE is for dbt when it is run by hand, and `axd` builds in DuckDB: unset it."
-            " See docs/bigquery.md"
-        )
     try:
         return Settings(_env_file=env_file)
     except ValidationError as error:

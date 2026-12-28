@@ -20,7 +20,11 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import pytest
+from bigquery_stand_in import PROJECT
 
+from axdemand.bigquery import BigQuery
+from axdemand.cloud_lake import CloudLake
+from axdemand.cloud_warehouse import CloudWarehouse
 from axdemand.config import PROJECT_ROOT, Settings
 from axdemand.errors import BigQueryError, BucketError, NameTaken, WarehouseError
 from axdemand.platform import Platform
@@ -47,10 +51,10 @@ class Chain:
         usual = {"days_before_first_snapshot": HISTORY_DAYS, "model_threads": 1}
         return cls(Platform(Settings(data_dir=folder, **{**usual, **settings})))
 
-    def copy_to(self, folder: Path) -> "Chain":
+    def copy_to(self, folder: Path, **settings: Any) -> "Chain":
         """The same chain at the same moment, free to go another way."""
         shutil.copytree(self.platform.settings.data_dir, folder, dirs_exist_ok=True)
-        return Chain.at(folder)
+        return Chain.at(folder, **settings)
 
     def land(self) -> None:
         """Land the present night."""
@@ -232,6 +236,23 @@ class MemoryBigQuery:
             if name in found.column_names:
                 found = found.filter(pc.equal(found[name], value))
         return found.slice(0, limit)
+
+
+def cloud_warehouse(chain: Chain, bigquery: BigQuery, bucket: MemoryBucket) -> CloudWarehouse:
+    """The warehouse of a chain, with its tables in this BigQuery and its lake in this bucket."""
+    here = chain.platform.warehouse
+    return CloudWarehouse(
+        here.dbt_dir,
+        here.data_dir,
+        here.days_before_first_snapshot,
+        lake=CloudLake(chain.platform.lake.root, bucket),
+        bigquery=bigquery,
+        project=PROJECT,
+        dataset="axdemand",
+        location="us-central1",
+        account="",
+        max_gb=10,
+    )
 
 
 class InBetween:

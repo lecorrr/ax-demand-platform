@@ -21,7 +21,13 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from axdemand.config import load_settings
 from axdemand.contracts import ax_tables
-from axdemand.errors import BucketError, RecordsError, SourceError, WarehouseError
+from axdemand.errors import (
+    BigQueryError,
+    BucketError,
+    RecordsError,
+    SourceError,
+    WarehouseError,
+)
 from axdemand.folders import folder_lock
 from axdemand.nights import KYIV, LANDING_AT, ONE_DAY, is_week_start
 from axdemand.platform import ChecksFailed, Platform
@@ -133,7 +139,7 @@ def _only_silence_is_tried_again() -> Iterator[None]:
     """AX or Google may answer in two minutes. Any other error would only come again."""
     try:
         yield
-    except (SourceError, BucketError):
+    except (SourceError, BucketError, BigQueryError):
         raise
     except Exception as error:
         raise dg.Failure(str(error), allow_retries=False) from error

@@ -117,7 +117,7 @@ layers = [
     "orchestration",
     "platform",
     "simulator",
-    "ml | quality | landing | cloud_lake | explain",
+    "ml | quality | landing | cloud_lake | cloud_warehouse | explain",
     "datasets | lake",
     "catalogue | warehouse",
     "sources | bucket | bigquery",
@@ -131,8 +131,8 @@ type = "forbidden"
 source_modules = [
     "axdemand.simulator", "axdemand.ml", "axdemand.quality", "axdemand.landing", "axdemand.explain",
     "axdemand.datasets", "axdemand.lake", "axdemand.cloud_lake", "axdemand.catalogue",
-    "axdemand.warehouse", "axdemand.sources", "axdemand.bucket", "axdemand.bigquery",
-    "axdemand.google_account",
+    "axdemand.warehouse", "axdemand.cloud_warehouse", "axdemand.sources", "axdemand.bucket",
+    "axdemand.bigquery", "axdemand.google_account",
 ]
 forbidden_modules = ["axdemand.config", "pydantic_settings"]
 

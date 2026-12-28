@@ -1,4 +1,7 @@
-"""The warehouse: the dbt project, the DuckDB file it fills, and what a dbt run says of itself."""
+"""The warehouse: the dbt project, the DuckDB file it fills, and what a dbt run says of itself.
+
+With AXD_WAREHOUSE=bigquery its tables are in BigQuery: `cloud_warehouse.py`.
+"""
 
 import hashlib
 import json
@@ -13,7 +16,7 @@ from dataclasses import dataclass
 from functools import cached_property
 from importlib.metadata import version
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import duckdb
 
@@ -41,6 +44,9 @@ class Warehouse:
     days_before_first_snapshot: int = 364
     # What DuckDB may take of the machine. What needs more goes on in files beside the database.
     memory_limit: str = "4GB"
+
+    # The dbt command that describes the project.
+    describe: ClassVar[tuple[str, ...]] = ("parse",)
 
     @property
     def name(self) -> str:
@@ -94,9 +100,9 @@ class Warehouse:
             raise WarehouseError(f"dbt {arguments[0]} failed:\n{last_lines}\n{done.stderr}")
 
     @contextmanager
-    def lock(self) -> Iterator[None]:
-        """Be the only one who builds: DuckDB has one writer at a time. A second build waits."""
-        with folder_lock(self.target, wait_s=DBT_TIMEOUT_S):
+    def lock(self, wait_s: float = DBT_TIMEOUT_S) -> Iterator[None]:
+        """Let nobody build meanwhile, as long as this takes. A second build waits."""
+        with folder_lock(self.target, wait_s=wait_s):
             yield
 
     def prepare(self) -> None:
@@ -143,7 +149,7 @@ class Warehouse:
         self.target.mkdir(parents=True, exist_ok=True)
         # Beside it first, so that nobody who starts at the same time reads half of it.
         with tempfile.TemporaryDirectory(dir=self.target) as folder:
-            self.dbt("parse", "--target-path", folder)
+            self.dbt(*self.describe, "--target-path", folder)
             made = Path(folder, "manifest.json")
             found: dict[str, Any] = json.loads(made.read_bytes())
             flush(made)

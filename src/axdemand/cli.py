@@ -28,6 +28,8 @@ Command = Callable[[Platform, Arguments], int]
 
 # What a shell reports of a program that nobody listens to any more.
 CLOSED_PIPE = 141
+# Whoever reads the warehouse does not wait for a whole build.
+READER_WAITS_S = 10
 
 
 # The invented chain ----------------------------------------------------------------------------
@@ -107,8 +109,9 @@ def sim_carrier(platform: Platform, arguments: Arguments) -> int:
 def sim_judge(platform: Platform, _: Arguments) -> int:
     from axdemand.simulator.judge import judge
 
-    for line in judge(platform.warehouse, platform.world, platform.dataset):
-        print(line)
+    with platform.warehouse.lock(READER_WAITS_S):
+        for line in judge(platform.warehouse, platform.world, platform.dataset):
+            print(line)
     return 0
 
 
@@ -210,8 +213,10 @@ def verify(platform: Platform, _: Arguments) -> int:
 def explain(platform: Platform, arguments: Arguments) -> int:
     from axdemand.explain import explain_day
 
-    for line in explain_day(platform.warehouse, arguments.location, arguments.item, arguments.day):
-        print(line)
+    asked = (arguments.location, arguments.item, arguments.day)
+    with platform.warehouse.lock(READER_WAITS_S):
+        for line in explain_day(platform.warehouse, *asked):
+            print(line)
     return 0
 
 

@@ -87,7 +87,21 @@ def test_the_example_shows_the_settings_as_they_are_without_it(env_file: Path) -
             "AXD_LAKE_ACCOUNT is for a bucket, and AXD_LAKE names none",
         ),
         ({"AXD_AX_SERVR": "ax-sql"}, "no such setting: AXD_AX_SERVR. See .env.example"),
-        ({"AXD_WAREHOUSE": "bigquery"}, "`axd` builds in DuckDB: unset it. See docs/bigquery.md"),
+        ({"AXD_WAREHOUSE": "oracle"}, "AXD_WAREHOUSE: Input should be 'duckdb' or 'bigquery'"),
+        ({"AXD_WAREHOUSE": "bigquery"}, "AXD_WAREHOUSE=bigquery needs AXD_BIGQUERY_PROJECT, and"),
+        (
+            {"AXD_WAREHOUSE": "bigquery", "AXD_LAKE": "gs://chain-lake"},
+            "AXD_WAREHOUSE=bigquery needs AXD_BIGQUERY_PROJECT, and",
+        ),
+        (
+            {"AXD_WAREHOUSE": "bigquery", "AXD_BIGQUERY_PROJECT": "chain-lake"},
+            "and AXD_LAKE in a bucket: that is where BigQuery takes the nights from",
+        ),
+        ({"AXD_BIGQUERY_PROJECT": "Chain"}, "AXD_BIGQUERY_PROJECT: String should match pattern"),
+        ({"AXD_BIGQUERY_DATASET": "a-b"}, "AXD_BIGQUERY_DATASET: String should match pattern"),
+        ({"AXD_BIGQUERY_LOCATION": "E U"}, "AXD_BIGQUERY_LOCATION: String should match pattern"),
+        ({"AXD_BIGQUERY_ACCOUNT": "me@x.y"}, "AXD_BIGQUERY_ACCOUNT: String should match pattern"),
+        ({"AXD_BIGQUERY_MAX_GB": "0"}, "AXD_BIGQUERY_MAX_GB: Input should be greater than or"),
     ],
 )
 @pytest.mark.parametrize("from_file", [False, True])
@@ -115,6 +129,16 @@ def test_the_lake_may_be_in_a_bucket(lake: str, tmp_path: Path) -> None:
     platform = Platform(Settings(data_dir=tmp_path, lake=lake, lake_account=account))
     assert platform.lake.address == lake.rstrip("/")
     assert platform.lake.root == tmp_path / "lake", "and there is its copy"
+
+
+def test_the_warehouse_may_be_in_bigquery(tmp_path: Path) -> None:
+    here = Platform(Settings(data_dir=tmp_path)).warehouse
+    assert here.name == "warehouse.duckdb"
+    settings = Settings(data_dir=tmp_path, lake="gs://chain-lake", warehouse="bigquery",
+                        bigquery_project="chain-lake")  # fmt: skip
+    there = Platform(settings).warehouse
+    assert there.name == "chain-lake.axdemand in BigQuery"
+    assert there.target == here.target / "bigquery", "what dbt says of one is not said of the other"
 
 
 def test_every_wrong_setting_is_named_at_once(
@@ -149,5 +173,5 @@ def test_what_other_parts_read_is_no_mistake(
     env_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     for name in READ_ELSEWHERE:
-        monkeypatch.setenv(name, "duckdb" if name == "AXD_WAREHOUSE" else "value")
+        monkeypatch.setenv(name, "value")
     assert load_settings(env_file).ax == "replay"

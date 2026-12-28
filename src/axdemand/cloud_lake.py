@@ -87,6 +87,9 @@ class CloudLake(Lake):
             )
         super().clear()
 
+    def address_of(self, manifest: Manifest, table: str) -> str:
+        return f"{self.address}/{_name_of(manifest, table)}"
+
     # Between the bucket and a folder -----------------------------------------------------------
 
     def _log(self, source: str) -> dict[str, str]:
@@ -148,10 +151,14 @@ def _entry(source: str, number: int) -> str:
     return f"{source}/log/{number:05}.json"
 
 
+def _name_of(manifest: Manifest, table: str) -> str:
+    """The name a file has in the bucket."""
+    night = f"{manifest.source}/night={manifest.night.isoformat()}"
+    return f"{night}/{table}-{manifest.tables[table].sha256[:16]}.parquet"
+
+
 def _files(manifest: Manifest, folder: Path) -> dict[str, Path]:
     """The files of a night by the names they have in the bucket."""
-    night = f"{manifest.source}/night={manifest.night.isoformat()}"
     return {
-        f"{night}/{name}-{table.sha256[:16]}.parquet": folder / table.file
-        for name, table in manifest.tables.items()
+        _name_of(manifest, name): folder / table.file for name, table in manifest.tables.items()
     }

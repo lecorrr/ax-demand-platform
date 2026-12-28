@@ -1,6 +1,6 @@
 sources:
   - name: ax
-    schema: ax_raw
+    schema: "{{ target.schema }}_ax"
     description: >
       Dynamics AX 2012 R3 as landed each night. The columns and their types are in
       src/axdemand/contracts/ax.toml and are checked before a landing.
@@ -29,7 +29,7 @@ sources:
       - name: RETAILSALESTABLE
 
   - name: carrier
-    schema: carrier_raw
+    schema: "{{ target.schema }}_carrier"
     description: The carrier's shipments API as landed each night.
     config:
       external_location: "read_parquet('{{ env_var('AXD_DATA_DIR', '../data') }}/lake/carrier/night=*/{name}.parquet', hive_partitioning = false, union_by_name = true)"

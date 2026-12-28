@@ -1,179 +1,315 @@
-"""The dbt project on BigQuery: the same tables and the same findings as on DuckDB.
+"""The warehouse in BigQuery: every landed night goes in, and what comes out is what DuckDB makes.
 
-BigQuery itself is not at hand here, so the models run on its emulator, which reads SQL with
-Google's own parser. What that does and does not show is in docs/bigquery.md.
+The fast tests have a fake in place of BigQuery and put into it what DuckDB has made. One test does
+a whole night with the emulator, which reads SQL with Google's own parser. What that does and does
+not show is in docs/bigquery.md.
 """
 
-import json
-import os
-import subprocess
-import sys
-from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterator
+from dataclasses import replace
 from datetime import date
-from decimal import Decimal
-from graphlib import TopologicalSorter
 from pathlib import Path
 from typing import Any
 
-import duckdb
+import pyarrow as pa
 import pytest
-from emulator import PROJECT, Emulator
+from bigquery_stand_in import PROJECT, StandIn
 from everyday import add_everyday_rows
-from support import HISTORY_DAYS, SEED, Chain, project_file, service
+from support import (
+    EARLIER_NIGHT,
+    SEED,
+    Chain,
+    Killed,
+    KilledAfter,
+    MemoryBigQuery,
+    MemoryBucket,
+    cloud_warehouse,
+    service,
+)
 
+from axdemand.bigquery import BigQuery
+from axdemand.bucket import GoogleBucket
+from axdemand.cloud_lake import CloudLake
+from axdemand.cloud_warehouse import CloudWarehouse
 from axdemand.contracts import ax_tables
+from axdemand.datasets import Provenance, publish_forecast_dataset
 from axdemand.errors import WarehouseError
+from axdemand.explain import explain_day
+from axdemand.landing import land_ax, land_carrier
+from axdemand.orchestration import run_job
 from axdemand.simulator import world
 from axdemand.simulator.chain import Size
+from axdemand.simulator.judge import judge
 
+DATASET = f"{PROJECT}.axdemand"
+MARK = f"{DATASET}.built_from"
 # The emulator joins row by row, so the chain is as small as one can be.
 SMALLEST = Size(3, 9, date(2026, 1, 5), date(2026, 3, 2), date(2026, 3, 9))
 WEEK = (
     "late-correction", "unknown-code", "lost-changes", "inventory-close", "balance-drift",
     "double-posting", "archived-papers",
 )  # fmt: skip
-# A profile with a token asks nobody for credentials, and compiling does not use it.
-PROFILE = f"""
-axdemand:
-  target: bigquery
-  outputs:
-    bigquery:
-      type: bigquery
-      method: oauth-secrets
-      token: never-sent
-      project: {PROJECT}
-      dataset: axdemand
-      threads: 4
-"""
 
-Node = dict[str, Any]
+InBigQuery = Callable[[Chain, BigQuery], CloudWarehouse]
 
 
-def _compiled(folder: Path) -> dict[str, Node]:
-    """Every node of the project with its SQL for BigQuery. Nothing is asked of BigQuery."""
-    folder.mkdir()
-    (folder / "profiles.yml").write_text(PROFILE)
-    command = [
-        *(sys.executable, "-m", "dbt.cli.main", "compile", "--quiet"),
-        *("--no-populate-cache", "--no-introspect", "--profiles-dir", str(folder)),
-        *("--target-path", str(folder / "target"), "--log-path", str(folder / "logs")),
-        *("--vars", json.dumps({"days_before_first_snapshot": HISTORY_DAYS})),
-    ]
-    done = subprocess.run(  # noqa: S603
-        command,
-        cwd=project_file("warehouse"),
-        env={**os.environ, "AXD_DATA_DIR": str(folder)},
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=False,
-    )
-    assert done.returncode == 0, done.stdout + done.stderr
-    manifest = json.loads((folder / "target" / "manifest.json").read_text("utf-8"))
-    nodes: dict[str, Node] = manifest["nodes"]
-    return nodes
+@pytest.fixture
+def in_bigquery(described: dict[str, Any]) -> InBigQuery:
+    """The warehouse of a chain with its tables in this BigQuery."""
+
+    def make(chain: Chain, bigquery: BigQuery) -> CloudWarehouse:
+        warehouse = cloud_warehouse(chain, bigquery, MemoryBucket())
+        vars(warehouse)["manifest"] = described  # it takes seconds to make
+        return warehouse
+
+    return make
 
 
-def test_every_model_and_every_check_has_sql_for_bigquery(tmp_path: Path, built: Chain) -> None:
-    nodes = _compiled(tmp_path / "bigquery")
-    assert nodes.keys() == built.platform.warehouse.manifest["nodes"].keys()
-    for node in nodes.values():
+class Landed(MemoryBigQuery):
+    """BigQuery that finds the files of a chain where they were landed."""
+
+    def __init__(self, chain: Chain) -> None:
+        super().__init__(MemoryBucket())
+        self.find(chain)
+
+    def find(self, chain: Chain) -> None:
+        """Have what is in the lake of this chain now, and nothing else."""
+        self.bucket = MemoryBucket()
+        lake = CloudLake(chain.platform.lake.root, self.bucket)
+        for source in ("ax", "carrier"):
+            for night in lake.nights(source):
+                manifest = lake.manifest(source, night)
+                for name in manifest.tables:
+                    address = lake.address_of(manifest, name)
+                    self.bucket.create(address.partition("//lake/")[2], lake.file(manifest, name))
+
+
+@pytest.fixture
+def made(built: Chain, tmp_path: Path) -> tuple[Chain, MemoryBigQuery]:
+    """A chain after its last night, and BigQuery with the tables that DuckDB has made of it."""
+    chain = built.copy_to(tmp_path / "data")
+    bigquery = Landed(chain)
+    for node in chain.platform.warehouse.manifest["nodes"].values():
+        if node["resource_type"] in {"model", "seed"}:
+            with chain.platform.warehouse.read() as connection:
+                rows = connection.table(node["name"]).to_arrow_table()
+            bigquery.tables[f"{DATASET}.{node['name']}"] = _as_bigquery_has_it(rows)
+    return chain, bigquery
+
+
+def _as_bigquery_has_it(rows: pa.Table) -> pa.Table:
+    """It has one type for whole numbers, and two for decimals."""
+
+    def kind(found: pa.DataType) -> pa.DataType:
+        if pa.types.is_integer(found):
+            return pa.int64()
+        return pa.decimal128(38, 9) if pa.types.is_decimal(found) and found.scale <= 9 else found
+
+    return rows.cast(pa.schema([(field.name, kind(field.type)) for field in rows.schema]))
+
+
+# What dbt will ask -----------------------------------------------------------------------------
+
+
+def test_the_sql_of_every_query_is_known_before_it_runs(
+    described: dict[str, Any], built: Chain
+) -> None:
+    assert described["nodes"].keys() == built.platform.warehouse.manifest["nodes"].keys()
+    for node in described["nodes"].values():
         if node["resource_type"] != "seed":
             sql = node["compiled_code"]
+            assert "select" in sql, node["name"]
             assert "read_parquet" not in sql, node["name"]
             assert "timezone(" not in sql, node["name"]
 
 
-def _eventful_week(folder: Path) -> Chain:
-    """The smallest chain after its first week, with every trouble in it, built on DuckDB."""
-    world.build_world(folder / "sim", "smallest", SEED)
-    chain = Chain.at(folder)
-    add_everyday_rows(chain.platform.world)
+# The landed nights -----------------------------------------------------------------------------
+
+
+def test_every_landed_row_goes_in_and_a_night_later_too(
+    chain: Chain, in_bigquery: InBigQuery
+) -> None:
+    for _ in range(2):
+        chain.next_night()
+        bigquery = Landed(chain)
+        in_bigquery(chain, bigquery).prepare()
+        lake = chain.platform.lake
+        for table in [*ax_tables(), "landed_tables"]:
+            nights = [lake.manifest("ax", night) for night in lake.nights("ax")]
+            found = bigquery.tables[f"{PROJECT}.axdemand_ax.{table}"]
+            assert found.num_rows == sum(night.tables[table].rows for night in nights), table
+            assert set(found["_night"].to_pylist()) <= set(lake.nights("ax")), table
+        shipments = bigquery.tables[f"{PROJECT}.axdemand_carrier.shipments"]
+        assert set(shipments["_night"].to_pylist()) == set(lake.nights("carrier"))
+
+
+def test_a_column_that_came_later_is_empty_before(chain: Chain, in_bigquery: InBigQuery) -> None:
+    platform = chain.platform
+    tables = ax_tables()
+    items = tables["INVENTTABLE"]
+    fewer = tuple(column for column in items.columns if column.name != "NAMEALIAS")
+    assert len(fewer) == len(items.columns) - 1
+    before = [*(tables | {"INVENTTABLE": replace(items, columns=fewer)}).values()]
+    land_ax(platform.ax, before, platform.lake, platform.night, platform.clock)
+    land_carrier(platform.carrier, platform.lake, platform.night, platform.clock)
+    first = platform.night
+    chain.next_night()
+    bigquery = Landed(chain)
+    in_bigquery(chain, bigquery).prepare()
+    found = bigquery.tables[f"{PROJECT}.axdemand_ax.INVENTTABLE"].to_pylist()
+    assert {row["NAMEALIAS"] is None for row in found if row["_night"] == first} == {True}
+
+
+def test_a_table_that_was_never_landed_is_named(chain: Chain, in_bigquery: InBigQuery) -> None:
+    platform = chain.platform
+    some = [table for name, table in ax_tables().items() if name != "INVENTDIM"]
+    land_ax(platform.ax, some, platform.lake, platform.night, platform.clock)
+    land_carrier(platform.carrier, platform.lake, platform.night, platform.clock)
+    with pytest.raises(WarehouseError, match="INVENTDIM has not been landed yet"):
+        in_bigquery(chain, Landed(chain)).prepare()
+
+
+def test_a_row_that_is_lost_on_the_way_stops_the_build(
+    chain: Chain, in_bigquery: InBigQuery
+) -> None:
+    class Losing(Landed):
+        def load(self, table: str, *args: Any) -> int:
+            rows = super().load(table, *args)
+            return rows - 1 if table.endswith(".INVENTTRANS") else rows
+
     chain.land()
-    for fault in WEEK:
-        chain.next_night(fault)
-    chain.platform.warehouse.dbt("seed", "--quiet")
-    chain.platform.warehouse.dbt("run", "--quiet")
-    with pytest.raises(WarehouseError, match="ledger_codes_are_known"):
-        chain.platform.warehouse.dbt("test", "--quiet")
-    return chain
+    with pytest.raises(WarehouseError, match=r"BigQuery took \d+ rows of INVENTTRANS, and \d+"):
+        in_bigquery(chain, Losing(chain)).prepare()
 
 
-def _in_order(nodes: dict[str, Node], kind: str) -> Iterator[Node]:
-    """The nodes of a kind, each after everything it reads."""
-    parents = {name: node["depends_on"].get("nodes", ()) for name, node in nodes.items()}
-    for name in TopologicalSorter(parents).static_order():
-        if name in nodes and nodes[name]["resource_type"] == kind:
-            yield nodes[name]
+@pytest.mark.parametrize("calls", [1, 2, 12, 21])
+def test_a_load_that_was_cut_off_is_made_good_by_the_next(
+    chain: Chain, in_bigquery: InBigQuery, calls: int
+) -> None:
+    chain.land()
+    whole = Landed(chain)
+    in_bigquery(chain, whole).prepare()
+    chain.platform.settings.data_dir.joinpath("name-in-bigquery").unlink()
+    bigquery = Landed(chain)
+    with pytest.raises(Killed):
+        in_bigquery(chain, KilledAfter(bigquery, calls)).prepare()
+    in_bigquery(chain, bigquery).prepare()
+    assert bigquery.tables.keys() == whole.tables.keys()
+    assert all(bigquery.tables[name].equals(rows) for name, rows in whole.tables.items())
 
 
-def _load(emulator: Emulator, chain: Chain, warehouse: duckdb.DuckDBPyConnection) -> None:
-    """What was landed, and the seeds: all that the models read."""
-    lake = chain.platform.settings.data_dir / "lake"
-    landed = [("ax_raw", "ax", name) for name in ["landed_tables", *ax_tables()]]
-    for dataset, source, table in [*landed, ("carrier_raw", "carrier", "shipments")]:
-        files = str(lake / source / "night=*" / f"{table}.parquet")
-        rows = warehouse.read_parquet(files, union_by_name=True, hive_partitioning=False)
-        emulator.load(dataset, table, rows)
-    for seed in project_file("warehouse", "seeds").glob("*.csv"):
-        emulator.load("axdemand", seed.stem, warehouse.table(seed.stem))
+def test_the_tables_belong_to_one_data_folder(
+    chain: Chain, in_bigquery: InBigQuery, tmp_path: Path
+) -> None:
+    chain.land()
+    bigquery = Landed(chain)
+    here = in_bigquery(chain, bigquery)
+    assert not here.is_there()
+    here.prepare()
+    assert here.is_there()
+    there = chain.copy_to(tmp_path / "other")
+    (there.platform.settings.data_dir / "name-in-bigquery").unlink()
+    loaded = dict(bigquery.tables)
+    with pytest.raises(WarehouseError, match=f"beside {MARK} are built from another data folder"):
+        in_bigquery(there, bigquery).prepare()
+    assert all(rows is loaded[name] for name, rows in bigquery.tables.items()), "nothing was loaded"
+    # A new chain in the same folder takes the place of the old one there too.
+    chain.platform.reset()
+    chain.land()
+    bigquery.find(chain)
+    in_bigquery(chain, bigquery).prepare()
 
 
-def _agree(expected: duckdb.DuckDBPyRelation, found: Iterable[tuple[Any, ...]]) -> bool:
-    """Whether both engines have the same rows, in whatever order."""
-    kinds = [str(kind) for kind in expected.types]
+# What is read of it ----------------------------------------------------------------------------
 
-    def counted(rows: Iterable[tuple[Any, ...]]) -> Counter[tuple[object, ...]]:
-        return Counter(
-            tuple(_value(value, kind) for value, kind in zip(row, kinds, strict=True))
-            for row in rows
+
+def test_what_is_published_and_said_is_the_same_from_both(
+    made: tuple[Chain, MemoryBigQuery], in_bigquery: InBigQuery, tmp_path: Path
+) -> None:
+    chain, bigquery = made
+    platform = chain.platform
+    here, there = platform.warehouse, in_bigquery(chain, bigquery)
+    provenance = Provenance(platform.clock.now(), {})
+    published = [
+        publish_forecast_dataset(warehouse, platform.contract, tmp_path / name, provenance)
+        for name, warehouse in (("here", here), ("there", there))
+    ]
+    assert published[0] == published[1]
+    dataset = platform.dataset
+    assert list(judge(there, platform.world, dataset)) == list(judge(here, platform.world, dataset))
+    days = chain.rows(
+        f"""
+        select location_id, item_id, business_day
+        from fct_stock_daily
+        where business_day = date '{EARLIER_NIGHT}'
+        order by all
+        """
+    )
+    assert len(days) > 20
+    for location, item, day in days[::3]:
+        assert list(explain_day(there, location, item, day)) == list(
+            explain_day(here, location, item, day)
         )
 
-    return counted(expected.fetchall()) == counted(found)
+
+def test_no_more_is_fetched_than_was_asked_for(
+    made: tuple[Chain, MemoryBigQuery], in_bigquery: InBigQuery
+) -> None:
+    chain, bigquery = made
+    there = in_bigquery(chain, bigquery)
+    (item,) = chain.rows("select min(item_id) from dim_item")
+    with there.read("fct_stock_daily", "dim_location", only={"item_id": item[0]}) as connection:
+        assert connection.sql("select distinct item_id from fct_stock_daily").fetchall() == [item]
+        assert len(connection.table("dim_location")) == len(chain.rows("from dim_location"))
+    quoted = there.manifest["nodes"]["model.axdemand.fct_stock_daily"]["relation_name"]
+    assert len(there.first_rows(quoted, 2)) == 2
 
 
-def _value(value: Any, kind: str) -> object:
-    if value is None:
-        return None
-    if kind.startswith("DECIMAL") or kind in {"BIGINT", "INTEGER", "HUGEINT"}:
-        return Decimal(value).normalize()
-    if kind == "DOUBLE":
-        return round(float(value), 9)
-    return str(value).lower() if kind == "BOOLEAN" else str(value)
+# A whole night ---------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def stand_in(
+    storage_stand_in: GoogleBucket, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[StandIn]:
+    """BigQuery as `axd` and dbt reach it, with the bucket that it loads from."""
+    emulator = service("AXD_TEST_BIGQUERY", "the BigQuery emulator")
+    path = f"{storage_stand_in.address}/"
+    with StandIn(emulator, lambda uri: storage_stand_in.read(uri.removeprefix(path))) as google:
+        for name, value in google.sign_in(tmp_path).items():
+            monkeypatch.setenv(name, value)
+        for dataset in ("", "_ax", "_carrier", "_checks"):
+            google.make_dataset(f"axdemand{dataset}")
+        yield google
 
 
 @pytest.mark.bigquery
-def test_bigquery_makes_the_same_tables_and_finds_the_same_trouble(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_a_night_in_bigquery_finds_the_same_trouble(
+    stand_in: StandIn,
+    storage_stand_in: GoogleBucket,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    emulator = Emulator(service("AXD_TEST_BIGQUERY", "the BigQuery emulator"))
     monkeypatch.setitem(world.SIZES, "smallest", SMALLEST)
-    chain = _eventful_week(tmp_path / "data")
-    nodes = _compiled(tmp_path / "bigquery")
-    for dataset in ("ax_raw", "carrier_raw", "axdemand"):
-        emulator.make_dataset(dataset)
-    found = {}
-    different = []
-    with chain.platform.warehouse.read() as warehouse:
-        _load(emulator, chain, warehouse)
-        for model in _in_order(nodes, "model"):
-            name, table = model["name"], model["relation_name"]
-            emulator.run(f"create or replace table {table} as {model['compiled_code']}")
-            expected = warehouse.table(name)
-            found[name] = emulator.run(f"select {', '.join(expected.columns)} from {table}")
-            if not _agree(expected, found[name]):
-                different.append(name)
-        assert all(found.values()), "a table without rows would show nothing"
-        troubles = set()
-        for check in _in_order(nodes, "test"):
-            rows = emulator.run(check["compiled_code"])
-            if rows:
-                troubles.add(check["name"])
-            if not _agree(warehouse.table(f'main_checks."{check["alias"]}"'), rows):
-                different.append(check["name"])
-    assert different == []
-    assert troubles == {
+    here = Chain.at(tmp_path / "data")
+    world.build_world(here.platform.world.folder, "smallest", SEED)
+    add_everyday_rows(here.platform.world)
+    here.land()
+    for fault in WEEK:
+        here.next_night(fault)
+    there = here.copy_to(tmp_path / "with-bigquery", warehouse="bigquery", bigquery_project=PROJECT,
+                         lake=storage_stand_in.address)  # fmt: skip
+    failures = [run_job(chain.platform, "nightly").failures for chain in (here, there)]
+    assert failures[0] == failures[1]
+    found = {
+        name: (trouble.message, trouble.is_critical, trouble.failures)
+        for name, trouble in there.open_incidents().items()
+    }
+    assert found.keys() == {
         "ledger_codes_are_known", "posted_rows_are_still_in_ax", "restored_stock_matches_ax",
         "till_sales_match_the_ledger",
     }  # fmt: skip
+    assert found == {
+        name: (trouble.message, trouble.is_critical, trouble.failures)
+        for name, trouble in here.open_incidents().items()
+    }

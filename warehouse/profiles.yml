@@ -14,13 +14,22 @@ axdemand:
       settings:
         preserve_insertion_order: false
         memory_limit: "{{ env_var('AXD_MEMORY_LIMIT', '4GB') }}"
-    bigquery:
+    bigquery: &bigquery
       type: bigquery
       method: oauth
       project: "{{ env_var('AXD_BIGQUERY_PROJECT', 'set-AXD_BIGQUERY_PROJECT') }}"
       dataset: "{{ env_var('AXD_BIGQUERY_DATASET', 'axdemand') }}"
-      location: "{{ env_var('AXD_BIGQUERY_LOCATION', 'EU') }}"
+      location: "{{ env_var('AXD_BIGQUERY_LOCATION', 'us-central1') }}"
+      impersonate_service_account: "{{ env_var('AXD_BIGQUERY_ACCOUNT', '') }}"
+      # Without this dbt asks for Google Drive too.
+      scopes: ["https://www.googleapis.com/auth/cloud-platform"]
       threads: 8
       job_execution_timeout_seconds: 900
-      # A guard: no single query may scan more than 100 GB.
-      maximum_bytes_billed: 100000000000
+      # BigQuery refuses a query that would be billed for more, before it runs.
+      maximum_bytes_billed: "{{ env_var('AXD_BIGQUERY_MAX_GB', '10') | int * 1000000000 }}"
+    # Writes the same SQL and runs none of it, so nobody has to be signed in: the token is never sent.
+    bigquery_on_paper:
+      <<: *bigquery
+      method: oauth-secrets
+      token: none
+      impersonate_service_account: ""

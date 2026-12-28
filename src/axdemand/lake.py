@@ -116,6 +116,14 @@ class Lake:
     def folder(self, source: str, night: date) -> Path:
         return self.root / source / f"night={night.isoformat()}"
 
+    def file(self, manifest: Manifest, table: str) -> Path:
+        """The file of a table that a night holds."""
+        return self.folder(manifest.source, manifest.night) / manifest.tables[table].file
+
+    def address_of(self, manifest: Manifest, table: str) -> str:
+        """Where that file is for a program that reads the lake without us."""
+        return str(self.file(manifest, table))
+
     def folders(self, source: str) -> dict[str, date | None]:
         """Every folder that dbt will read, for it goes by the name, and the night it stands for."""
         found: dict[str, date | None] = {}

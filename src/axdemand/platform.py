@@ -15,9 +15,11 @@ from typing import Any
 
 from pydantic import SecretStr
 
+from axdemand.bigquery import GoogleBigQuery
 from axdemand.bucket import GoogleBucket
 from axdemand.catalogue import CatalogueFiles, DatasetContract
 from axdemand.cloud_lake import CloudLake
+from axdemand.cloud_warehouse import GB, CloudWarehouse
 from axdemand.config import PROJECT_ROOT, Settings
 from axdemand.contracts import ax_tables
 from axdemand.datasets import (
@@ -67,9 +69,7 @@ class Platform:
             SimulatedClock(self.world) if settings.clock == "simulated" else SystemClock()
         )
         self.lake = _lake(settings)
-        self.warehouse = Warehouse(
-            settings.dbt_dir, data, settings.days_before_first_snapshot, settings.memory_limit
-        )
+        self.warehouse = _warehouse(settings, self.lake)
         self.incidents = Incidents(data / "incidents.db", self.warehouse.name)
         self.registry = ModelRegistry(settings.mlflow_tracking_uri, data / "mlflow")
         self.catalogue = CatalogueFiles(
@@ -313,6 +313,36 @@ def _lake(settings: Settings) -> Lake:
     if not settings.lake:
         return Lake(folder)
     return CloudLake(folder, GoogleBucket(settings.lake, settings.lake_account))
+
+
+def _in_duckdb(settings: Settings) -> Warehouse:
+    return Warehouse(
+        settings.dbt_dir,
+        settings.data_dir,
+        settings.days_before_first_snapshot,
+        settings.memory_limit,
+    )
+
+
+def _warehouse(settings: Settings, lake: Lake) -> Warehouse:
+    here = _in_duckdb(settings)
+    if settings.warehouse == "duckdb":
+        return here
+    project, location = settings.bigquery_project, settings.bigquery_location
+    account, max_gb = settings.bigquery_account, settings.bigquery_max_gb
+    return CloudWarehouse(
+        here.dbt_dir,
+        here.data_dir,
+        here.days_before_first_snapshot,
+        here.memory_limit,
+        lake=lake,
+        bigquery=GoogleBigQuery(project, location, max_gb * GB, account),
+        project=project,
+        dataset=settings.bigquery_dataset,
+        location=location,
+        account=account,
+        max_gb=max_gb,
+    )
 
 
 class ChecksFailed(QualityError):
