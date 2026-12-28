@@ -175,6 +175,7 @@ dev = [
     { name = "pytest-cov" },
     { name = "pytest-xdist" },
     { name = "ruff" },
+    { name = "sqlglot" },
     { name = "types-pyyaml" },
 ]
 web = [
@@ -215,6 +216,7 @@ dev = [
     { name = "pytest-cov", specifier = ">=7,<8" },
     { name = "pytest-xdist", specifier = ">=3.8,<4" },
     { name = "ruff", specifier = ">=0.17.8,<0.18" },
+    { name = "sqlglot", specifier = ">=30.41,<31" },
     { name = "types-pyyaml" },
 ]
 web = [{ name = "dagster-webserver", specifier = ">=1.13.34,<1.14" }]
