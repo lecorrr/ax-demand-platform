@@ -140,8 +140,8 @@ terraform -chdir=infra apply
 ### 4. Does it keep its promises
 
 The tests write a few small files, find that they can neither replace nor delete them, and load some into
-BigQuery. What they leave behind goes by itself. All seventeen have to pass. A new right takes a few minutes to
-be known everywhere: if the answer is `403`, wait and try again.
+BigQuery. What they leave behind goes by itself. All seventeen have to pass. A new right takes some minutes to
+be known everywhere. The tests wait for it, and say *403: a right is new to Google* until it is.
 
 ```bash
 make check-cloud

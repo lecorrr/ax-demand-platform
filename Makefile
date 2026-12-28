@@ -70,7 +70,7 @@ check-cloud:
 	AXD_TEST_LAKE_ACCOUNT=$(call said_by_terraform,landing_account) \
 	AXD_TEST_DATASET=$(call said_by_terraform,project).axdemand_test \
 	AXD_TEST_DATASET_ACCOUNT=$(call said_by_terraform,warehouse_account) \
-	uv run pytest -m cloud
+	uv run pytest -m cloud --tb=short
 
 test:
 	uv run pytest -n auto

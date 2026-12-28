@@ -7,7 +7,7 @@ and, where AXD_TEST_LAKE names one, of a real bucket with the rights that a land
 import json
 import os
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -15,7 +15,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from support import MemoryBucket, service
+from support import MemoryBucket
 
 from axdemand.bucket import STORAGE_ONLY, Bucket, GoogleBucket, md5_of
 from axdemand.errors import BucketError, NameTaken
@@ -23,12 +23,6 @@ from axdemand.google_account import credentials_for
 
 # The library sends what is larger than 8 MB another way: it asks where to first.
 LARGE = 9_000_000
-
-
-def real_bucket() -> GoogleBucket:
-    """A path of its own in the bucket of AXD_TEST_LAKE. What is left there, the bucket removes."""
-    address = service("AXD_TEST_LAKE", "Google Cloud Storage")
-    return GoogleBucket(f"{address}/{uuid4().hex}", os.environ.get("AXD_TEST_LAKE_ACCOUNT", ""))
 
 
 @pytest.fixture(
@@ -42,7 +36,8 @@ def bucket(request: pytest.FixtureRequest) -> Bucket:
     if request.param == "fake":
         return MemoryBucket()
     if request.param == "real":
-        return real_bucket()
+        google: Bucket = request.getfixturevalue("google_bucket")()
+        return google
     stand_in: Bucket = request.getfixturevalue("storage_stand_in")
     return stand_in
 
@@ -126,11 +121,13 @@ def test_a_path_in_a_bucket_does_not_see_its_neighbours(
 
 
 @pytest.mark.cloud
-def test_the_account_that_lands_can_neither_replace_nor_delete(tmp_path: Path) -> None:
+def test_the_account_that_lands_can_neither_replace_nor_delete(
+    google_bucket: Callable[[], GoogleBucket], tmp_path: Path
+) -> None:
     """Of the real bucket only: the stand-in lets anybody do anything."""
     from google.api_core.exceptions import Forbidden
 
-    bucket = real_bucket()
+    bucket = google_bucket()
     bucket.create("night", a_file(tmp_path, b"as it was landed"))
     there = bucket._bucket.blob(f"{bucket._path}night")
     for harm in (lambda: there.upload_from_string(b"something else"), there.delete):

@@ -4,7 +4,6 @@ The same promises are asked of the fake that other tests use, of the emulator wi
 front of it, and, where AXD_TEST_DATASET names a dataset, of BigQuery itself.
 """
 
-import os
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -17,7 +16,6 @@ import pyarrow as pa
 import pytest
 from bigquery_stand_in import PROJECT, StandIn
 from support import MemoryBigQuery, MemoryBucket, service
-from test_bucket import real_bucket
 
 from axdemand.bigquery import LEAST_PER_TABLE, BigQuery, GoogleBigQuery
 from axdemand.bucket import Bucket
@@ -89,11 +87,9 @@ def place(
     if request.param == "fake":
         yield Place(MemoryBigQuery(bucket), f"{PROJECT}.promises.{own}_", bucket, tmp_path)
     elif request.param == "real":
-        dataset = service("AXD_TEST_DATASET", "BigQuery")
-        account = os.environ.get("AXD_TEST_DATASET_ACCOUNT", "")
-        location = os.environ.get("AXD_BIGQUERY_LOCATION", "us-central1")
-        real = GoogleBigQuery(dataset.partition(".")[0], location, 2**30, account)
-        yield Place(real, f"{dataset}.{own}_", real_bucket(), tmp_path)
+        real = request.getfixturevalue("google_bigquery")
+        tables = f"{service('AXD_TEST_DATASET', 'BigQuery')}.{own}_"
+        yield Place(real, tables, request.getfixturevalue("google_bucket")(), tmp_path)
     else:
         emulator = service("AXD_TEST_BIGQUERY", "the BigQuery emulator")
         with StandIn(emulator, lambda uri: bucket.read(uri.partition("//lake/")[2])) as stand_in:
@@ -182,11 +178,9 @@ def test_whoever_is_not_signed_in_is_told_so(monkeypatch: pytest.MonkeyPatch) ->
 
 
 @pytest.mark.cloud
-def test_bigquery_knows_kyiv_by_the_name_that_the_models_use() -> None:
+def test_bigquery_knows_kyiv_by_the_name_that_the_models_use(
+    google_bigquery: GoogleBigQuery,
+) -> None:
     """Zones have got new names, and this is the one thing the emulator may know and Google not."""
-    dataset = service("AXD_TEST_DATASET", "BigQuery")
-    account = os.environ.get("AXD_TEST_DATASET_ACCOUNT", "")
-    location = os.environ.get("AXD_BIGQUERY_LOCATION", "us-central1")
-    google = GoogleBigQuery(dataset.partition(".")[0], location, 2**30, account)
     sql = "select date(timestamp '2026-07-01 21:30:00', 'Europe/Kyiv') as day"
-    assert [row.day for row in google._client.query_and_wait(sql)] == [date(2026, 7, 2)]
+    assert [row.day for row in google_bigquery._client.query_and_wait(sql)] == [date(2026, 7, 2)]

@@ -3,6 +3,7 @@
 import fcntl
 import json
 import os
+import re
 import shutil
 import time
 from collections.abc import Callable, Iterator
@@ -12,6 +13,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import pyarrow as pa
 import pytest
 from hypothesis import settings
 from support import (
@@ -25,8 +27,11 @@ from support import (
     service,
 )
 
+from axdemand.bigquery import GoogleBigQuery
 from axdemand.bucket import GoogleBucket
+from axdemand.errors import BigQueryError, BucketError
 from axdemand.ml.registry import MLFLOW_SETTINGS
+from axdemand.parquet import parquet_writer
 from axdemand.simulator.world import World, build_world
 
 # Before any test imports MLflow itself, or it would report the tests to its makers.
@@ -37,6 +42,8 @@ os.environ.update(AXD_LAKE="", AXD_LAKE_ACCOUNT="", AXD_WAREHOUSE="duckdb")
 # Half a day from Kyiv and from UTC: a moment that has lost its zone lands on another date.
 os.environ["TZ"] = "Pacific/Auckland"
 time.tzset()
+# It takes minutes until all of Google knows a right that Terraform has just given.
+PATIENCE_S, PAUSE_S = 600, 15
 # A machine that is busy is no reason to fail.
 settings.register_profile("patient", deadline=None)
 settings.load_profile("patient")
@@ -146,3 +153,67 @@ def storage_stand_in(monkeypatch: pytest.MonkeyPatch) -> Iterator[GoogleBucket]:
     yield GoogleBucket(f"gs://axd-lake/{path}")
     for blob in client.list_blobs("axd-lake", prefix=path):
         blob.delete()
+
+
+@pytest.fixture(scope="session")
+def google_bucket(
+    tmp_path_factory: pytest.TempPathFactory, pytestconfig: pytest.Config
+) -> Callable[[], GoogleBucket]:
+    """Makes a path of its own in the bucket of AXD_TEST_LAKE, which removes it after a day."""
+    address = service("AXD_TEST_LAKE", "Google Cloud Storage")
+    account = os.environ.get("AXD_TEST_LAKE_ACCOUNT", "")
+    file = tmp_path_factory.mktemp("google") / "file"
+    file.touch()
+
+    def bucket() -> GoogleBucket:
+        return GoogleBucket(f"{address}/{uuid4().hex}", account)
+
+    _once_allowed(lambda: bucket().create("file", file), pytestconfig)
+    return bucket
+
+
+@pytest.fixture(scope="session")
+def google_bigquery(
+    google_bucket: Callable[[], GoogleBucket],
+    tmp_path_factory: pytest.TempPathFactory,
+    pytestconfig: pytest.Config,
+) -> GoogleBigQuery:
+    """BigQuery itself, in the project of AXD_TEST_DATASET."""
+    dataset = service("AXD_TEST_DATASET", "BigQuery")
+    bigquery = GoogleBigQuery(
+        dataset.partition(".")[0],
+        os.environ.get("AXD_BIGQUERY_LOCATION", "us-central1"),
+        2**30,
+        os.environ.get("AXD_TEST_DATASET_ACCOUNT", ""),
+    )
+    schema = pa.schema([("night", pa.date32())])
+    file = tmp_path_factory.mktemp("google") / "nothing.parquet"
+    parquet_writer(file, schema).close()
+    bucket, table = google_bucket(), f"{dataset}.{uuid4().hex}"
+    bucket.create(file.name, file)
+    # This takes every right that the tests need.
+    files = [f"{bucket.address}/{file.name}"]
+    _once_allowed(lambda: bigquery.load(table, schema, files, "night"), pytestconfig)
+    return bigquery
+
+
+def _once_allowed(ask: Callable[[], object], config: pytest.Config) -> None:
+    """Ask Google until it no longer says that we may not."""
+    terminal = config.pluginmanager.get_plugin("terminalreporter")
+    capture = config.pluginmanager.get_plugin("capturemanager")
+    assert terminal
+    assert capture
+    give_up = time.monotonic() + PATIENCE_S
+    while True:
+        try:
+            ask()
+        except (BigQueryError, BucketError) as error:
+            if not re.search(r"\b403\b", str(error)):
+                raise
+            if time.monotonic() > give_up:
+                pytest.exit(f"after ten minutes Google still says: {error}", returncode=1)
+            with capture.global_and_fixture_disabled():
+                terminal.write_line(f"403: a right is new to Google. Asking again in {PAUSE_S} s")
+            time.sleep(PAUSE_S)
+        else:
+            return
