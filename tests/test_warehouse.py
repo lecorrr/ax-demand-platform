@@ -225,7 +225,7 @@ def test_a_day_nobody_knows_anything_about_is_an_error(built: Chain) -> None:
 def test_reading_while_the_warehouse_is_built_is_an_error_and_not_a_crash(chain: Chain) -> None:
     with (
         duckdb.connect(str(chain.platform.warehouse.database)),
-        pytest.raises(WarehouseError, match="the warehouse cannot be read now"),
+        pytest.raises(WarehouseError, match="the warehouse cannot be read"),
         chain.platform.warehouse.read(),
     ):
         pytest.fail("somebody writes to it")

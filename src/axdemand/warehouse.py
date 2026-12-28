@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import cached_property
@@ -99,8 +99,9 @@ class Warehouse:
         with folder_lock(self.target, wait_s=DBT_TIMEOUT_S):
             yield
 
-    def require_room(self) -> None:
-        """A build writes its tables beside the old ones, so it takes the same room again.
+    def prepare(self) -> None:
+        """Make sure that a build can begin. It writes its tables beside the old ones, so it takes
+        the same room again.
 
         On a disk that filled up meanwhile there would be none for the incident either.
         """
@@ -152,23 +153,45 @@ class Warehouse:
                 other.unlink(missing_ok=True)
         return found
 
+    def is_there(self) -> bool:
+        """Whether a build has ever begun."""
+        return self.database.is_file()
+
     @contextmanager
-    def read(self) -> Iterator[duckdb.DuckDBPyConnection]:
-        """A connection that cannot change anything."""
-        if not self.database.is_file():
+    def read(
+        self, *tables: str, only: Mapping[str, str] | None = None
+    ) -> Iterator[duckdb.DuckDBPyConnection]:
+        """A connection that has at least these tables and cannot change them.
+
+        Of a table with the columns in `only` it may have no other rows than those with these
+        values. Here every table is at hand, so nothing has to be left out.
+        """
+        if not self.is_there():
             raise WarehouseError(f"no warehouse at {self.database}: run `axd night` first")
-        try:
-            connection = duckdb.connect(
-                str(self.database), read_only=True, config={"memory_limit": self.memory_limit}
-            )
-        except duckdb.Error as error:
-            raise WarehouseError(f"the warehouse cannot be read now: {error}") from error
-        try:
+        config: dict[str, str | bool | int | float | list[str]] = {
+            "memory_limit": self.memory_limit
+        }
+        with (
+            errors_as_ours(),
+            duckdb.connect(str(self.database), read_only=True, config=config) as connection,
+        ):
             yield connection
-        except duckdb.Error as error:
-            raise WarehouseError(f"reading the warehouse failed: {error}") from error
-        finally:
-            connection.close()
+
+    def first_rows(self, relation: str, count: int) -> list[dict[str, Any]]:
+        """Some rows of a table that dbt has made, by the name dbt has for it."""
+        with self.read() as connection:
+            # The name comes from dbt's own description.
+            rows = connection.execute(f"select * from {relation} limit {count}")  # noqa: S608
+            names = [column[0] for column in rows.description or []]
+            return [dict(zip(names, row, strict=True)) for row in rows.fetchall()]
+
+
+@contextmanager
+def errors_as_ours() -> Iterator[None]:
+    try:
+        yield
+    except duckdb.Error as error:
+        raise WarehouseError(f"the warehouse cannot be read: {error}") from error
 
 
 @dataclass(frozen=True)
@@ -256,13 +279,5 @@ def _owner(warehouse: Warehouse, node: dict[str, Any]) -> str:
 
 def _sample(warehouse: Warehouse, relation: str | None) -> list[dict[str, str]]:
     """The first rows a failed check stored, as text."""
-    if relation is None:
-        return []
-    with warehouse.read() as connection:
-        # The name comes from dbt's own manifest.
-        rows = connection.execute(f"select * from {relation} limit {SAMPLE_ROWS}")  # noqa: S608
-        names = [column[0] for column in rows.description or []]
-        return [
-            {name: str(value) for name, value in zip(names, row, strict=True)}
-            for row in rows.fetchall()
-        ]
+    rows = warehouse.first_rows(relation, SAMPLE_ROWS) if relation else []
+    return [{name: str(value) for name, value in row.items()} for row in rows]

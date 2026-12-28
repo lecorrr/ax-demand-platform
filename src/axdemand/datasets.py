@@ -173,7 +173,7 @@ def publish_forecast_dataset(
 ) -> PublishedManifest:
     """Publish what the warehouse knows as the dataset of its newest snapshot."""
     published = PublishedDataset(root, DATASET, contract.version)
-    with warehouse.read() as connection:
+    with warehouse.read(*contract.tables) as connection:
         as_of = _newest_snapshot(connection)
         if as_of in published.dates():
             return published.manifest(as_of)

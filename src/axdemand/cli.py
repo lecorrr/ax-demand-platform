@@ -189,7 +189,7 @@ def _due(platform: Platform) -> dict[str, date]:
 
 
 def _built(platform: Platform) -> str:
-    if not platform.warehouse.database.is_file():
+    if not platform.warehouse.is_there():
         return "never"
     night = platform.incidents.built_on
     return night.isoformat() if night else "not to its end: run `axd night` again"

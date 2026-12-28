@@ -238,9 +238,9 @@ def test_a_build_without_room_for_its_tables_does_not_begin(
 
     leave(399)
     with pytest.raises(WarehouseError, match=r"399 MB are free in .*, and a build takes 400"):
-        warehouse.require_room()
+        warehouse.prepare()
     leave(400)
-    warehouse.require_room()
+    warehouse.prepare()
 
 
 def test_nothing_is_published_while_the_data_is_known_to_be_wrong(chain: Chain) -> None:

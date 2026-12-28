@@ -96,7 +96,7 @@ MISSED = """
 
 def judge(warehouse: Warehouse, world: World, dataset: PublishedDataset) -> Iterator[str]:
     """What was found right and what was not, a line each."""
-    with warehouse.read() as connection:
+    with warehouse.read("fct_stock_daily", "fct_sales_daily", "fct_stockout") as connection:
         connection.register("truth", duckdb.read_parquet(str(world.truth), connection=connection))
         for is_settled, days, different in connection.execute(STOCK).fetchall():
             period = "older than a week" if is_settled else "of the last week"

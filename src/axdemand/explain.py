@@ -6,6 +6,10 @@ from datetime import date
 from axdemand.errors import WarehouseError
 from axdemand.warehouse import Warehouse
 
+TABLES = (
+    "fct_stock_daily", "fct_stock_movement", "stg_ax__stock_transactions", "stg_ax__sales_orders",
+    "fct_stockout", "int_stock_against_ax",
+)  # fmt: skip
 DAY = """
     select opening_units, closing_units, availability, is_listed
     from fct_stock_daily
@@ -49,7 +53,8 @@ def explain_day(warehouse: Warehouse, location: str, item: str, day: date) -> It
     """What there was, what moved, since when it is known, and what AX says of it."""
     series = {"location": location.upper(), "item": item.upper()}
     of_day = {**series, "day": day}
-    with warehouse.read() as connection:
+    only = {"location_id": series["location"], "item_id": series["item"]}
+    with warehouse.read(*TABLES, only=only) as connection:
         found = connection.execute(DAY, of_day).fetchall()
         movements = connection.execute(MOVEMENTS, of_day).fetchall()
         posted = dict(connection.execute(POSTED, series).fetchall())
