@@ -237,7 +237,7 @@ class MemoryBigQuery:
         self, table: str, *, only: Mapping[str, str] | None = None, limit: int | None = None
     ) -> pa.Table:
         if table not in self.tables:
-            raise BigQueryError(f"there is no {table}")
+            raise BigQueryError(f"Not found: Table {table}")
         found = self.tables[table]
         for name, value in (only or {}).items():
             if name in found.column_names:

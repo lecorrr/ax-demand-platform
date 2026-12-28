@@ -157,7 +157,7 @@ def test_a_query_has_no_price_before_its_columns_are_there(place: Place) -> None
 
 
 def test_what_is_not_there_has_no_rows_to_give(place: Place) -> None:
-    with pytest.raises(BigQueryError, match="nowhere"):
+    with pytest.raises(BigQueryError, match=r"[Nn]ot found"):
         place.bigquery.rows(place.table("nowhere"))
 
 
