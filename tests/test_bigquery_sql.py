@@ -64,6 +64,13 @@ def test_no_join_asks_a_third_table_for_its_condition(queries: dict[str, exp.Exp
     assert [(name, on.sql()) for name, on in conditions if on.find(exp.Select)] == []
 
 
+def test_every_trim_says_what_it_takes_off(queries: dict[str, exp.Expr]) -> None:
+    """Left to themselves both take off spaces, and BigQuery tabs and line breaks too."""
+    trims = [(name, trim) for name, query in queries.items() for trim in query.find_all(exp.Trim)]
+    assert len(trims) > 30
+    assert [(name, trim.sql()) for name, trim in trims if not trim.expression] == []
+
+
 def test_no_query_grows_until_it_cannot_be_planned(queries: dict[str, exp.Expr]) -> None:
     """A CTE is worked out anew wherever it is used, so a few can come to hundreds of reads."""
     assert {name: _reads(query) for name, query in queries.items() if _reads(query) > 50} == {}

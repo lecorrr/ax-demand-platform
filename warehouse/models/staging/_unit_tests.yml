@@ -7,6 +7,7 @@ unit_tests:
       AX makes a combination of dimensions for every serial number, colour and batch it meets. D1 to D3
       are one shelf. The second store keeps everything in bins, D6 is in quarantine, and D7 is the
       combination that names nothing, which every AX has. D8 was cleaned up once nothing in AX needed it.
+      A space in front or a no-break space makes another code in AX, so D9 and D10 are nowhere.
     given:
       - input: source('ax', 'landed_tables')
         format: sql
@@ -26,6 +27,8 @@ unit_tests:
           union all select 'D6', 'Q001', '', 6, 'F', date '2026-01-05'
           union all select 'D7', '', '', 7, 'F', date '2026-01-05'
           union all select 'D8', 'S001', '', 8, 'F', date '2026-01-05'
+          union all select 'D9', ' S001', '', 9, 'F', date '2026-01-05'
+          union all select 'D10', concat('S001', chr(160)), '', 10, 'F', date '2026-01-05'
           union all select null, null, null, 8, 'D', date '2026-01-06'
       - input: ref('stg_ax__locations')
         rows:
@@ -42,6 +45,8 @@ unit_tests:
         - {place_id: D6, location_id: Q001, bin: "", is_for_sale: false}
         - {place_id: D7, location_id: null, bin: "", is_for_sale: false}
         - {place_id: D8, location_id: S001, bin: "", is_for_sale: true}
+        - {place_id: D9, location_id: null, bin: "", is_for_sale: false}
+        - {place_id: D10, location_id: null, bin: "", is_for_sale: false}
 
   - name: an_item_that_ax_deletes_is_remembered_as_it_was
     model: stg_ax__items

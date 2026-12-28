@@ -3,9 +3,12 @@
   same on both.
 #}
 
-{# A code as AX compares it: case and trailing spaces do not count. #}
+{#
+  A code as AX compares it: case and trailing spaces do not count, and a tab does. Left to itself
+  BigQuery would take off the tab too.
+#}
 {% macro code(column) -%}
-  upper(trim({{ column }}))
+  upper(rtrim({{ column }}, ' '))
 {%- endmacro %}
 
 {# AX writes "no date" as 1900-01-01. #}

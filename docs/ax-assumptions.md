@@ -107,5 +107,5 @@ grant view change tracking on dbo.INVENTTRANS to axd_reader;
 | Dates and times AX sets itself are in UTC, business dates are local and have no time | documented | a receipt from just after midnight | `nights.py` and the macro `first_night_after` |
 | An empty date is 1900-01-01 | documented | none needed | `ax_date` in `dialect.sql` |
 | The chain is one company (`DATAAREAID`) in one partition, and its items are not in a virtual company | believed | `select DATAAREAID, count(*) from INVENTTABLE group by DATAAREAID` | `AXD_AX_COMPANY`; items in a virtual company need a change to `sources/ax.py` |
-| Codes that differ only in case or trailing spaces are the same code | the usual collations of SQL Server compare so | `select databasepropertyex('MicrosoftDynamicsAX', 'Collation')` | `code` in `dialect.sql` |
+| Codes that differ only in case or trailing spaces are the same code. A space in front, a tab or a line break makes another one | the usual collations of SQL Server compare so | `select databasepropertyex('MicrosoftDynamicsAX', 'Collation')` | `code` in `dialect.sql` |
 | Quantities are whole pieces | believed | the check `quantities_are_whole` | an item sold by the metre needs a unit of its own |
