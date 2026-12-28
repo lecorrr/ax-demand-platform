@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.2.0a3 (2026-12-28)
+
+The second part of the way to Google Cloud. Without `AXD_WAREHOUSE` the tables are made in DuckDB, as before.
+
+- The warehouse can be in BigQuery. A night loads the landed files out of the bucket, and dbt makes and checks
+  the same tables there. Incidents, the published files and the forecast stay as they are.
+- Dry runs price every query of a build before the first one runs. One limit holds for a query and for a build,
+  and Terraform sets another for all queries of a day.
+- `axd compare` makes the same nights in DuckDB too, and names every row that only one of the two has.
+- The tables in BigQuery belong to one data folder, whose incident book knows what is wrong with them.
+- Terraform makes the datasets, and an account that builds and can only read the lake. A project from before
+  takes two more services and another `terraform apply`, see [docs/google-cloud.md](docs/google-cloud.md).
+- `make check-cloud` asks Google itself what the tests otherwise ask a stand-in.
+- The amount of a web order that came only in part is rounded exactly. Half a kopeck could go the wrong way.
+- The versions of a day of stock are worked out in two steps, which BigQuery can plan. In DuckDB the rows are
+  the same, and an ordinary night of the large chain takes 78 seconds instead of 95.
+- `AXD_WAREHOUSE` and `AXD_BIGQUERY_...` used to be for dbt alone. Now they are settings of `axd`, and without
+  `AXD_BIGQUERY_LOCATION` the region is `us-central1`, not `EU`.
+
 ## 0.2.0a2 (2026-12-28)
 
 - The lake has met Google's own Cloud Storage: from an empty project, with the tests, the drill and the demo.
