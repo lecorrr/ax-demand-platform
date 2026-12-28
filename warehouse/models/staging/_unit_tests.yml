@@ -135,14 +135,14 @@ unit_tests:
         rows: |
           select
               1 as RECID, 10 as INVENTTRANSORIGIN, 'A' as ITEMID, 'D1' as INVENTDIMID, -1 as QTY,
-              1 as STATUSISSUE, 0 as STATUSRECEIPT, timestamp '2026-01-03' as DATEPHYSICAL,
-              timestamp '2026-01-03' as DATEFINANCIAL, timestamp '1900-01-01' as DATEINVENT,
-              timestamp '2026-01-03' as DATEEXPECTED, timestamp '2026-01-04 01:00:00' as MODIFIEDDATETIME,
+              1 as STATUSISSUE, 0 as STATUSRECEIPT, datetime '2026-01-03' as DATEPHYSICAL,
+              datetime '2026-01-03' as DATEFINANCIAL, datetime '1900-01-01' as DATEINVENT,
+              datetime '2026-01-03' as DATEEXPECTED, datetime '2026-01-04 01:00:00' as MODIFIEDDATETIME,
               'F' as _op, date '2026-01-05' as _night
-          union all select 2, 10, 'A', 'D1', -1, 1, 0, timestamp '2026-01-03', timestamp '2026-01-03', timestamp '1900-01-01', timestamp '2026-01-03', timestamp '2026-01-04 01:00:00', 'F', date '2026-01-05'
-          union all select 3, 10, 'A', 'D1', 1, 0, 1, timestamp '2026-01-03', timestamp '2026-01-03', timestamp '1900-01-01', timestamp '2026-01-03', timestamp '2026-01-06 12:00:00', 'I', date '2026-01-07'
-          union all select 4, 20, 'A', 'D1', 1, 0, 1, timestamp '2026-01-03', timestamp '2026-01-03', timestamp '1900-01-01', timestamp '2026-01-03', timestamp '2026-01-04 01:00:00', 'F', date '2026-01-05'
-          union all select 5, 30, 'A', 'D1', -1, 1, 0, timestamp '2026-01-03', timestamp '2026-01-03', timestamp '1900-01-01', timestamp '2026-01-03', timestamp '2026-01-04 01:00:00', 'F', date '2026-01-05'
+          union all select 2, 10, 'A', 'D1', -1, 1, 0, datetime '2026-01-03', datetime '2026-01-03', datetime '1900-01-01', datetime '2026-01-03', datetime '2026-01-04 01:00:00', 'F', date '2026-01-05'
+          union all select 3, 10, 'A', 'D1', 1, 0, 1, datetime '2026-01-03', datetime '2026-01-03', datetime '1900-01-01', datetime '2026-01-03', datetime '2026-01-06 12:00:00', 'I', date '2026-01-07'
+          union all select 4, 20, 'A', 'D1', 1, 0, 1, datetime '2026-01-03', datetime '2026-01-03', datetime '1900-01-01', datetime '2026-01-03', datetime '2026-01-04 01:00:00', 'F', date '2026-01-05'
+          union all select 5, 30, 'A', 'D1', -1, 1, 0, datetime '2026-01-03', datetime '2026-01-03', datetime '1900-01-01', datetime '2026-01-03', datetime '2026-01-04 01:00:00', 'F', date '2026-01-05'
       - input: ref('stg_ax__places')
         rows:
           - {place_id: D1, location_id: S001, is_for_sale: true}
@@ -176,9 +176,9 @@ unit_tests:
         rows: |
           select
               1 as RECID, 'UA-101' as STORE, 'PHO-1' as ITEMID, -1 as QTY, -100 as NETAMOUNT,
-              timestamp '2026-01-04' as TRANSDATE, 0 as TRANSACTIONSTATUS, '' as STATEMENTID,
-              timestamp '2026-01-04 15:00:00' as CREATEDDATETIME, 'F' as _op, date '2026-01-05' as _night
-          union all select 2, 'UA-101', 'srv-warranty ', -1, -10, timestamp '2026-01-04', 0, '', timestamp '2026-01-04 15:00:00', 'F', date '2026-01-05'
+              datetime '2026-01-04' as TRANSDATE, 0 as TRANSACTIONSTATUS, '' as STATEMENTID,
+              datetime '2026-01-04 15:00:00' as CREATEDDATETIME, 'F' as _op, date '2026-01-05' as _night
+          union all select 2, 'UA-101', 'srv-warranty ', -1, -10, datetime '2026-01-04', 0, '', datetime '2026-01-04 15:00:00', 'F', date '2026-01-05'
       - input: ref('stg_ax__locations')
         rows:
           - {location_id: S001, store_number: UA-101}
@@ -205,8 +205,8 @@ unit_tests:
         rows: |
           select
               receipts.*, 'UA-101' as STORE, 'A' as ITEMID, -1 as QTY, -100 as NETAMOUNT,
-              timestamp '2026-01-04' as TRANSDATE, '' as STATEMENTID,
-              timestamp '2026-01-04 15:00:00' as CREATEDDATETIME, 'F' as _op, date '2026-01-05' as _night
+              datetime '2026-01-04' as TRANSDATE, '' as STATEMENTID,
+              datetime '2026-01-04 15:00:00' as CREATEDDATETIME, 'F' as _op, date '2026-01-05' as _night
           from (
               select 1 as RECID, 0 as TRANSACTIONSTATUS
               union all select 2, 1
@@ -250,13 +250,13 @@ unit_tests:
               0 as TRANSACTIONSTATUS, '' as STATEMENTID
           from (
               select
-                  1 as RECID, timestamp '2024-03-01' as TRANSDATE,
-                  timestamp '2024-03-01 15:00:00' as CREATEDDATETIME, 'F' as _op, date '2026-01-05' as _night
-              union all select 2, timestamp '2000-01-01', timestamp '2025-12-20 15:00:00', 'F', date '2026-01-05'
-              union all select 3, timestamp '2025-12-05', timestamp '2026-01-06 15:00:00', 'I', date '2026-01-07'
-              union all select 4, timestamp '2000-01-01', timestamp '2026-01-06 15:00:00', 'I', date '2026-01-07'
-              union all select 5, timestamp '2036-01-06', timestamp '2026-01-06 15:00:00', 'I', date '2026-01-07'
-              union all select 6, timestamp '2025-03-01', timestamp '2026-01-06 15:00:00', 'I', date '2026-01-07'
+                  1 as RECID, datetime '2024-03-01' as TRANSDATE,
+                  datetime '2024-03-01 15:00:00' as CREATEDDATETIME, 'F' as _op, date '2026-01-05' as _night
+              union all select 2, datetime '2000-01-01', datetime '2025-12-20 15:00:00', 'F', date '2026-01-05'
+              union all select 3, datetime '2025-12-05', datetime '2026-01-06 15:00:00', 'I', date '2026-01-07'
+              union all select 4, datetime '2000-01-01', datetime '2026-01-06 15:00:00', 'I', date '2026-01-07'
+              union all select 5, datetime '2036-01-06', datetime '2026-01-06 15:00:00', 'I', date '2026-01-07'
+              union all select 6, datetime '2025-03-01', datetime '2026-01-06 15:00:00', 'I', date '2026-01-07'
           ) as receipts
       - input: ref('stg_ax__locations')
         rows:
@@ -298,15 +298,15 @@ unit_tests:
         rows: |
           select
               1 as RECID, 10 as INVENTTRANSORIGIN, 'A' as ITEMID, 'D1' as INVENTDIMID, 1 as QTY,
-              0 as STATUSISSUE, 2 as STATUSRECEIPT, timestamp '2024-03-01' as DATEPHYSICAL,
-              timestamp '1900-01-01' as DATEFINANCIAL, timestamp '1900-01-01' as DATEINVENT,
-              timestamp '2024-03-01' as DATEEXPECTED, timestamp '2024-03-01 12:00:00' as MODIFIEDDATETIME,
+              0 as STATUSISSUE, 2 as STATUSRECEIPT, datetime '2024-03-01' as DATEPHYSICAL,
+              datetime '1900-01-01' as DATEFINANCIAL, datetime '1900-01-01' as DATEINVENT,
+              datetime '2024-03-01' as DATEEXPECTED, datetime '2024-03-01 12:00:00' as MODIFIEDDATETIME,
               'F' as _op, date '2026-01-05' as _night
-          union all select 1, 10, 'A', 'D1', 1, 0, 1, timestamp '2024-03-01', timestamp '2027-01-07', timestamp '1900-01-01', timestamp '2024-03-01', timestamp '2027-01-07 12:00:00', 'U', date '2027-01-08'
-          union all select 2, 10, 'A', 'D1', 1, 0, 2, timestamp '2026-01-06', timestamp '1900-01-01', timestamp '1900-01-01', timestamp '2026-01-06', timestamp '2026-01-06 12:00:00', 'I', date '2026-01-07'
-          union all select 2, 10, 'A', 'D1', 1, 0, 1, timestamp '2026-01-06', timestamp '2027-01-07', timestamp '1900-01-01', timestamp '2026-01-06', timestamp '2027-01-07 12:00:00', 'U', date '2027-01-08'
-          union all select 3, 10, 'A', 'D1', 1, 0, 5, timestamp '1900-01-01', timestamp '1900-01-01', timestamp '1900-01-01', timestamp '2026-02-01', timestamp '2026-01-06 12:00:00', 'I', date '2026-01-07'
-          union all select 3, 10, 'A', 'D1', 1, 0, 2, timestamp '2062-01-07', timestamp '1900-01-01', timestamp '1900-01-01', timestamp '2026-02-01', timestamp '2027-01-07 12:00:00', 'U', date '2027-01-08'
+          union all select 1, 10, 'A', 'D1', 1, 0, 1, datetime '2024-03-01', datetime '2027-01-07', datetime '1900-01-01', datetime '2024-03-01', datetime '2027-01-07 12:00:00', 'U', date '2027-01-08'
+          union all select 2, 10, 'A', 'D1', 1, 0, 2, datetime '2026-01-06', datetime '1900-01-01', datetime '1900-01-01', datetime '2026-01-06', datetime '2026-01-06 12:00:00', 'I', date '2026-01-07'
+          union all select 2, 10, 'A', 'D1', 1, 0, 1, datetime '2026-01-06', datetime '2027-01-07', datetime '1900-01-01', datetime '2026-01-06', datetime '2027-01-07 12:00:00', 'U', date '2027-01-08'
+          union all select 3, 10, 'A', 'D1', 1, 0, 5, datetime '1900-01-01', datetime '1900-01-01', datetime '1900-01-01', datetime '2026-02-01', datetime '2026-01-06 12:00:00', 'I', date '2026-01-07'
+          union all select 3, 10, 'A', 'D1', 1, 0, 2, datetime '2062-01-07', datetime '1900-01-01', datetime '1900-01-01', datetime '2026-02-01', datetime '2027-01-07 12:00:00', 'U', date '2027-01-08'
       - input: ref('stg_ax__places')
         rows:
           - {place_id: D1, location_id: S001, is_for_sale: true}
@@ -345,17 +345,17 @@ unit_tests:
         rows: |
           select
               receipts.*, 'ua-101' as STORE, 'A' as ITEMID, -1 as QTY, -100 as NETAMOUNT,
-              timestamp '2026-01-14' as TRANSDATE, 0 as TRANSACTIONSTATUS, '' as STATEMENTID,
+              datetime '2026-01-14' as TRANSDATE, 0 as TRANSACTIONSTATUS, '' as STATEMENTID,
               'F' as _op, date '2026-11-02' as _night
           from (
-              select 1 as RECID, timestamp '2026-01-15 02:59:00' as CREATEDDATETIME
-              union all select 2, timestamp '2026-01-15 03:00:00'
-              union all select 3, timestamp '2026-03-29 01:59:00'
-              union all select 4, timestamp '2026-03-29 02:00:00'
-              union all select 5, timestamp '2026-07-15 01:59:00'
-              union all select 6, timestamp '2026-07-15 02:00:00'
-              union all select 7, timestamp '2026-10-25 02:59:00'
-              union all select 8, timestamp '2026-10-25 03:00:00'
+              select 1 as RECID, datetime '2026-01-15 02:59:00' as CREATEDDATETIME
+              union all select 2, datetime '2026-01-15 03:00:00'
+              union all select 3, datetime '2026-03-29 01:59:00'
+              union all select 4, datetime '2026-03-29 02:00:00'
+              union all select 5, datetime '2026-07-15 01:59:00'
+              union all select 6, datetime '2026-07-15 02:00:00'
+              union all select 7, datetime '2026-10-25 02:59:00'
+              union all select 8, datetime '2026-10-25 03:00:00'
           ) as receipts
       - input: ref('stg_ax__locations')
         rows:
@@ -395,12 +395,12 @@ unit_tests:
         rows: |
           select
               1 as RECID, 'A' as STATEMENTID, 'ua-101 ' as STOREID,
-              timestamp '2026-01-02' as STATEMENTDATE, timestamp '2026-01-03' as POSTEDDATE,
-              timestamp '2026-01-03 10:00:00' as MODIFIEDDATETIME, 'F' as _op, date '2026-01-05' as _night
-          union all select 2, 'B', 'UA-101', timestamp '2026-01-05', timestamp '1900-01-01', timestamp '2026-01-06 01:00:00', 'I', date '2026-01-06'
-          union all select 2, 'B', 'UA-101', timestamp '2026-01-05', timestamp '2026-01-06', timestamp '2026-01-06 12:00:00', 'U', date '2026-01-07'
-          union all select 3, 'C', 'UA-102', timestamp '2026-01-05', timestamp '1900-01-01', timestamp '2026-01-06 01:00:00', 'I', date '2026-01-06'
-          union all select 3, 'C', 'UA-102', timestamp '2026-01-05', timestamp '1900-01-01', timestamp '2026-01-06 15:00:00', 'U', date '2026-01-07'
+              datetime '2026-01-02' as STATEMENTDATE, datetime '2026-01-03' as POSTEDDATE,
+              datetime '2026-01-03 10:00:00' as MODIFIEDDATETIME, 'F' as _op, date '2026-01-05' as _night
+          union all select 2, 'B', 'UA-101', datetime '2026-01-05', datetime '1900-01-01', datetime '2026-01-06 01:00:00', 'I', date '2026-01-06'
+          union all select 2, 'B', 'UA-101', datetime '2026-01-05', datetime '2026-01-06', datetime '2026-01-06 12:00:00', 'U', date '2026-01-07'
+          union all select 3, 'C', 'UA-102', datetime '2026-01-05', datetime '1900-01-01', datetime '2026-01-06 01:00:00', 'I', date '2026-01-06'
+          union all select 3, 'C', 'UA-102', datetime '2026-01-05', datetime '1900-01-01', datetime '2026-01-06 15:00:00', 'U', date '2026-01-07'
           union all select 3, null, null, null, null, null, 'D', date '2026-01-08'
       - input: ref('stg_ax__locations')
         rows:
@@ -429,7 +429,7 @@ unit_tests:
           select
               RECID, ITEMRELATION, AMOUNT, _night, 'F' as _op,
               4 as RELATION, 0 as ITEMCODE, 2 as ACCOUNTCODE, 'UAH' as CURRENCY,
-              timestamp '1900-01-01' as FROMDATE, timestamp '1900-01-01' as TODATE
+              datetime '1900-01-01' as FROMDATE, datetime '1900-01-01' as TODATE
           from (
               select 1 as RECID, 'A' as ITEMRELATION, 100 as AMOUNT, date '2026-01-05' as _night
               union all select 1, 'A', 100, date '2026-01-06'
@@ -461,10 +461,10 @@ unit_tests:
         rows: |
           select
               1 as RECID, 'A' as STATEMENTID, 'UA-101' as STOREID,
-              timestamp '2026-01-02' as STATEMENTDATE, timestamp '2026-01-03' as POSTEDDATE,
-              timestamp '2026-01-03 10:00:00' as MODIFIEDDATETIME, 'F' as _op, date '2026-01-05' as _night
-          union all select 1, 'A', 'UA-101', timestamp '2026-01-02', timestamp '2026-01-03', timestamp '2026-01-03 10:00:00', 'F', date '2026-01-07'
-          union all select 2, 'B', 'UA-101', timestamp '2026-01-05', timestamp '1900-01-01', timestamp '2026-01-06 01:00:00', 'I', date '2026-01-06'
+              datetime '2026-01-02' as STATEMENTDATE, datetime '2026-01-03' as POSTEDDATE,
+              datetime '2026-01-03 10:00:00' as MODIFIEDDATETIME, 'F' as _op, date '2026-01-05' as _night
+          union all select 1, 'A', 'UA-101', datetime '2026-01-02', datetime '2026-01-03', datetime '2026-01-03 10:00:00', 'F', date '2026-01-07'
+          union all select 2, 'B', 'UA-101', datetime '2026-01-05', datetime '1900-01-01', datetime '2026-01-06 01:00:00', 'I', date '2026-01-06'
       - input: ref('stg_ax__locations')
         rows:
           - {location_id: S001, store_number: UA-101}
@@ -492,18 +492,18 @@ unit_tests:
         format: sql
         rows: |
           select
-              RECID, STATEMENTID, 'UA-101' as STOREID, timestamp '2026-01-02' as STATEMENTDATE,
-              POSTEDDATE, timestamp '2026-01-03 10:00:00' as MODIFIEDDATETIME, _op, _night
+              RECID, STATEMENTID, 'UA-101' as STOREID, datetime '2026-01-02' as STATEMENTDATE,
+              POSTEDDATE, datetime '2026-01-03 10:00:00' as MODIFIEDDATETIME, _op, _night
           from (
               select
-                  1 as RECID, 'A' as STATEMENTID, timestamp '2026-01-03' as POSTEDDATE, 'F' as _op,
+                  1 as RECID, 'A' as STATEMENTID, datetime '2026-01-03' as POSTEDDATE, 'F' as _op,
                   date '2026-01-05' as _night
               union all select 1, null, null, 'D', date '2026-01-06'
-              union all select 1, 'A', timestamp '2026-01-03', 'I', date '2026-01-08'
-              union all select 2, 'B', timestamp '2026-01-03', 'F', date '2026-01-05'
-              union all select 3, 'C', timestamp '2026-01-03', 'F', date '2026-01-05'
-              union all select 3, 'C', timestamp '2026-01-03', 'F', date '2026-01-07'
-              union all select 4, 'D', timestamp '1900-01-01', 'F', date '2026-01-05'
+              union all select 1, 'A', datetime '2026-01-03', 'I', date '2026-01-08'
+              union all select 2, 'B', datetime '2026-01-03', 'F', date '2026-01-05'
+              union all select 3, 'C', datetime '2026-01-03', 'F', date '2026-01-05'
+              union all select 3, 'C', datetime '2026-01-03', 'F', date '2026-01-07'
+              union all select 4, 'D', datetime '1900-01-01', 'F', date '2026-01-05'
               union all select 4, null, null, 'D', date '2026-01-06'
           ) as landed
       - input: ref('stg_ax__locations')
@@ -530,8 +530,8 @@ unit_tests:
         rows: |
           select
               RECID, 'UA-101' as STORE, 'A' as ITEMID, -1 as QTY, -100 as NETAMOUNT,
-              timestamp '2026-01-03' as TRANSDATE, 0 as TRANSACTIONSTATUS, STATEMENTID,
-              timestamp '2026-01-03 18:00:00' as CREATEDDATETIME, _op, _night
+              datetime '2026-01-03' as TRANSDATE, 0 as TRANSACTIONSTATUS, STATEMENTID,
+              datetime '2026-01-03 18:00:00' as CREATEDDATETIME, _op, _night
           from (
               select 1 as RECID, 'ST-1' as STATEMENTID, 'F' as _op, date '2026-01-05' as _night
               union all select 1, null, 'D', date '2026-01-06'
@@ -572,9 +572,9 @@ unit_tests:
         rows: |
           select
               transactions.*, 10 as INVENTTRANSORIGIN, 'A' as ITEMID, 'D1' as INVENTDIMID, 1 as QTY,
-              timestamp '2026-01-03' as DATEPHYSICAL, timestamp '1900-01-01' as DATEFINANCIAL,
-              timestamp '1900-01-01' as DATEINVENT, timestamp '2026-01-03' as DATEEXPECTED,
-              timestamp '2026-01-03 12:00:00' as MODIFIEDDATETIME, 'F' as _op, date '2026-01-05' as _night
+              datetime '2026-01-03' as DATEPHYSICAL, datetime '1900-01-01' as DATEFINANCIAL,
+              datetime '1900-01-01' as DATEINVENT, datetime '2026-01-03' as DATEEXPECTED,
+              datetime '2026-01-03 12:00:00' as MODIFIEDDATETIME, 'F' as _op, date '2026-01-05' as _night
           from (
               select 1 as RECID, 1 as STATUSISSUE, 0 as STATUSRECEIPT
               union all select 2, 0, 1
@@ -614,14 +614,14 @@ unit_tests:
           select
               'SHP-1' as shipment_id, 'PO-1' as purchase_order, 'tvs-1 ' as item_code, 5 as units,
               'booked' as status, date '2026-03-10' as eta,
-              timestamp '2026-03-01 10:00:00' as updated_at, date '2026-03-02' as _night
-          union all select 'SHP-1', 'PO-1', 'tvs-1 ', 5, 'delayed', date '2026-03-12', timestamp '2026-03-02 10:00:00', date '2026-03-03'
-          union all select 'SHP-1', 'PO-1', 'tvs-1 ', 5, 'delayed', date '2026-03-15', timestamp '2026-03-03 10:00:00', date '2026-03-04'
-          union all select 'SHP-1', 'PO-1', 'tvs-1 ', 5, 'delivered', date '2026-03-15', timestamp '2026-03-15 10:00:00', date '2026-03-16'
-          union all select 'SHP-2', 'PO-2', 'TVS-2', 3, 'delayed', date '2026-03-09', timestamp '2026-03-01 12:00:00', date '2026-03-02'
-          union all select 'SHP-2', 'PO-2', 'TVS-2', 3, 'booked', date '2026-03-08', timestamp '2026-03-01 09:00:00', date '2026-03-02'
-          union all select 'SHP-3', 'po-3 ', 'TVS-3', 3, 'booked', date '2026-03-20', timestamp '2026-03-01 09:00:00', date '2026-03-02'
-          union all select 'SHP-3', 'po-3 ', 'TVS-3', 3, 'delayed', date '9999-12-31', timestamp '2026-03-02 09:00:00', date '2026-03-03'
+              datetime '2026-03-01 10:00:00' as updated_at, date '2026-03-02' as _night
+          union all select 'SHP-1', 'PO-1', 'tvs-1 ', 5, 'delayed', date '2026-03-12', datetime '2026-03-02 10:00:00', date '2026-03-03'
+          union all select 'SHP-1', 'PO-1', 'tvs-1 ', 5, 'delayed', date '2026-03-15', datetime '2026-03-03 10:00:00', date '2026-03-04'
+          union all select 'SHP-1', 'PO-1', 'tvs-1 ', 5, 'delivered', date '2026-03-15', datetime '2026-03-15 10:00:00', date '2026-03-16'
+          union all select 'SHP-2', 'PO-2', 'TVS-2', 3, 'delayed', date '2026-03-09', datetime '2026-03-01 12:00:00', date '2026-03-02'
+          union all select 'SHP-2', 'PO-2', 'TVS-2', 3, 'booked', date '2026-03-08', datetime '2026-03-01 09:00:00', date '2026-03-02'
+          union all select 'SHP-3', 'po-3 ', 'TVS-3', 3, 'booked', date '2026-03-20', datetime '2026-03-01 09:00:00', date '2026-03-02'
+          union all select 'SHP-3', 'po-3 ', 'TVS-3', 3, 'delayed', date '9999-12-31', datetime '2026-03-02 09:00:00', date '2026-03-03'
     expect:
       rows:
         - {shipment_id: SHP-1, purchase_order: PO-1, item_id: TVS-1, status: delivered, stated_eta: 2026-03-15, eta: 2026-03-15, eta_changes: 2, last_updated_night: 2026-03-16}
@@ -648,16 +648,16 @@ unit_tests:
           select
               1 as RECID, 'WEB-1' as SALESID, 'A' as ITEMID, 'D1' as INVENTDIMID, 'LOT-1' as INVENTTRANSID,
               2 as QTYORDERED, 200 as LINEAMOUNT, 3 as SALESSTATUS,
-              timestamp '2026-01-02 10:00:00' as CREATEDDATETIME,
-              timestamp '2026-01-03 10:00:00' as MODIFIEDDATETIME, 'F' as _op, date '2026-01-05' as _night
-          union all select 2, 'RET-1', 'A', 'D1', 'LOT-2', -1, -100, 3, timestamp '2026-01-04 10:00:00', timestamp '2026-01-04 11:00:00', 'F', date '2026-01-05'
-          union all select 3, 'WEB-3', 'A', 'D1', 'LOT-3', 2, 200, 1, timestamp '2026-01-02 10:00:00', timestamp '2026-01-03 10:00:00', 'F', date '2026-01-05'
-          union all select 4, 'WEB-4', 'A', 'D1', 'LOT-4', 3, 300, 3, timestamp '2026-01-01 10:00:00', timestamp '2026-01-02 10:00:00', 'F', date '2026-01-05'
-          union all select 5, 'WEB-5', 'A', 'D1', 'LOT-5', 1, 100, 4, timestamp '2026-01-01 10:00:00', timestamp '2026-01-02 10:00:00', 'F', date '2026-01-05'
-          union all select 6, 'SO-1', 'A', 'D1', 'LOT-6', 1, 100, 3, timestamp '2026-01-04 10:00:00', timestamp '2026-01-04 11:00:00', 'F', date '2026-01-05'
-          union all select 7, 'WEB-7', 'A', 'D1', 'LOT-7', 2, 200, 1, timestamp '2026-01-04 10:00:00', timestamp '2026-01-04 10:00:00', 'F', date '2026-01-05'
-          union all select 7, 'WEB-7', 'A', 'D1', 'LOT-7', 2, 200, 3, timestamp '2026-01-04 10:00:00', timestamp '2026-01-05 10:00:00', 'U', date '2026-01-06'
-          union all select 8, 'DRAFT', 'A', 'D1', 'LOT-8', 40, 4000, 1, timestamp '2026-01-04 10:00:00', timestamp '2026-01-04 11:00:00', 'F', date '2026-01-05'
+              datetime '2026-01-02 10:00:00' as CREATEDDATETIME,
+              datetime '2026-01-03 10:00:00' as MODIFIEDDATETIME, 'F' as _op, date '2026-01-05' as _night
+          union all select 2, 'RET-1', 'A', 'D1', 'LOT-2', -1, -100, 3, datetime '2026-01-04 10:00:00', datetime '2026-01-04 11:00:00', 'F', date '2026-01-05'
+          union all select 3, 'WEB-3', 'A', 'D1', 'LOT-3', 2, 200, 1, datetime '2026-01-02 10:00:00', datetime '2026-01-03 10:00:00', 'F', date '2026-01-05'
+          union all select 4, 'WEB-4', 'A', 'D1', 'LOT-4', 3, 300, 3, datetime '2026-01-01 10:00:00', datetime '2026-01-02 10:00:00', 'F', date '2026-01-05'
+          union all select 5, 'WEB-5', 'A', 'D1', 'LOT-5', 1, 100, 4, datetime '2026-01-01 10:00:00', datetime '2026-01-02 10:00:00', 'F', date '2026-01-05'
+          union all select 6, 'SO-1', 'A', 'D1', 'LOT-6', 1, 100, 3, datetime '2026-01-04 10:00:00', datetime '2026-01-04 11:00:00', 'F', date '2026-01-05'
+          union all select 7, 'WEB-7', 'A', 'D1', 'LOT-7', 2, 200, 1, datetime '2026-01-04 10:00:00', datetime '2026-01-04 10:00:00', 'F', date '2026-01-05'
+          union all select 7, 'WEB-7', 'A', 'D1', 'LOT-7', 2, 200, 3, datetime '2026-01-04 10:00:00', datetime '2026-01-05 10:00:00', 'U', date '2026-01-06'
+          union all select 8, 'DRAFT', 'A', 'D1', 'LOT-8', 40, 4000, 1, datetime '2026-01-04 10:00:00', datetime '2026-01-04 11:00:00', 'F', date '2026-01-05'
       - input: ref('stg_ax__sales_orders')
         rows:
           - {sales_order_id: WEB-1, statement_id: null, known_from: 1900-01-01, known_to: 9999-12-31}
@@ -712,8 +712,8 @@ unit_tests:
         rows: |
           select
               RECID, 'WEB-1' as SALESID, 'A' as ITEMID, 'D1' as INVENTDIMID, LOT as INVENTTRANSID, QTYORDERED,
-              100 * QTYORDERED as LINEAMOUNT, SALESSTATUS, timestamp '2026-01-01 10:00:00' as CREATEDDATETIME,
-              timestamp '2026-01-02 10:00:00' as MODIFIEDDATETIME, _op, _night
+              100 * QTYORDERED as LINEAMOUNT, SALESSTATUS, datetime '2026-01-01 10:00:00' as CREATEDDATETIME,
+              datetime '2026-01-02 10:00:00' as MODIFIEDDATETIME, _op, _night
           from (
               select 1 as RECID, 'LOT-1' as LOT, 2 as QTYORDERED, 1 as SALESSTATUS, 'F' as _op, date '2026-01-05' as _night
               union all select 2, 'LOT-2', 2, 1, 'F', date '2026-01-05'
@@ -812,9 +812,9 @@ unit_tests:
           select
               1 as RECID, 'QUOTE' as SALESID, 'A' as ITEMID, 'D1' as INVENTDIMID, 'LOT-1' as INVENTTRANSID,
               2 as QTYORDERED, 200 as LINEAMOUNT, 1 as SALESSTATUS,
-              timestamp '2026-01-02 10:00:00' as CREATEDDATETIME,
-              timestamp '2026-01-02 10:00:00' as MODIFIEDDATETIME, 'F' as _op, date '2026-01-05' as _night
-          union all select 2, 'BACK', 'A', 'D1', 'LOT-2', 1, 100, 1, timestamp '2026-01-02 10:00:00', timestamp '2026-01-02 10:00:00', 'F', date '2026-01-05'
+              datetime '2026-01-02 10:00:00' as CREATEDDATETIME,
+              datetime '2026-01-02 10:00:00' as MODIFIEDDATETIME, 'F' as _op, date '2026-01-05' as _night
+          union all select 2, 'BACK', 'A', 'D1', 'LOT-2', 1, 100, 1, datetime '2026-01-02 10:00:00', datetime '2026-01-02 10:00:00', 'F', date '2026-01-05'
       - input: ref('stg_ax__sales_orders')
         rows:
           - {sales_order_id: QUOTE, statement_id: null, turned_on: 2026-01-11, known_from: 2026-01-12, known_to: 9999-12-31}
@@ -856,14 +856,14 @@ unit_tests:
         rows: |
           select
               RECID, OFFERID, 'Winter' as NAME, STATUS, 2 as PERIODICDISCOUNTTYPE, VALIDFROM,
-              timestamp '2026-01-20' as VALIDTO, timestamp '2025-12-20 10:00:00' as CREATEDDATETIME, 'F' as _op, _night
+              datetime '2026-01-20' as VALIDTO, datetime '2025-12-20 10:00:00' as CREATEDDATETIME, 'F' as _op, _night
           from (
-              select 1 as RECID, 'A' as OFFERID, 1 as STATUS, timestamp '2026-01-01' as VALIDFROM, date '2026-01-05' as _night
-              union all select 2, 'B', 1, timestamp '2026-01-01', date '2026-01-05'
-              union all select 2, 'B', 0, timestamp '2026-01-01', date '2026-01-12'
-              union all select 3, 'C', 1, timestamp '2026-01-01', date '2026-01-05'
-              union all select 3, 'C', 1, timestamp '2026-01-01', date '2026-01-12'
-              union all select 4, 'D', 1, timestamp '2026-01-15', date '2026-01-05'
+              select 1 as RECID, 'A' as OFFERID, 1 as STATUS, datetime '2026-01-01' as VALIDFROM, date '2026-01-05' as _night
+              union all select 2, 'B', 1, datetime '2026-01-01', date '2026-01-05'
+              union all select 2, 'B', 0, datetime '2026-01-01', date '2026-01-12'
+              union all select 3, 'C', 1, datetime '2026-01-01', date '2026-01-05'
+              union all select 3, 'C', 1, datetime '2026-01-01', date '2026-01-12'
+              union all select 4, 'D', 1, datetime '2026-01-15', date '2026-01-05'
           ) as landed
       - input: source('ax', 'RETAILPERIODICDISCOUNTLINE')
         format: sql
@@ -917,12 +917,12 @@ unit_tests:
         rows: |
           select
               RECID, OFFERID, 'Winter' as NAME, 1 as STATUS, 2 as PERIODICDISCOUNTTYPE, VALIDFROM, VALIDTO,
-              timestamp '2025-12-20 22:00:00' as CREATEDDATETIME, 'F' as _op, _night
+              datetime '2025-12-20 22:00:00' as CREATEDDATETIME, 'F' as _op, _night
           from (
-              select 1 as RECID, 'A' as OFFERID, timestamp '2026-01-03' as VALIDFROM, timestamp '1900-01-01' as VALIDTO, date '2026-01-05' as _night
-              union all select 1, 'A', timestamp '2026-01-03', timestamp '2026-01-31', date '2026-01-12'
-              union all select 2, 'B', timestamp '1900-01-01', timestamp '1900-01-01', date '2026-01-05'
-              union all select 2, 'B', timestamp '1900-01-01', timestamp '1900-01-01', date '2026-01-12'
+              select 1 as RECID, 'A' as OFFERID, datetime '2026-01-03' as VALIDFROM, datetime '1900-01-01' as VALIDTO, date '2026-01-05' as _night
+              union all select 1, 'A', datetime '2026-01-03', datetime '2026-01-31', date '2026-01-12'
+              union all select 2, 'B', datetime '1900-01-01', datetime '1900-01-01', date '2026-01-05'
+              union all select 2, 'B', datetime '1900-01-01', datetime '1900-01-01', date '2026-01-12'
           ) as landed
       - input: source('ax', 'RETAILPERIODICDISCOUNTLINE')
         format: sql
@@ -963,12 +963,12 @@ unit_tests:
         rows: |
           select
               1 as RECID, 100 as ASSORTMENTID, 1 as PRODUCTID, 0 as LINETYPE,
-              timestamp '2025-03-01' as VALIDFROM, timestamp '2154-12-31 23:59:59' as VALIDTO,
+              datetime '2025-03-01' as VALIDFROM, datetime '2154-12-31 23:59:59' as VALIDTO,
               'F' as _op, date '2026-01-05' as _night
-          union all select 2, 100, 2, 0, timestamp '1900-01-01', timestamp '1900-01-01', 'F', date '2026-01-05'
-          union all select 1, 100, 1, 0, timestamp '2025-03-01', timestamp '2154-12-31 23:59:59', 'F', date '2026-01-07'
-          union all select 2, 100, 2, 0, timestamp '1900-01-01', timestamp '1900-01-01', 'F', date '2026-01-07'
-          union all select 3, 100, 3, 0, timestamp '1900-01-01', timestamp '1900-01-01', 'F', date '2026-01-07'
+          union all select 2, 100, 2, 0, datetime '1900-01-01', datetime '1900-01-01', 'F', date '2026-01-05'
+          union all select 1, 100, 1, 0, datetime '2025-03-01', datetime '2154-12-31 23:59:59', 'F', date '2026-01-07'
+          union all select 2, 100, 2, 0, datetime '1900-01-01', datetime '1900-01-01', 'F', date '2026-01-07'
+          union all select 3, 100, 3, 0, datetime '1900-01-01', datetime '1900-01-01', 'F', date '2026-01-07'
       - input: source('ax', 'RETAILASSORTMENTLOOKUPCHANNELGROUP')
         format: sql
         rows: |
@@ -1010,12 +1010,12 @@ unit_tests:
         rows: |
           select
               1 as RECID, 100 as ASSORTMENTID, 1 as PRODUCTID, 0 as LINETYPE,
-              timestamp '2025-03-01' as VALIDFROM, timestamp '2154-12-31 23:59:59' as VALIDTO,
+              datetime '2025-03-01' as VALIDFROM, datetime '2154-12-31 23:59:59' as VALIDTO,
               'F' as _op, date '2026-01-05' as _night
-          union all select 2, 100, 2, 0, timestamp '1900-01-01', timestamp '1900-01-01', 'F', date '2026-01-05'
-          union all select 4, 100, 4, 1, timestamp '2025-03-01', timestamp '2154-12-31 23:59:59', 'F', date '2026-01-05'
-          union all select 12, 100, 2, 0, timestamp '1900-01-01', timestamp '1900-01-01', 'F', date '2026-01-07'
-          union all select 4, 100, 4, 1, timestamp '2025-03-01', timestamp '2154-12-31 23:59:59', 'F', date '2026-01-07'
+          union all select 2, 100, 2, 0, datetime '1900-01-01', datetime '1900-01-01', 'F', date '2026-01-05'
+          union all select 4, 100, 4, 1, datetime '2025-03-01', datetime '2154-12-31 23:59:59', 'F', date '2026-01-05'
+          union all select 12, 100, 2, 0, datetime '1900-01-01', datetime '1900-01-01', 'F', date '2026-01-07'
+          union all select 4, 100, 4, 1, datetime '2025-03-01', datetime '2154-12-31 23:59:59', 'F', date '2026-01-07'
       - input: source('ax', 'RETAILASSORTMENTLOOKUPCHANNELGROUP')
         format: sql
         rows: |

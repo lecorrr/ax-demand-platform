@@ -34,7 +34,7 @@ def test_python_and_sql_agree_on_when_a_change_is_seen_first() -> None:
     unit_tests = {test["name"]: test for test in yaml.safe_load(file.read_text())["unit_tests"]}
     example = unit_tests["a_receipt_is_known_from_the_next_landing_at_five"]
     receipts = example["given"][1]["rows"]
-    moments_by_id = re.findall(r"select (\d+)(?: as RECID)?, timestamp '([^']+)'", receipts)
+    moments_by_id = re.findall(r"select (\d+)(?: as RECID)?, datetime '([^']+)'", receipts)
     expected = {row["till_line_id"]: row["known_from"] for row in example["expect"]["rows"]}
     assert len(moments_by_id) == len(expected) == 8
     for number, moment in moments_by_id:
