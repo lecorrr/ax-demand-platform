@@ -51,6 +51,44 @@ unit_tests:
         - {location_id: S1, business_day: 2026-01-03, reported_on: 2026-01-04}
         - {location_id: S1, business_day: 2026-01-04, reported_on: 2026-01-20}
 
+  - name: a_night_learns_of_the_day_before_it_and_of_days_long_gone
+    model: int_stock_changes
+    description: >
+      Three units came and one went in the years before the first day of trade. Then two come on the 1st
+      and one is sold on the 2nd. Another is sold on the 3rd, but the night of the 6th is the first to
+      hear of it. A count that finds five units on the 4th is deleted a night later. What will be known
+      on the 8th, nobody knows yet, and the listing that ends then has no end for now.
+    given:
+      - input: ref('int_nights')
+        rows:
+          - {purpose: last night, as_of: 2026-01-07, first_day: 2026-01-01, is_recorded: true}
+      - input: ref('int_movement_versions')
+        rows:
+          - {movement_id: y, movement_type: transfer receipt, location_id: S1, item_id: X, stock_day: 2019-05-01, units: 3, known_from: 2026-01-02, known_to: 9999-12-31}
+          - {movement_id: z, movement_type: till sale, location_id: S1, item_id: X, stock_day: 2020-02-29, units: -1, known_from: 2026-01-02, known_to: 2026-01-08}
+          - {movement_id: a, movement_type: transfer receipt, location_id: S1, item_id: X, stock_day: 2026-01-01, units: 2, known_from: 2026-01-02, known_to: 9999-12-31}
+          - {movement_id: b, movement_type: till sale, location_id: S1, item_id: X, stock_day: 2026-01-02, units: -1, known_from: 2026-01-03, known_to: 9999-12-31}
+          - {movement_id: c, movement_type: till sale, location_id: S1, item_id: X, stock_day: 2026-01-03, units: -1, known_from: 2026-01-06, known_to: 9999-12-31}
+          - {movement_id: d, movement_type: count, location_id: S1, item_id: X, stock_day: 2026-01-04, units: 5, known_from: 2026-01-05, known_to: 2026-01-06}
+      - input: ref('int_sale_versions')
+        rows:
+          - {sale_id: b, location_id: S1, item_id: X, business_day: 2026-01-02, units_sold: 1, known_from: 2026-01-03, known_to: 9999-12-31}
+          - {sale_id: c, location_id: S1, item_id: X, business_day: 2026-01-03, units_sold: 1, known_from: 2026-01-06, known_to: 9999-12-31}
+      - input: ref('int_listings')
+        rows:
+          - {location_id: S1, item_id: X, is_exclusion: false, listed_from: 2026-01-01, listed_to: 2026-01-07, known_from: 1900-01-01, known_to: 9999-12-31}
+          - {location_id: S1, item_id: X, is_exclusion: true, listed_from: 2026-01-02, listed_to: 2026-01-03, known_from: 2026-01-03, known_to: 9999-12-31}
+    expect:
+      rows:
+        - {location_id: S1, item_id: X, business_day: 2025-12-31, night: 2026-01-02, is_late: true, units: 2, units_in: 3, units_sold: 0, listings: 0}
+        - {location_id: S1, item_id: X, business_day: 2026-01-01, night: 1900-01-01, is_late: false, units: 0, units_in: 0, units_sold: 0, listings: 1}
+        - {location_id: S1, item_id: X, business_day: 2026-01-01, night: 2026-01-02, is_late: false, units: 2, units_in: 2, units_sold: 0, listings: 0}
+        - {location_id: S1, item_id: X, business_day: 2026-01-02, night: 2026-01-03, is_late: false, units: -1, units_in: 0, units_sold: 1, listings: -1000}
+        - {location_id: S1, item_id: X, business_day: 2026-01-03, night: 2026-01-06, is_late: true, units: -1, units_in: 0, units_sold: 1, listings: 0}
+        - {location_id: S1, item_id: X, business_day: 2026-01-04, night: 2026-01-03, is_late: false, units: 0, units_in: 0, units_sold: 0, listings: 1000}
+        - {location_id: S1, item_id: X, business_day: 2026-01-04, night: 2026-01-05, is_late: false, units: 5, units_in: 5, units_sold: 0, listings: 0}
+        - {location_id: S1, item_id: X, business_day: 2026-01-04, night: 2026-01-06, is_late: true, units: -5, units_in: -5, units_sold: 0, listings: 0}
+
   - name: a_day_has_a_version_for_every_night_that_learnt_something_of_it
     model: int_stock_day_versions
     description: >
@@ -61,20 +99,15 @@ unit_tests:
       - input: ref('int_nights')
         rows:
           - {purpose: last night, as_of: 2026-01-07, first_day: 2026-01-01, is_recorded: true}
-      - input: ref('int_movement_versions')
+      - input: ref('int_stock_changes')
         rows:
-          - {movement_id: a, movement_type: transfer receipt, location_id: S1, item_id: X, stock_day: 2026-01-01, units: 2, known_from: 2026-01-02, known_to: 9999-12-31}
-          - {movement_id: b, movement_type: till sale, location_id: S1, item_id: X, stock_day: 2026-01-02, units: -1, known_from: 2026-01-03, known_to: 9999-12-31}
-          - {movement_id: c, movement_type: till sale, location_id: S1, item_id: X, stock_day: 2026-01-03, units: -1, known_from: 2026-01-06, known_to: 9999-12-31}
-          - {movement_id: d, movement_type: count, location_id: S1, item_id: X, stock_day: 2026-01-04, units: 5, known_from: 2026-01-05, known_to: 2026-01-06}
-          - {movement_id: e, movement_type: transfer receipt, location_id: S1, item_id: X, stock_day: 2026-01-05, units: 1, known_from: 2026-01-06, known_to: 9999-12-31}
-      - input: ref('int_sale_versions')
-        rows:
-          - {sale_id: b, location_id: S1, item_id: X, business_day: 2026-01-02, units_sold: 1, known_from: 2026-01-03, known_to: 9999-12-31}
-          - {sale_id: c, location_id: S1, item_id: X, business_day: 2026-01-03, units_sold: 1, known_from: 2026-01-06, known_to: 9999-12-31}
-      - input: ref('int_listings')
-        rows:
-          - {location_id: S1, item_id: X, is_exclusion: false, listed_from: 2026-01-01, listed_to: 2026-12-31, known_from: 1900-01-01, known_to: 9999-12-31}
+          - {location_id: S1, item_id: X, business_day: 2026-01-01, night: 1900-01-01, is_late: false, units: 0, units_in: 0, units_sold: 0, listings: 1}
+          - {location_id: S1, item_id: X, business_day: 2026-01-01, night: 2026-01-02, is_late: false, units: 2, units_in: 2, units_sold: 0, listings: 0}
+          - {location_id: S1, item_id: X, business_day: 2026-01-02, night: 2026-01-03, is_late: false, units: -1, units_in: 0, units_sold: 1, listings: 0}
+          - {location_id: S1, item_id: X, business_day: 2026-01-03, night: 2026-01-06, is_late: true, units: -1, units_in: 0, units_sold: 1, listings: 0}
+          - {location_id: S1, item_id: X, business_day: 2026-01-04, night: 2026-01-05, is_late: false, units: 5, units_in: 5, units_sold: 0, listings: 0}
+          - {location_id: S1, item_id: X, business_day: 2026-01-04, night: 2026-01-06, is_late: true, units: -5, units_in: -5, units_sold: 0, listings: 0}
+          - {location_id: S1, item_id: X, business_day: 2026-01-05, night: 2026-01-06, is_late: false, units: 1, units_in: 1, units_sold: 0, listings: 0}
       - input: ref('stg_ax__locations')
         rows:
           - {location_id: S1, location_kind: store}

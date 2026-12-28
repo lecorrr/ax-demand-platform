@@ -10,108 +10,47 @@
 {%- set first_day -%}
 (select first_day from {{ ref('int_nights') }} where purpose = 'last night')
 {%- endset %}
-{#- One exclusion outweighs any number of assortments that list the item. #}
-{%- set listing = 'case when is_exclusion then -1000 else 1 end' %}
-with learnt as (
-
-    {% for night, sign in [('known_from', 1), ('known_to', -1)] %}
-    select
-        location_id,
-        item_id,
-        stock_day as day,
-        {{ night }} as night,
-        {{ sign }} * units as units,
-        {{ sign }} * greatest(units, 0) as units_in,
-        0 as units_sold,
-        0 as listings
-    from {{ ref('int_movement_versions') }}
-    union all
-    select location_id, item_id, business_day, {{ night }}, 0, 0, {{ sign }} * units_sold, 0
-    from {{ ref('int_sale_versions') }}
-    union all
-    -- A listing is open from its first day until the day after its last.
-    select location_id, item_id, listed_from, {{ night }}, 0, 0, 0, {{ sign }} * {{ listing }}
-    from {{ ref('int_listings') }}
-    union all
-    select
-        location_id,
-        item_id,
-        {{ add_days('least(listed_to, ' ~ last_night ~ ')', 1) }},
-        {{ night }},
-        0,
-        0,
-        0,
-        {{ -sign }} * {{ listing }}
-    from {{ ref('int_listings') }}
-    {% if not loop.last %}union all{% endif %}
-    {% endfor %}
-
-),
-
-dated as (
-
-    -- What was before the first day of trade counts together, on the day before it. A chain has years
-    -- of papers from that time, and nobody needs a row a day of them.
-    select
-        location_id,
-        item_id,
-        greatest(day, {{ add_days(first_day, -1) }}) as day,
-        night,
-        units,
-        units_in,
-        units_sold,
-        listings
-    from learnt
-
-),
-
-changes as (
-
-    select
-        location_id,
-        item_id,
-        day,
-        night,
-        -- The day had been known without it.
-        night > {{ add_days('day', 1) }} as is_late,
-        sum(units) as units,
-        sum(units_in) as units_in,
-        sum(units_sold) as units_sold,
-        sum(listings) as listings
-    from dated
-    where night <= {{ last_night }} and day < {{ last_night }}
-    group by location_id, item_id, day, night
-    -- By its full name the column that is summed, and not the sum: BigQuery would take that one.
-    having
-        sum(dated.units) <> 0 or sum(dated.units_in) <> 0
-        or sum(dated.units_sold) <> 0 or sum(dated.listings) <> 0
-
-),
-
-calendar as (
-
-    {{ all_days(
-        '(select min(day) from changes)',
-        '(select ' ~ add_days('as_of', -1) ~ ' from ' ~ ref('int_nights') ~ " where purpose = 'last night')"
-    ) }}
-
-),
-
-in_time as (
+with in_time as (
 
     -- Units and listings change all days after them as well, and a late change is in time for those
     -- that had not been known yet.
     select
         location_id,
         item_id,
-        greatest(day, {{ add_days('night', -1) }}) as business_day,
-        sum(units) as units,
-        sum(listings) as listings,
-        sum(case when is_late then 0 else units end) as net_units,
-        sum(case when is_late then 0 else units_in end) as units_in,
-        sum(case when is_late then 0 else units_sold end) as units_sold
-    from changes
-    group by 1, 2, 3
+        greatest(business_day, {{ add_days('night', -1) }}) as known_day,
+        units,
+        listings,
+        case when is_late then 0 else units end as net_units,
+        case when is_late then 0 else units_in end as units_in,
+        case when is_late then 0 else units_sold end as units_sold
+    from {{ ref('int_stock_changes') }}
+    union all
+    -- What came late may be of a day before all of these, and that day has a first version too.
+    select location_id, item_id, min(business_day), 0, 0, 0, 0, 0
+    from {{ ref('int_stock_changes') }}
+    group by location_id, item_id
+
+),
+
+spans as (
+
+    -- What was there holds until the next day that something changed in time.
+    select
+        location_id,
+        item_id,
+        known_day,
+        coalesce(
+            {{ add_days('lead(known_day) over history', -1) }},
+            {{ add_days(last_night, -1) }}
+        ) as last_day,
+        sum(sum(units)) over history as closing_units,
+        sum(sum(listings)) over history as listings,
+        sum(net_units) as net_units,
+        sum(units_in) as units_in,
+        sum(units_sold) as units_sold
+    from in_time
+    group by location_id, item_id, known_day
+    window history as (partition by location_id, item_id order by known_day)
 
 ),
 
@@ -119,70 +58,54 @@ first_versions as (
 
     -- Every day as the night after it knew it.
     select
-        series.location_id,
-        series.item_id,
-        calendar.day as business_day,
-        {{ add_days('calendar.day', 1) }} as known_from,
-        sum(coalesce(in_time.units, 0)) over history as closing_units,
-        sum(coalesce(in_time.listings, 0)) over history as listings,
-        coalesce(in_time.net_units, 0) as net_units,
-        coalesce(in_time.units_in, 0) as units_in,
-        coalesce(in_time.units_sold, 0) as units_sold,
-        case when reports.reported_on <= {{ add_days('calendar.day', 1) }} then 1 else 0 end as reports
-    from (
-        select location_id, item_id, min(day) as first_day from changes group by location_id, item_id
-    ) as series
-    inner join calendar on calendar.day >= series.first_day
-    left join in_time
-        on series.location_id = in_time.location_id
-        and series.item_id = in_time.item_id
-        and calendar.day = in_time.business_day
+        spans.location_id,
+        spans.item_id,
+        spans.day as business_day,
+        {{ add_days('spans.day', 1) }} as known_from,
+        spans.closing_units,
+        spans.listings,
+        case when spans.day = spans.known_day then spans.net_units else 0 end as net_units,
+        case when spans.day = spans.known_day then spans.units_in else 0 end as units_in,
+        case when spans.day = spans.known_day then spans.units_sold else 0 end as units_sold,
+        reports.reported_on
+    from ({{ every_day_of('spans', 'known_day', 'last_day') }}) as spans
     left join {{ ref('int_reported_store_days') }} as reports
-        on series.location_id = reports.location_id
-        and calendar.day = reports.business_day
-    window history as (
-        partition by series.location_id, series.item_id
-        order by calendar.day rows unbounded preceding
-    )
+        on spans.location_id = reports.location_id
+        and spans.day = reports.business_day
+
+),
+
+late as (
+
+    -- What moves neither units nor listings is news of its own day only.
+    select
+        *,
+        case
+            when units <> 0 or listings <> 0 then {{ add_days('night', -2) }} else business_day
+        end as last_day
+    from {{ ref('int_stock_changes') }}
+    where is_late
 
 ),
 
 later_changes as (
 
     select
-        changes.location_id,
-        changes.item_id,
-        calendar.day as business_day,
-        changes.night as known_from,
-        changes.units as closing_units,
-        changes.listings,
-        case when calendar.day = changes.day then changes.units else 0 end as net_units,
-        case when calendar.day = changes.day then changes.units_in else 0 end as units_in,
-        case when calendar.day = changes.day then changes.units_sold else 0 end as units_sold,
-        0 as reports
-    from changes
-    inner join calendar
-        on calendar.day >= changes.day
-        and calendar.day < {{ add_days('changes.night', -1) }}
-        and (calendar.day = changes.day or changes.units <> 0 or changes.listings <> 0)
-    where changes.is_late
+        location_id,
+        item_id,
+        day as business_day,
+        night as known_from,
+        units as closing_units,
+        listings,
+        case when day = business_day then units else 0 end as net_units,
+        case when day = business_day then units_in else 0 end as units_in,
+        case when day = business_day then units_sold else 0 end as units_sold,
+        cast(null as date) as reported_on
+    from ({{ every_day_of('late', 'business_day', 'last_day') }}) as late
     union all
-    select
-        days.location_id,
-        days.item_id,
-        days.business_day,
-        reports.reported_on,
-        0,
-        0,
-        0,
-        0,
-        0,
-        1
-    from first_versions as days
-    inner join {{ ref('int_reported_store_days') }} as reports
-        on days.location_id = reports.location_id
-        and days.business_day = reports.business_day
-        and reports.reported_on > days.known_from
+    select location_id, item_id, business_day, reported_on, 0, 0, 0, 0, 0, reported_on
+    from first_versions
+    where reported_on > known_from
 
 ),
 
@@ -217,7 +140,7 @@ versions as (
         sum(sum(net_units)) over history as net_units,
         sum(sum(units_in)) over history as units_in,
         sum(sum(units_sold)) over history as units_sold,
-        sum(sum(reports)) over history as reports,
+        max(max(reported_on)) over history as reported_on,
         coalesce(lead(known_from) over history, {{ forever() }}) as known_to
     from (
         select days.*
@@ -245,7 +168,8 @@ described as (
         versions.units_in,
         versions.units_sold,
         versions.closing_units,
-        locations.location_kind <> 'store' or versions.reports > 0 as is_reported,
+        locations.location_kind <> 'store'
+        or coalesce(versions.reported_on <= versions.known_from, false) as is_reported,
         versions.known_from,
         versions.known_to
     from versions

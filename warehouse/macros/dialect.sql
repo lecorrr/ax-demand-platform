@@ -81,6 +81,20 @@
   select day from unnest(generate_date_array({{ first }}, {{ last }})) as day
 {%- endmacro %}
 
+{# Each row once for every day from one of its columns to another, with that day as `day`. #}
+{% macro every_day_of(rows, first, last) %}{{ return(adapter.dispatch('every_day_of', 'axdemand')(rows, first, last)) }}{% endmacro %}
+
+{% macro default__every_day_of(rows, first, last) -%}
+  select *, cast(unnest(generate_series({{ first }}, {{ last }}, interval 1 day)) as date) as day
+  from {{ rows }}
+{%- endmacro %}
+
+{% macro bigquery__every_day_of(rows, first, last) -%}
+  select {{ rows }}.*, day
+  from {{ rows }}
+  cross join unnest(generate_date_array({{ rows }}.{{ first }}, {{ rows }}.{{ last }})) as day
+{%- endmacro %}
+
 {#
   AX keeps pieces and money in numeric(32,16). Pieces are whole, money has two decimals, and a rate
   has four. The types are written in a way both engines read. The rounding is written out, so that no

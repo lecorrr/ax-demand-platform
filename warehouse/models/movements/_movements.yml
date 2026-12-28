@@ -3,6 +3,13 @@ models:
     description: What customers bought and brought back, line by line, as each night knew it.
   - name: int_movement_versions
     description: Everything that changed how much there is to sell, as each night knew it.
+  - name: int_stock_changes
+    description: >
+      What each night has learnt of each day of an item in a place: units that moved, came or were sold,
+      and listings that began or ended. What was before the first day of trade is on the day before it.
+    data_tests:
+      - one_row_per:
+          arguments: {columns: [location_id, item_id, business_day, night]}
   - name: int_stock_day_versions
     description: >
       Stock, sales and availability of every item in every place on every day, as each night knew

@@ -62,3 +62,24 @@ def test_no_join_asks_a_third_table_for_its_condition(queries: dict[str, exp.Exp
     ]
     assert len(conditions) > 60
     assert [(name, on.sql()) for name, on in conditions if on.find(exp.Select)] == []
+
+
+def test_no_query_grows_until_it_cannot_be_planned(queries: dict[str, exp.Expr]) -> None:
+    """A CTE is worked out anew wherever it is used, so a few can come to hundreds of reads."""
+    assert {name: _reads(query) for name, query in queries.items() if _reads(query) > 50} == {}
+    growing = "with a as (select * from t), b as (select * from a join a as c using (x))"
+    assert _reads(sqlglot.parse_one(f"{growing} select * from b cross join b as d")) == 4
+
+
+def _reads(query: exp.Expr) -> int:
+    """How often it reads a table."""
+    behind: dict[str, int] = {}
+
+    def count(part: exp.Expr) -> int:
+        return sum(behind.get(table.name, 1) for table in part.find_all(exp.Table))
+
+    body = query.copy()
+    ctes = body.args.pop("with_", None)
+    for cte in ctes.expressions if ctes else []:
+        behind[cte.alias] = count(cte.this)
+    return count(body)
