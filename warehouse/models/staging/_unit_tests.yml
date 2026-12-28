@@ -634,8 +634,9 @@ unit_tests:
       The first landing is the night of the 5th. Line 1 is an order of two that was collected. Line 2
       brings one of them back. Of line 3 one piece was collected and one still waits. Line 4 was closed
       with one piece of three, and line 5 cancelled, both before the first landing. Line 6 is the copy
-      of a till receipt. Line 7 is closed with one of two while the platform watches. The draft of 40
-      has no order, because stg_ax__sales_orders leaves it out.
+      of a till receipt. Line 7 is closed with one of two while the platform watches, and half of its
+      amount ends in half a kopeck. The draft of 40 has no order, because stg_ax__sales_orders leaves it
+      out.
     given:
       - input: source('ax', 'landed_tables')
         format: sql
@@ -655,8 +656,8 @@ unit_tests:
           union all select 4, 'WEB-4', 'A', 'D1', 'LOT-4', 3, 300, 3, datetime '2026-01-01 10:00:00', datetime '2026-01-02 10:00:00', 'F', date '2026-01-05'
           union all select 5, 'WEB-5', 'A', 'D1', 'LOT-5', 1, 100, 4, datetime '2026-01-01 10:00:00', datetime '2026-01-02 10:00:00', 'F', date '2026-01-05'
           union all select 6, 'SO-1', 'A', 'D1', 'LOT-6', 1, 100, 3, datetime '2026-01-04 10:00:00', datetime '2026-01-04 11:00:00', 'F', date '2026-01-05'
-          union all select 7, 'WEB-7', 'A', 'D1', 'LOT-7', 2, 200, 1, datetime '2026-01-04 10:00:00', datetime '2026-01-04 10:00:00', 'F', date '2026-01-05'
-          union all select 7, 'WEB-7', 'A', 'D1', 'LOT-7', 2, 200, 3, datetime '2026-01-04 10:00:00', datetime '2026-01-05 10:00:00', 'U', date '2026-01-06'
+          union all select 7, 'WEB-7', 'A', 'D1', 'LOT-7', 2, numeric '2499.99', 1, datetime '2026-01-04 10:00:00', datetime '2026-01-04 10:00:00', 'F', date '2026-01-05'
+          union all select 7, 'WEB-7', 'A', 'D1', 'LOT-7', 2, numeric '2499.99', 3, datetime '2026-01-04 10:00:00', datetime '2026-01-05 10:00:00', 'U', date '2026-01-06'
           union all select 8, 'DRAFT', 'A', 'D1', 'LOT-8', 40, 4000, 1, datetime '2026-01-04 10:00:00', datetime '2026-01-04 11:00:00', 'F', date '2026-01-05'
       - input: ref('stg_ax__sales_orders')
         rows:
@@ -691,8 +692,8 @@ unit_tests:
         - {order_line_id: 4, units: 3, units_cancelled: 2, units_returned: 0, net_amount_uah: 100, ordered_on: 2026-01-01, cancelled_on: 2026-01-02, known_from: 2026-01-03, known_to: 9999-12-31}
         - {order_line_id: 5, units: 1, units_cancelled: 0, units_returned: 0, net_amount_uah: 100, ordered_on: 2026-01-01, cancelled_on: null, known_from: 2026-01-02, known_to: 2026-01-03}
         - {order_line_id: 5, units: 1, units_cancelled: 1, units_returned: 0, net_amount_uah: 0, ordered_on: 2026-01-01, cancelled_on: 2026-01-02, known_from: 2026-01-03, known_to: 9999-12-31}
-        - {order_line_id: 7, units: 2, units_cancelled: 0, units_returned: 0, net_amount_uah: 200, ordered_on: 2026-01-04, cancelled_on: null, known_from: 2026-01-05, known_to: 2026-01-06}
-        - {order_line_id: 7, units: 2, units_cancelled: 1, units_returned: 0, net_amount_uah: 100, ordered_on: 2026-01-04, cancelled_on: 2026-01-05, known_from: 2026-01-06, known_to: 9999-12-31}
+        - {order_line_id: 7, units: 2, units_cancelled: 0, units_returned: 0, net_amount_uah: 2499.99, ordered_on: 2026-01-04, cancelled_on: null, known_from: 2026-01-05, known_to: 2026-01-06}
+        - {order_line_id: 7, units: 2, units_cancelled: 1, units_returned: 0, net_amount_uah: 1250, ordered_on: 2026-01-04, cancelled_on: 2026-01-05, known_from: 2026-01-06, known_to: 9999-12-31}
 
   - name: an_order_line_that_ax_deletes_is_closed_with_what_was_delivered
     model: stg_ax__web_order_lines

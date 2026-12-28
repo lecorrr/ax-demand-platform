@@ -151,8 +151,11 @@ select
     greatest(versions.quantity, 0) as units,
     greatest(versions.quantity, 0) - greatest(versions.quantity_left, 0) as units_cancelled,
     greatest(-versions.quantity_left, 0) as units_returned,
-    {{ money('versions.LINEAMOUNT * versions.quantity_left / nullif(versions.quantity, 0)') }}
-        as net_amount_uah,
+    -- Rounded in whole kopecks: DuckDB divides in binary fractions, where half a kopeck is exact and
+    -- 0.005 is not.
+    {{ money(
+        'round(100 * versions.LINEAMOUNT * versions.quantity_left / nullif(versions.quantity, 0)) / 100'
+    ) }} as net_amount_uah,
     versions.ordered_on,
     case when versions.quantity_left <> versions.quantity then versions.closed_on end as cancelled_on,
     versions.known_from,
