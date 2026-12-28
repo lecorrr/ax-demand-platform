@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from axdemand.catalogue import DatasetContract
 from axdemand.errors import DatasetError
 from axdemand.folders import folder_lock, new_folder, sha256_of
+from axdemand.parquet import parquet_writer
 from axdemand.warehouse import Warehouse
 
 log = logging.getLogger(__name__)
@@ -144,7 +145,8 @@ class PublishedDataset:
             entries = {}
             for name, table in tables.items():
                 path = folder / f"{name}.parquet"
-                pq.write_table(table, path, compression="zstd")
+                with parquet_writer(path, table.schema) as writer:
+                    writer.write_table(table)
                 entries[name] = PublishedTable(
                     file=path.name,
                     rows=table.num_rows,

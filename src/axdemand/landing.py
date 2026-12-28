@@ -11,13 +11,13 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pyarrow as pa
-import pyarrow.parquet as pq
 
 from axdemand.contracts import Table
 from axdemand.errors import ChangesLost, LandingError, NightTaken, WrongNight
 from axdemand.folders import sha256_of
 from axdemand.lake import CONTENTS, MANIFEST, Lake, LandedTable, Manifest, Mode
 from axdemand.nights import Clock, tonight
+from axdemand.parquet import parquet_writer
 from axdemand.sources.ax import AxSnapshot, AxSource, Position
 from axdemand.sources.carrier import CarrierClient, shipment_table
 
@@ -51,7 +51,7 @@ class NightWriter:
         path = self._folder / f"{name}.parquet"
         schema = pa.schema([*rows.schema, pa.field("_night", pa.date32())])
         count = 0
-        with pq.ParquetWriter(path, schema, compression="zstd") as writer:
+        with parquet_writer(path, schema) as writer:
             for batch in rows:
                 night = pa.repeat(pa.scalar(self._night, pa.date32()), batch.num_rows)
                 writer.write_batch(

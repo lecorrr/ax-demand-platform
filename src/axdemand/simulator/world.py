@@ -7,12 +7,12 @@ from pathlib import Path
 import duckdb
 import numpy as np
 import pyarrow as pa
-import pyarrow.parquet as pq
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from axdemand.errors import SimulationError
 from axdemand.folders import write_whole
 from axdemand.nights import landing_moment
+from axdemand.parquet import parquet_writer
 from axdemand.simulator.ax_rows import write_journal
 from axdemand.simulator.chain import Chain, Size, build_chain
 from axdemand.simulator.days import ChainPlayer, Truth
@@ -126,7 +126,7 @@ def build_world(folder: Path, size: str, seed: int) -> World:
 def _write_truth(chain: Chain, truth: Truth, path: Path) -> None:
     """One row per store, item and day the item was listed or in stock."""
     schema = _truth_of(chain, truth, slice(0, 0)).schema
-    with pq.ParquetWriter(path, schema, compression="zstd") as writer:
+    with parquet_writer(path, schema) as writer:
         for first in range(0, chain.size.day_count, TRUTH_DAYS_AT_ONCE):
             writer.write_table(_truth_of(chain, truth, slice(first, first + TRUTH_DAYS_AT_ONCE)))
 

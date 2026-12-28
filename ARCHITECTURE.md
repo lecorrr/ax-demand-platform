@@ -115,7 +115,7 @@ The Python code is in `src/axdemand`. A module may import only from the rows bel
 | `sources` | reading: AX on SQL Server through change tracking, the carrier's API |
 | `bucket` | Cloud Storage: make an object that is not there yet, read, list. Nothing else knows Google |
 | `contracts` | what is expected of each AX table: columns, types, how it is loaded |
-| `config`, `folders`, `nights` | the settings; folders that appear whole or not at all; the rules of the clock |
+| `config`, `folders`, `nights`, `parquet` | the settings; folders that appear whole or not at all; the rules of the clock; how a Parquet file is written |
 | `errors` | what goes wrong in ways the platform knows. The command line turns them into a message |
 
 [`warehouse/`](warehouse) is the dbt project. What a number means is written there and nowhere in

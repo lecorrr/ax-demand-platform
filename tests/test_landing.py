@@ -13,7 +13,7 @@ import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
-from support import Chain
+from support import Chain, page_version
 
 from axdemand.contracts import Table, ax_tables
 from axdemand.errors import FolderError, LandingError, SourceError, WrongNight
@@ -81,8 +81,9 @@ def test_a_night_is_a_folder_with_every_table_and_what_the_manifest_says(chain: 
     assert listed == [(name, "full", manifest.tables[name].rows) for name in ax_tables()]
     lines = (folder / "manifest.json").read_text(encoding="utf-8").splitlines()
     assert lines[:2] == ["{", '  "source": "ax",'], "a person has to read it too"
-    movements = pq.read_metadata(folder / "INVENTTRANS.parquet")
-    assert movements.row_group(0).column(0).compression == "ZSTD"
+    movements = folder / "INVENTTRANS.parquet"
+    assert pq.read_metadata(movements).row_group(0).column(0).compression == "ZSTD"
+    assert page_version(movements) == 1
 
 
 def test_landing_a_night_again_changes_nothing(chain: Chain) -> None:

@@ -121,7 +121,7 @@ layers = [
     "datasets | lake",
     "catalogue | warehouse",
     "sources | bucket",
-    "config | contracts | folders | nights",
+    "config | contracts | folders | nights | parquet",
     "errors",
 ]
 
@@ -183,7 +183,7 @@ markers = [
 source_paths = ["src/"]
 only_mutate = [
     "src/axdemand/nights.py", "src/axdemand/folders.py", "src/axdemand/lake.py",
-    "src/axdemand/cloud_lake.py", "src/axdemand/landing.py",
+    "src/axdemand/cloud_lake.py", "src/axdemand/landing.py", "src/axdemand/parquet.py",
     "src/axdemand/quality/__init__.py", "src/axdemand/sources/carrier.py",
 ]
 also_copy = ["warehouse/"]

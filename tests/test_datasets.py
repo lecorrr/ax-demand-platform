@@ -8,7 +8,7 @@ from pathlib import Path
 import duckdb
 import pyarrow as pa
 import pytest
-from support import Chain
+from support import Chain, page_version
 
 from axdemand.catalogue import DatasetContract
 from axdemand.datasets import (
@@ -89,6 +89,7 @@ def test_a_reader_who_knows_nothing_of_folders_sees_every_snapshot(small: Small)
     query = f"select as_of, count(*) from '{path}' group by all order by all"
     found = duckdb.execute(query).fetchall()
     assert found == [(MONDAY, 2), (MONDAY + timedelta(days=7), 1)]
+    assert page_version(path) == 1
 
 
 def test_a_date_that_is_published_stays_as_it_is(small: Small) -> None:

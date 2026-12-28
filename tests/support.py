@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import duckdb
+import pyarrow.parquet as pq
 import pytest
 
 from axdemand.config import PROJECT_ROOT, Settings
@@ -207,6 +208,15 @@ class InBetween:
             return getattr(self._bucket, name)(*args)
 
         return call
+
+
+def page_version(path: Path) -> int:
+    """Of the data pages in a Parquet file. No library says it, so it is read from the first."""
+    first = pq.read_metadata(path).row_group(0).column(0).data_page_offset
+    with path.open("rb") as file:
+        file.seek(first)
+        # What every page begins with: its field 1, a number, is 0 in version 1 and 3 in version 2.
+        return {b"\x15\x00": 1, b"\x15\x06": 2}[file.read(2)]
 
 
 def service(variable: str, what: str) -> str:
