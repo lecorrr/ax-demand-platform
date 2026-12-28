@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install format check check-all long test mutants services demo drill drill-cloud infra web catalogue up down
+.PHONY: help install format check check-all check-cloud long test mutants services demo drill drill-cloud infra web catalogue up down
 
 # A global PYTHONPATH, such as the one a sourced ROS 2 setup sets, would put its packages and
 # pytest plugins ahead of the virtual environment's.
@@ -22,6 +22,7 @@ help:
 	@echo "check        format, lint, import rules, types, tests and coverage; what needs a service is skipped"
 	@echo "services     SQL Server, MLflow and stand-ins for BigQuery and Cloud Storage in Docker, for check-all"
 	@echo "check-all    what CI runs: check with nothing skipped (needs make services)"
+	@echo "check-cloud  the tests that only Google can answer (after terraform apply, see docs/google-cloud.md)"
 	@echo "long         names the files of code that are longer than 500 lines; there should be none"
 	@echo "test         tests only"
 	@echo "mutants      does a test notice when a line of the core is wrong (ten minutes)"
@@ -53,11 +54,23 @@ long:
 	@git ls-files 'src/*.py' 'src/*.sql' 'warehouse/*.sql' | xargs wc -l \
 		| awk '$$2 != "total" && $$1 > 500 {print $$2, $$1; long = 1} END {exit long}'
 
+# BigQuery's emulator gets slower with everything it was ever asked, so it begins anew.
 services:
-	docker compose --profile google up --detach --wait sqlserver mlflow bigquery storage
+	docker compose --profile google up --detach --wait sqlserver mlflow storage
+	docker compose --profile google up --detach --wait --force-recreate bigquery
 
 check-all:
 	CI=true $(TEST_SERVICES) $(MAKE) check
+
+# Terraform knows where Google's services are, and as whom to use them.
+said_by_terraform = $(shell terraform -chdir=infra output -raw $(1))
+
+check-cloud:
+	AXD_TEST_LAKE=$(call said_by_terraform,lake)/test \
+	AXD_TEST_LAKE_ACCOUNT=$(call said_by_terraform,landing_account) \
+	AXD_TEST_DATASET=$(call said_by_terraform,project).axdemand_test \
+	AXD_TEST_DATASET_ACCOUNT=$(call said_by_terraform,warehouse_account) \
+	uv run pytest -m cloud
 
 test:
 	uv run pytest -n auto

@@ -179,7 +179,7 @@ markers = [
     "sqlserver: needs a real SQL Server in AXD_TEST_SQLSERVER",
     "bigquery: needs the BigQuery emulator in AXD_TEST_BIGQUERY",
     "storage: needs the stand-in for Cloud Storage in AXD_TEST_STORAGE",
-    "cloud: needs a real bucket in AXD_TEST_LAKE, and is left out unless it is asked for",
+    "cloud: needs Google itself, and is left out unless it is asked for: make check-cloud",
     "mlflow: needs an MLflow server in AXD_TEST_MLFLOW",
 ]
 

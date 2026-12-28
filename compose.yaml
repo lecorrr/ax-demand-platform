@@ -202,11 +202,17 @@ services:
         condition: service_healthy
     profiles: [tools]
 
-  # For tests/test_cloud_warehouse.py: the models on BigQuery's emulator.
+  # For tests/test_bigquery.py and the warehouse in BigQuery: its emulator, which keeps all it was ever
+  # asked in memory.
   bigquery:
     <<: *hardened
     image: ghcr.io/goccy/bigquery-emulator:0.8.1@sha256:f4e428d265a93dc5ce36c294e1c584c7c9b384117d47ab8ddbb63d8d50b7f393
     command: ["--project=axd-local", "--dataset=empty", "--log-level=error"]
+    environment:
+      # Without it the garbage of a night comes to four gigabytes, and with it to one.
+      GOGC: "10"
+    mem_limit: 2g
+    memswap_limit: 2g
     ports:
       - 127.0.0.1:${BIGQUERY_PORT:-9050}:9050
     profiles: [google]
