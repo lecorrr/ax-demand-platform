@@ -1,8 +1,9 @@
-# The lake on Google Cloud
+# The lake and the warehouse on Google Cloud
 
 The landed nights are the one thing here that nobody can make again. In Cloud Storage they outlive the
-computer, and several computers can land into the same lake. The warehouse is still made in DuckDB, on
-the computer that runs the night.
+computer, and several computers can land into the same lake. The warehouse is made in DuckDB, on the computer
+that runs the night, or [in BigQuery](bigquery.md). The lake does not need BigQuery, but BigQuery needs the
+lake.
 
 ## What there will be
 
@@ -10,7 +11,10 @@ the computer that runs the night.
 | --------------- | -------------- |
 | bucket `PROJECT-lake` | the nights. It is private, and what somebody deletes can be restored for a week |
 | account `axd-landing` | lands. It may add files to the bucket and read them, and can replace or delete none |
-| the right to act as that account | for the `operator` in `terraform.tfvars`. Nobody gets a key: whoever is signed in gets a token for an hour |
+| datasets `axdemand`, `_ax`, `_carrier`, `_checks`, `_test` | the warehouse: what the models make, the landed rows, those that broke a rule, and what tests leave behind for a day |
+| account `axd-warehouse` | builds. It may read the bucket, fill these datasets and run queries, and can add nothing to the lake |
+| a daily limit | all queries of a day may read 50 GB together. Then BigQuery refuses |
+| the right to act as those accounts | for the `operator` in `terraform.tfvars`. Nobody gets a key: whoever is signed in gets a token for an hour |
 | a budget | an e-mail when a month has cost half of an amount and all of it, or is heading there. It stops nothing |
 
 [`infra/`](../infra) holds all of it.
@@ -18,6 +22,7 @@ the computer that runs the night.
 **What it costs.** Nothing, for the invented chains. The first night of the demo is 25 MB and a later one
 0.4 MB, and each takes 23 writes and 4 lists. In this region
 [5 GB, 5,000 writes or lists and 50,000 reads a month are free](https://cloud.google.com/storage/pricing).
+What BigQuery reads for it in a month is [less than a tenth](bigquery.md#what-it-costs) of what is free there.
 The project needs a billing account all the same.
 
 ## What has been tried
@@ -28,7 +33,8 @@ The project needs a billing account all the same.
 | Google's own library, with large files, names that are taken and many writers at once | in CI, against [a stand-in](https://github.com/fsouza/fake-gcs-server) |
 | A computer that is lost, and another that goes on in its place | `make drill-cloud` in CI, against the same stand-in |
 | The Terraform | `terraform test`, with a mock in place of Google |
-| Google Cloud itself | on 28 December 2026, from an empty project: `terraform apply` and then a plan with nothing left to change, the eight tests, the drill, and `make demo` with its lake there |
+| Cloud Storage itself | on 28 December 2026, from an empty project: `terraform apply` and then a plan with nothing left to change, the tests, the drill, and `make demo` with its lake there |
+| BigQuery | [against a stand-in](bigquery.md#what-has-been-tried), and not yet against Google's own |
 
 ## Setting it up
 
@@ -97,7 +103,7 @@ gcloud storage buckets create "gs://$PROJECT-tfstate" --project="$PROJECT" --loc
 gcloud storage buckets update "gs://$PROJECT-tfstate" --versioning
 ```
 
-### 3. The lake
+### 3. The lake and the warehouse
 
 The budget is a whole amount in the currency of the billing account, which this prints:
 
@@ -122,20 +128,23 @@ cat infra/terraform.tfvars
 terraform -chdir=infra init -backend-config="bucket=$PROJECT-tfstate"
 ```
 
-This shows what it is about to make, `Plan: 13 to add`, and waits for a `yes`:
+This shows what it is about to make, `Plan: 31 to add`, and waits for a `yes`:
 
 ```bash
 terraform -chdir=infra apply
 ```
 
+*Google does not enforce the daily limit yet* at the end is a warning. It takes some minutes, and then
+`terraform -chdir=infra plan` has nothing to say.
+
 ### 4. Does it keep its promises
 
-The tests write a few small files, find that they can neither replace nor delete them, and leave them for
-the bucket to clear away. All eight have to pass. A new right takes a few minutes to be known everywhere:
-if the answer is `403`, wait and try again.
+The tests write a few small files, find that they can neither replace nor delete them, and load some into
+BigQuery. What they leave behind goes by itself. All seventeen have to pass. A new right takes a few minutes to
+be known everywhere: if the answer is `403`, wait and try again.
 
 ```bash
-AXD_TEST_LAKE="$(terraform -chdir=infra output -raw lake)/test" AXD_TEST_LAKE_ACCOUNT="$(terraform -chdir=infra output -raw landing_account)" uv run pytest -m cloud
+make check-cloud
 ```
 
 The drill, a few minutes: a landing is cut off on its way to the bucket, two computers land one
@@ -164,14 +173,51 @@ uv run axd night
 ```
 
 Where it has not, `make demo` builds the chain now and lands its first week in the bucket. `axd status` shows
-where the lake is. The containers of `make up` do not read these two settings: nobody is signed in there,
-and their lake stays on its volume.
+where the lake is. The containers of `make up` do not read these settings: nobody is signed in there, and
+their lake stays on its volume.
+
+### 6. The warehouse in BigQuery
+
+This is for whoever wants it. Without these lines DuckDB goes on making the tables.
+
+```bash
+cat >> .env <<END
+AXD_WAREHOUSE=bigquery
+AXD_BIGQUERY_PROJECT=$(terraform -chdir=infra output -raw project)
+AXD_BIGQUERY_LOCATION=$(terraform -chdir=infra output -raw location)
+AXD_BIGQUERY_ACCOUNT=$(terraform -chdir=infra output -raw warehouse_account)
+END
+```
+
+If the last night has been landed already, this builds it again, now there:
+
+```bash
+uv run axd night
+```
+
+And this makes the same tables in DuckDB, to see that every row is the same:
+
+```bash
+uv run axd compare
+```
 
 ## Good to know
 
-**Another computer** needs steps 1 and 5 without the project: the two sign-ins, and the two lines in its
-`.env`. Its first `axd night` fetches every night, and then it lands and builds like the first. The invented
-chain is not in the bucket. It plays the part of AX, and it is in `data/sim`.
+**Another computer** needs steps 1 and 5 without the project: the two sign-ins, and the lines in its `.env`.
+Its first `axd night` fetches every night, and then it lands and builds like the first. It builds in DuckDB or
+in datasets of its own, because [the tables in BigQuery belong to one data folder](bigquery.md#good-to-know).
+The invented chain is not in the bucket. It plays the part of AX, and it is in `data/sim`.
+
+**A project from before 0.2.0a3** has a lake and no warehouse. In a new terminal, `GOOGLE_CLOUD_QUOTA_PROJECT`
+has to name it again, as in step 1. Two services are new, and then Terraform makes the rest, `Plan: 18 to add`:
+
+```bash
+gcloud services enable --project="$GOOGLE_CLOUD_QUOTA_PROJECT" bigquery.googleapis.com cloudquotas.googleapis.com
+```
+
+```bash
+terraform -chdir=infra apply
+```
 
 **Another chain needs another path.** Nothing in the lake is ever deleted by `axd`, so `axd sim build` and
 `make demo` refuse a path that has nights in it. Change the end of `AXD_LAKE` or take the line out.
@@ -196,9 +242,10 @@ export GOOGLE_CLOUD_QUOTA_PROJECT="$(sed -n 's/^project_id *= *"\(.*\)"/\1/p' in
 
 ## Taking it away
 
-Take the two lines out of `.env` first: the lake is in `data/lake` alone from then on, with every night this
-computer has seen. The bucket does not go while there are nights in it, unless it is told so. In a new
-terminal, Terraform needs the line [above](#good-to-know) for that.
+Take the lines out of `.env` first: the lake is in `data/lake` alone from then on, with every night this
+computer has seen, and DuckDB makes the warehouse. The bucket does not go while there are nights in it, unless
+it is told so. The tables in BigQuery do, since they can be made again. In a new terminal, Terraform needs the
+line [above](#good-to-know) for that.
 
 ```bash
 terraform -chdir=infra apply -var allow_destroy=true
@@ -208,7 +255,8 @@ terraform -chdir=infra apply -var allow_destroy=true
 terraform -chdir=infra destroy
 ```
 
-That leaves the project with Terraform's notes in it. Google keeps it for 30 days and then forgets it:
+That leaves the project with Terraform's notes in it, and with the daily limit, which Google does not take
+back. Google keeps the project for 30 days and then forgets it:
 
 ```bash
 gcloud projects delete "$(sed -n 's/^project_id *= *"\(.*\)"/\1/p' infra/terraform.tfvars)"

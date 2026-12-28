@@ -1,9 +1,9 @@
 # Runbook
 
 What to do about each trouble the platform can report. `axd incidents show NUMBER` names the
-section, the owner and the first rows; the table `main_checks.<check>` in the warehouse has up to
-500 of them. A critical incident about the data keeps the dataset, the model and the forecast from
-being published. A warning does not.
+section, the owner and the first rows; the table `main_checks.<check>` in the warehouse, or
+`axdemand_checks.<check>` in BigQuery, has up to 500 of them. A critical incident about the data keeps the
+dataset, the model and the forecast from being published. A warning does not.
 
 An incident ends by itself on the night its check passes again. Nobody has to close it.
 
@@ -301,6 +301,13 @@ that is not in the list.
   the warehouse open for more than half a minute: close it. *MB are free in* means that the disk has no
   room for the new tables beside the old ones. *Not a valid DuckDB database file* means that the file is
   damaged: delete it. After a power cut there is no log and nothing to look for.
+- **If the message names BigQuery**, the tables of the last build are still there. *Default credentials* and
+  *Reauthentication* mean `gcloud auth application-default login`. *403* means that a right is gone:
+  `terraform -chdir=infra plan` shows which. *A build would read up to* means that the queries would cost
+  more than `AXD_BIGQUERY_MAX_GB` allows, and none was run: raise it if the chain has grown, and look for the
+  model that was changed last if it has not. *QueryUsagePerDay* means that all queries of this day together
+  have read what Terraform allows. That ends at ten in the morning in Kyiv, midnight in California. *Built
+  from another data folder* is in [bigquery.md](bigquery.md#good-to-know).
 - **Fix** the cause and run `axd night`. `data/warehouse.duckdb` may be deleted at any time, because it
   is made from the lake.
 
@@ -354,6 +361,7 @@ night`, which makes the tables anew and checks all of them.
 | `incidents.db` | if there is no backup | the history of troubles is lost. What is wrong now is found again, and nothing is published before |
 | `mlflow/` | if there is no backup | the runs and models are lost. The planner's rule makes the forecast until the next training is better |
 | `dagster/` | yes, with Dagster stopped | only the history of runs is lost. It grows by 0.6 MB a night, and nothing clears it away |
+| `name-in-bigquery` | never while the tables are in BigQuery | they belong to the folder with this name, and to no other |
 | `warehouse.duckdb`, `dbt/`, `logs/` | yes | the next night makes them again |
 
 ## A model that forecasts badly

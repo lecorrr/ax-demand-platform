@@ -1,87 +1,101 @@
-# The dbt project on BigQuery
+# The warehouse in BigQuery
 
-`axd` and Dagster build in DuckDB, which holds a chain of this size on one machine. The dbt project
-is written for BigQuery as well, because that is where a larger chain would keep it. This page says
-what has been tried, how to run it and what is missing.
+DuckDB makes the tables of a hundred stores in one minute, on one computer and for nothing, and it stays the
+default. BigQuery is for a chain that has outgrown one computer, or for a company whose analysts work there.
+With `AXD_WAREHOUSE=bigquery` the same dbt project makes and checks its tables in BigQuery, out of the
+[lake in Cloud Storage](google-cloud.md). The rest of a night stays as it is: the incidents, the published
+files, the forecast.
+
+## What a night does there
+
+1. **Whose tables are these?** A table named `built_from` belongs to the data folder that came first. Any
+   other is refused, because what is known to be wrong with the tables is in the incident book of that one.
+2. **The landed files go in**, all of them again, each table in one job that replaces it whole or not at all.
+   Then BigQuery has to have as many rows as were landed.
+3. **What will it cost?** A dry run prices every query. If together they would read more than
+   `AXD_BIGQUERY_MAX_GB`, none of them is run.
+4. **dbt makes the tables and checks them**, as in DuckDB. A critical check that fails opens an incident, and
+   nothing is published.
+
+On a Monday the features are fetched and published as files, and nobody who reads those can tell where they
+were made. [Decision 12](decisions/0012-bigquery-reads-the-whole-lake-every-night.md) has the reasons.
+
+## What it costs
+
+Loading files, dry runs and handing out whole tables are free. What a query reads is paid, at 10 MB for each
+table at least: [the first TiB of a month is free, and another one is 6.25 dollars](https://cloud.google.com/bigquery/pricing).
+For the chain of `make demo` a night comes to 2.6 GB, worked out from the sizes of its tables, so a month of
+nights takes less than a tenth of what is free. The tables themselves are 0.7 GB, and 10 are free.
+
+`axd night` says what Google has billed for its build, and `axd status` repeats it. Three limits hold whatever
+goes wrong:
+
+| Of | Set by | When it is reached |
+| -- | ------ | ------------------ |
+| one query | `AXD_BIGQUERY_MAX_GB`, 10 | BigQuery refuses it before it runs |
+| all queries of a build | the same | `axd` refuses the build before its first query |
+| all queries of a day in the project, those of a person included | `query_gb_a_day` in Terraform, 50 | BigQuery refuses every further one until midnight in California. A day costs 30 cents at most |
+
+## Are they the same tables?
+
+```bash
+uv run axd compare
+```
+
+This makes the same nights in DuckDB too and sets every row of every table beside BigQuery's. It names the
+tables that differ, with a few of the rows, and then ends with 1. It costs nothing, but every row comes over
+the network: five million for the chain of `make demo`.
 
 ## What has been tried
 
 | What | Where |
-|---|---|
+| ---- | ----- |
 | Every model and every check compiles to BigQuery's SQL | in every run of the tests, without a connection |
-| Every model makes the same rows as on DuckDB, value by value, and the checks find the same four troubles | [an emulator](https://github.com/goccy/bigquery-emulator), with a chain of 3 stores and 9 items after a week with six faults in it: `tests/test_cloud_warehouse.py` |
-| dbt's unit tests | DuckDB only |
-| BigQuery itself | never |
+| Google's own library: files go in whole or not at all, queries are priced, rows come out as they went in | in CI, against a stand-in |
+| A night after a week with seven kinds of trouble: the same checks fail as in DuckDB, the same four incidents open, and every row of every table is the same | in CI, against the stand-in, with 3 stores and 9 items |
+| BigQuery itself | not yet |
 
-The emulator reads statements with the parser Google publishes, so names, types and functions are
-checked as BigQuery checks them. It then works the rows out in SQLite. That says nothing about time,
-cost, quotas or slots, and it is slow: it needs minutes for tables that DuckDB makes in seconds. It
-cannot negate a column (`-units`), so the test writes `0 - units` for it.
+The stand-in is [an emulator](https://github.com/goccy/bigquery-emulator) that reads SQL with the parser
+Google publishes and works it out in SQLite. It cannot load Parquet, knows no price and cannot negate a
+column, so [a server of our own](../tests/bigquery_stand_in.py) in front of it does what Google's
+documentation says. Neither can show how long a query takes, or what BigQuery refuses only when it plans one.
+The tests look for three such things in every query: an outer join with nothing that is equal on both sides, a
+join that asks a third table for its condition, and CTEs that build on each other until one query reads tables
+a hundred times.
 
-To run the comparison:
+## What the models have to know of it
 
-```bash
-make services
-```
+Nothing. Dates, weeks, time zones, series of days and the layout of the daily tables are written differently
+for the two, and all of it is in [`dialect.sql`](../warehouse/macros/dialect.sql). The models call its macros.
+Two rules keep their numbers the same:
 
-```bash
-AXD_TEST_BIGQUERY=http://127.0.0.1:9050 uv run pytest tests/test_cloud_warehouse.py
-```
+- **Rounding is written out**, and not left to the type of a column. The two round an exact half differently
+  otherwise.
+- **An amount that is divided is rounded in whole kopecks.** DuckDB divides in binary fractions. There half a
+  kopeck is exact as 0.5 and not as 0.005, and of 3.5 million made-up amounts one in twenty-five came out a
+  kopeck off.
 
-## Running it on a real project
+The daily tables are in partitions by month and sorted by place and item. By day would be the obvious choice,
+but BigQuery lets [one query fill 4,000 partitions](https://cloud.google.com/bigquery/quotas),
+which is eleven years of days, and there are chains that have had AX for longer.
 
-This has not been done, so expect to find something. First BigQuery needs the landed files. They are
-Parquet, one file per table and night, and an external table reads all nights of a table where they
-are:
+## Good to know
 
-```sql
-create external table ax_raw.INVENTTRANS
-options (
-  format = 'PARQUET',
-  uris = ['gs://your-bucket/lake/ax/night=*/INVENTTRANS.parquet'],
-  -- AX's numeric(32,16) has too many decimals for NUMERIC, which is what BigQuery would choose.
-  decimal_target_types = ['BIGNUMERIC']
-);
-```
+**One data folder for one set of datasets.** *Built from another data folder* means that the tables were made
+by another computer, or by another chain on this one. Give this one its own `AXD_BIGQUERY_DATASET`, with
+datasets to match, or delete the table `built_from` if the other folder is gone. A folder that was copied has
+the same name as the first, so let only one of the two run nights.
 
-The same goes for the other tables of `src/axdemand/contracts/ax.toml` and for `landed_tables`, all in
-`ax_raw`, and for `carrier_raw.shipments`. All files of a table have the same columns until the
-contract changes. Moments have no time zone in the files. The models read them as `DATETIME`, which is
-what was tried, and are written to take `TIMESTAMP` too.
+**Back to DuckDB.** Take `AXD_WAREHOUSE` out of `.env` and run `axd night`, which builds the last night there.
+Until it has, nothing is published. The incident book goes on: it is the same one for both.
 
-Then dbt, with your own login (`gcloud auth application-default login`):
+**A model that has got a new column** has no price until it was built once, since the tables of last night do
+not have that column. `axd night` says how many queries went without one. The limit of a single query holds for
+them too.
 
-```bash
-AXD_WAREHOUSE=bigquery AXD_BIGQUERY_PROJECT=your-project uv run dbt build --project-dir warehouse --profiles-dir warehouse
-```
+**Whoever looks at the tables** in Google's console asks in the same project, so their queries count for the
+same day.
 
-| Variable | Without it |
-|---|---|
-| `AXD_WAREHOUSE` | `duckdb` |
-| `AXD_BIGQUERY_PROJECT` | nothing works |
-| `AXD_BIGQUERY_DATASET` | `axdemand`; failed checks keep their rows in `axdemand_checks` |
-| `AXD_BIGQUERY_LOCATION` | `EU` |
-
-They are for dbt when it is run by hand and are set for that one command. `axd` refuses to start with
-`AXD_WAREHOUSE=bigquery`, because it would build in DuckDB all the same. The profile lets no query
-read more than 100 GB.
-
-## What differs
-
-Dates, weeks, time zones and series of days are written differently on the two engines, and all of it
-is in `warehouse/macros/dialect.sql`. The models call the macros and know no engine. Types are written
-so that both read them: `bigint`, `numeric(18, 2)`. Rounding is written out and not left to the type:
-a cast in DuckDB can round an exact half the other way, and one rate in a thousand differed by a unit
-in the fourth decimal until it was.
-
-## What a real move would need
-
-- `Warehouse.read()` in `src/axdemand/warehouse.py` opens the DuckDB file. Publishing, `axd explain`
-  and the samples in an incident go through it, and it would get a second version.
-- The tables have no partitions, as DuckDB has none. On BigQuery `fct_stock_daily`,
-  `fct_sales_daily` and `int_stock_day_versions` want one by `business_day`, and the feature tables one
-  by `as_of`.
-- Every table is made anew every night. DuckDB does that with the hundred stores of the large chain in
-  two minutes and for nothing. BigQuery is paid by what it reads, so there `demand_features` and the
-  versions of days would only add what the night has brought, and be made anew when a model changes. A
-  snapshot of the past can only change then: what was known on a past night does not.
+**Every table is made anew every night.** That is simple, and for a chain of this size it costs nothing. One of a
+thousand stores would want the versions of days and the features to take only what the night has brought. That
+is the next step here, together with a proof that many such nights come out like one that starts from nothing.

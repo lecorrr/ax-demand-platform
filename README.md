@@ -74,7 +74,7 @@ flowchart TB
     ax[("SQL Server with AX's tables")] -- "change tracking, one snapshot" --> lake
     carrier["Carrier's API"] --> lake
     lake["Lake: one folder of Parquet per night, never changed"] --> dbt
-    subgraph dbt ["dbt on DuckDB, made anew every night"]
+    subgraph dbt ["dbt on DuckDB or BigQuery, made anew every night"]
         direction LR
         versions["Versions of every row: known from, known to"] --> facts["Facts: sales, stock, stockouts"]
         facts --> features["Features as of each Monday"] --> checks{"Checks"}
@@ -164,13 +164,20 @@ This starts SQL Server 2022 with the chain in it, the carrier's API, MLflow on h
 Dagster on http://127.0.0.1:3000. Each container has a limit, and together they came to 3.7 GB of memory
 at most. All ports are open to this machine only. `make down` stops it and keeps the data.
 
-### With the lake on Google Cloud
+### On Google Cloud
 
 What AX said on a past night, nobody can ask it again. With `AXD_LAKE=gs://BUCKET/PATH` the landed nights
-are in Cloud Storage, `data/lake` is a copy of them, and several computers can land into one lake. The
-Terraform in [`infra/`](infra) makes a private bucket and an account that may add files to it and can
-replace or delete none. [docs/google-cloud.md](docs/google-cloud.md) goes through it step by step, and says
-what has met Google's own service and what only a stand-in for it. With the stand-in, it takes no account:
+are in Cloud Storage, `data/lake` is a copy of them, and several computers can land into one lake.
+
+With `AXD_WAREHOUSE=bigquery` dbt makes and checks its tables in BigQuery, out of that lake. Dry runs say what a
+build will read before it reads it, a build that wants too much is refused, and another limit holds for the
+whole day. `axd compare` sets every row beside DuckDB's.
+
+The Terraform in [`infra/`](infra) makes the bucket, the datasets, the limits, and two accounts that nobody has
+a key for. One lands: it may add files to the lake, and can replace or delete none. The other builds, and can
+only read the lake. [docs/google-cloud.md](docs/google-cloud.md) goes through it step by step, and
+[docs/bigquery.md](docs/bigquery.md) says what a night in BigQuery does and costs. Both say what has met
+Google's own service and what only a stand-in for it. With the stand-in, the lake takes no account:
 
 ```bash
 make drill-cloud   # two minutes, in Docker
@@ -196,7 +203,6 @@ That has not been done. The way there is [docs/ax-assumptions.md](docs/ax-assump
 knows the installation, two settings and a login from the database administrator, and then `AXD_AX`,
 `AXD_CLOCK=system` and the addresses of AX and of the carrier's API in `.env`.
 [.env.example](.env.example) explains every setting.
-BigQuery in place of DuckDB: [docs/bigquery.md](docs/bigquery.md) says what was tried.
 
 ## Checks
 
@@ -213,7 +219,8 @@ installed.
   night is killed in the middle of its build, and two are started at once.
 - A landing into a bucket is killed after each of its calls, and another computer lands before each of them.
   Hypothesis looks for an order of nights, deaths and lost disks that loses a change.
-- Every model makes the same rows on DuckDB and on the emulator of BigQuery.
+- A night in BigQuery's stand-in finds the same trouble as one in DuckDB, and every row of every table is the
+  same.
 - `make mutants` puts one mistake at a time into the landing, the lake in a bucket, the incident book, the
   carrier's client and the rules of the clock, more than eleven hundred of them, and counts how many the
   tests notice.
@@ -225,8 +232,8 @@ installed.
 | MLflow | `AXD_TEST_MLFLOW` |
 | BigQuery's emulator | `AXD_TEST_BIGQUERY` |
 | Cloud Storage's stand-in | `AXD_TEST_STORAGE` |
-| a real bucket, when it is asked for with `pytest -m cloud` | `AXD_TEST_LAKE`, `AXD_TEST_LAKE_ACCOUNT` |
-| a real dataset of BigQuery, likewise | `AXD_TEST_DATASET`, `AXD_TEST_DATASET_ACCOUNT` |
+| Cloud Storage itself, in `make check-cloud` | `AXD_TEST_LAKE`, `AXD_TEST_LAKE_ACCOUNT` |
+| BigQuery itself, likewise | `AXD_TEST_DATASET`, `AXD_TEST_DATASET_ACCOUNT` |
 
 ## Layout
 
@@ -237,7 +244,7 @@ src/axdemand/       landing, checks, publishing, forecast, Dagster, the axd comm
 warehouse/          the dbt project: versions, facts, features, checks
 scripts/            the drill
 tests/              pytest, with a chain of three stores
-infra/              Terraform: the bucket of the lake, who may land into it, a budget
+infra/              Terraform: the bucket of the lake, the datasets, who may do what, the limits
 docs/               for whoever is on duty, plans with the numbers, trains on them or changes a model
 ```
 
@@ -249,6 +256,7 @@ docs/               for whoever is on duty, plans with the numbers, trains on th
 | [catalogue.md](docs/catalogue.md) | anybody who asks what a column means and whose it is |
 | [changing-models.md](docs/changing-models.md) | whoever changes a model or reviews the change |
 | [google-cloud.md](docs/google-cloud.md) | whoever wants the nights to outlive the computer |
+| [bigquery.md](docs/bigquery.md) | whoever wants the tables in BigQuery, and asks what that costs |
 | [decisions](docs/decisions) | whoever asks why |
 
 ## Roadmap
@@ -256,7 +264,7 @@ docs/               for whoever is on duty, plans with the numbers, trains on th
 | Version | Part |
 | ------- | ---- |
 | 0.1 | what is above |
-| 0.2 | the same on Google Cloud. Done: the lake in Cloud Storage. Next: BigQuery behind `axd`, then training on Vertex AI, and a night that runs there by itself |
+| 0.2 | the same on Google Cloud. Done: the lake in Cloud Storage and the warehouse in BigQuery. Next: training on Vertex AI, then a night that runs there by itself |
 | 0.3 | weather, competitors' prices and delivery dates as features, each with the date it was known |
 | 0.4 | from a forecast to an order: safety stock, pack sizes, lead times |
 

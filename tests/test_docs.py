@@ -173,8 +173,13 @@ def test_every_image_is_pinned_by_its_digest() -> None:
 def test_the_guide_enables_what_terraform_uses() -> None:
     """By hand and before the first plan, since Terraform cannot switch on what it needs to run."""
     services = r"\b[a-z]+\.googleapis\.com\b"
-    guide = re.findall(services, text_of("docs", "google-cloud.md"))
-    assert guide == re.findall(services, text_of("infra", "project.tf"))
+    everything = re.findall(services, text_of("infra", "project.tf"))
+    guide = text_of("docs", "google-cloud.md")
+    for_a_new_project, for_an_older_one = (
+        re.findall(services, command) for command in re.findall("gcloud services enable .*", guide)
+    )
+    assert for_a_new_project == everything
+    assert set(for_an_older_one) < set(everything)
 
 
 def test_the_example_for_data_science_runs(tmp_path: Path) -> None:

@@ -15,6 +15,7 @@ and features as they were known on a given morning.
    is read whole and the manifest says why.
 5. A file that was landed or published changes. What a model was trained on can be looked up for good.
 6. Two computers that land into one lake make two of it, or lose a change between them.
+7. BigQuery bills more than somebody has agreed to. What a build will read is known before it reads it.
 
 ## How much, how often, how fast
 
@@ -26,11 +27,11 @@ planners come at nine.
 | Stores and items | 12 and 120 | 100 and 150 |
 | Rows of AX on the first night, four years of them | 1.4 million | 16.9 million |
 | Item-days of stock | 1.4 million | 15.2 million |
-| First Monday, from AX to the forecast | 45 s | 134 s |
-| An ordinary night | 34 s | 95 s |
-| Memory at most, all processes together | 1.2 GB | 4.6 GB |
+| First Monday, from AX to the forecast | 44 s | 116 s |
+| An ordinary night | 32 s | 78 s |
+| Memory at most, all processes together | 1.1 GB | 4.2 GB |
 | On disk after the first Monday, without the chain's own files | 0.1 GB | 1.1 GB |
-| What an ordinary night adds to the lake | 0.4 MB | 0.7 MB |
+| What an ordinary night adds to the lake | 0.3 MB | 0.7 MB |
 
 Measured on a virtual machine with four cores and 16 GB, with AX answered out of a file. From a SQL Server
 in a container of 2.5 GB, the first landing of the large chain took one minute, the changes of a night 24
@@ -51,6 +52,7 @@ at the start and three at the end.
 | MLflow | the dataset is published, training is missed with a warning, no forecast is made, since nobody knows which model is in use | 30 s for a request, four tries | a repeated training finds its run by what it was made from | the next training completes the run: one run, one version |
 | Lake | every file is compared with its hash before a build, and every night has to be there: a critical incident, and nothing is built from what is left | reading a year of it again takes seconds | a copy of a night beside it is noticed: its rows would count twice | an unfinished folder has another name and is cleared away |
 | Cloud Storage, if the lake is there | two minutes of tries for each file, then as with AX: an incident, and Dagster tries again. Nothing is built, since the copy may be behind | a minute for an answer; eight files are on their way at a time | the same file under its name is the answer that got lost, and is no error. Another one under that name is refused | files that no manifest names, so nobody reads them. The night is there from the moment its manifest is |
+| BigQuery, if the warehouse is there | a critical incident, and Dagster tries three times in eight minutes. The tables of the last build are still there | 15 minutes for a job | every night is loaded from the beginning, and a job replaces a table | a table is the old one or the new one. The mark of a finished build is missing, as with DuckDB |
 | Published folder | | | a date that is published stays as it is | the same |
 | The machine, or Dagster's daemon | no night begins, and nothing here can say so: `axd status --check`, asked from outside in the morning, fails | | | the next night takes the days that were missed |
 | Disk | a build that has no room for its tables beside the old ones does not begin, and there is an incident while there is still room for one. If something else fills the disk meanwhile, the night ends with an error that says so, and with no incident: there is no room to write one | | | the next night goes on from the folders that are whole |
@@ -107,15 +109,18 @@ The Python code is in `src/axdemand`. A module may import only from the rows bel
 | `quality` | what the checks found, as incidents that open, repeat and are resolved |
 | `landing` | one night's rows of every source, put into the lake as one folder |
 | `cloud_lake` | the lake in a bucket: its log, and the copy of it on this computer |
+| `cloud_warehouse` | the warehouse in BigQuery: whose it is, the landed files on their way in, the price of a build |
+| `compare` | every row of one warehouse beside every row of the other |
 | `explain` | one item in one store on one day: every document behind its stock |
 | `datasets` | the files published for data science, their manifests and their promise not to change |
 | `lake` | the landed nights, their manifests, their lock, and whether all of them are as they were written |
 | `catalogue` | one fact, one grain, one owner: the rules for models, the contract, the catalogue page |
-| `warehouse` | the DuckDB file, its lock, and running dbt on it |
+| `warehouse` | running dbt, the lock of a build, and reading what it has made: here, from a DuckDB file |
 | `sources` | reading: AX on SQL Server through change tracking, the carrier's API |
-| `bucket` | Cloud Storage: make an object that is not there yet, read, list. Nothing else knows Google |
+| `bucket` | Cloud Storage: make an object that is not there yet, read, list |
+| `bigquery` | BigQuery beside dbt: load files, price a query, hand out rows. Nothing but these two and `google_account` knows Google |
 | `contracts` | what is expected of each AX table: columns, types, how it is loaded |
-| `config`, `folders`, `nights`, `parquet` | the settings; folders that appear whole or not at all; the rules of the clock; how a Parquet file is written |
+| `config`, `folders`, `nights`, `parquet`, `google_account` | the settings; folders that appear whole or not at all; the rules of the clock; how a Parquet file is written; as whom Google is asked |
 | `errors` | what goes wrong in ways the platform knows. The command line turns them into a message |
 
 [`warehouse/`](warehouse) is the dbt project. What a number means is written there and nowhere in
@@ -147,7 +152,8 @@ published/forecast_dataset/v1/N/*.parquet + manifest.json     what data science 
 backtest and model in MLflow ─▶ published/demand_forecast/v1/N/
 ```
 
-The warehouse is made anew from the lake every time. It can be deleted, and nothing is lost.
+The warehouse is made anew from the lake every time, in a DuckDB file or [in BigQuery](docs/bigquery.md). It can
+be deleted, and nothing is lost.
 
 ### A landed night
 
@@ -239,6 +245,7 @@ A person can overrule that with `axd model use` or `axd model rule`, and their c
 | [9](docs/decisions/0009-a-lock-of-the-system-not-a-pool.md) Locks of the operating system | a killed process must not keep the next one out | one machine only. For the lake, 11 takes over |
 | [10](docs/decisions/0010-what-ax-deletes.md) What AX deletes can still have happened | an archived year must not take its sales back | a posting that somebody deletes by hand still counts, until the check of the stock names it |
 | [11](docs/decisions/0011-the-log-is-the-lake.md) In a bucket a night counts when its manifest has a number | nothing appears whole in a bucket, and two computers may land | what a landing that was cut off has sent stays there, and every build needs an answer from Google |
+| [12](docs/decisions/0012-bigquery-reads-the-whole-lake-every-night.md) BigQuery loads the whole lake every night, and prices the build first | nobody has to know what a table holds, and a mistake shows before the bill | every table is made anew, which a much larger chain would have to pay for |
 
 Left out on purpose:
 
@@ -255,14 +262,15 @@ Left out on purpose:
 | another AX version or a renamed column | `contracts/ax.toml` and that table's staging model |
 | a new source | a client in `sources`, its landing, one staging model |
 | another store than Google's | `bucket.py`, which has four methods; `tests/test_bucket.py` says what they promise |
-| BigQuery instead of DuckDB | SQL that differs is in `warehouse/macros/dialect.sql`; [what a move would need](docs/bigquery.md) |
+| BigQuery instead of DuckDB | [settings, and nothing else](docs/bigquery.md). SQL that differs is in `warehouse/macros/dialect.sql` |
+| a third place for the tables | another `Warehouse` beside `cloud_warehouse.py`, and its macros in `dialect.sql`. `axd compare` says whether it is right |
 | a new feature | `demand_features.sql` and the contract: added columns are free, others need a new version |
 | another model | `ml/model.py`; the backtest and what it is compared with stay as they are |
 | another scheduler | `orchestration`; the steps are in `platform` and know nothing of it |
 
 ## Size
 
-About 7,000 lines of Python and 800 of SQL in `src`, 5,100 lines of dbt with the unit tests of its models,
-7,000 lines of tests, 300 of Terraform, and no file of code longer than 500. The invented chain, which a
+About 7,700 lines of Python and 800 of SQL in `src`, 5,300 lines of dbt with the unit tests of its models,
+7,900 lines of tests, 350 of Terraform, and no file of code longer than 500. The invented chain, which a
 company with a real AX would not need, is a third of `src`: 2,000 lines of Python, and 600 of SQL that turn
 its days into rows of AX.

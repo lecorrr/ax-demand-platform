@@ -12,6 +12,11 @@ page is about the order to do things in.
 4. **One owner.** The dbt `group`. They answer for the meaning, not only for the code.
 5. Every column of a fact, a dimension or a feature has a type and a description that says something its
    name does not.
+6. A model says the same in DuckDB and in BigQuery. What the two write differently is a macro in
+   `warehouse/macros/dialect.sql`, and [bigquery.md](bigquery.md) has the rules for rounding. BigQuery refuses
+   an outer join with nothing that is equal on both sides. It also works out a CTE anew wherever it is used, so
+   what others build on several times is better a model of its own. `make check` looks at every query for both,
+   and `axd compare` shows whether their rows are the same.
 
 ## Add a column
 
