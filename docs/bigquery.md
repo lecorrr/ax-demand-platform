@@ -64,7 +64,7 @@ its nights begin with empty datasets. Neither can show how long a query takes, o
 the parser would let it through. The tests look for four such things in every query: a cast to a type that says
 how many digits it has, an outer join with nothing that is equal on both sides, a join that asks a third table
 for its condition, and CTEs that build on each other until one query reads tables a hundred times. And
-`make check-cloud` asks BigQuery itself: a dry run of every query, on tables without rows.
+`make check-cloud` asks BigQuery itself: a dry run for every table of a night, out of tables without rows.
 
 ## What the models have to know of it
 

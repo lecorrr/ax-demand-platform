@@ -140,7 +140,7 @@ and then `terraform -chdir=infra plan` has nothing to say.
 ### 4. Does it keep its promises
 
 The tests write a few small files, find that they can neither replace nor delete them, and load some into
-BigQuery. Then BigQuery says of every query of a night whether it would run it, which is free. What they leave
+BigQuery. Then BigQuery says of every table of a night whether it would make it, which is free. What they leave
 behind goes by itself. All nineteen have to pass. A new right takes some minutes to be known everywhere. The
 tests wait for it, and say *403: a right is new to Google* until it is.
 

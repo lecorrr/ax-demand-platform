@@ -168,7 +168,7 @@ def test_a_cast_cannot_say_how_many_digits_there_are(place: Place) -> None:
 
 
 @pytest.mark.parametrize("place", [REAL], indirect=True)
-def test_every_query_of_a_build_would_run(
+def test_every_table_of_a_build_would_be_made(
     place: Place, built: Chain, described: dict[str, Any]
 ) -> None:
     """Asked on tables without rows, which is free. A night would name one mistake at a time.
@@ -196,10 +196,25 @@ def test_every_query_of_a_build_would_run(
     nodes = [n for n in described["nodes"].values() if n["resource_type"] in {"model", "test"}]
     with ThreadPoolExecutor(8) as pool:
         list(pool.map(make, _tables_of(built, described)))
-        said = list(pool.map(refusal, [node["compiled_code"] for node in nodes]))
+        said = list(pool.map(refusal, map(_statement, nodes)))
     refused = [f"{node['name']}: {why}" for node, why in zip(nodes, said, strict=True) if why]
     assert not refused, "\n".join(refused)
     assert len(said) > 100
+
+
+def _statement(node: dict[str, Any]) -> str:
+    """What makes a table of a query, as dbt writes it. It asks more of a query than to run."""
+    config, columns, made = node["config"], node["columns"], node["compiled_code"]
+    words = [f"create or replace table `a`.`b`.`{node['name']}_anew`"]
+    if node["contract"]["enforced"]:
+        types = [f"{name} {column['data_type']}" for name, column in columns.items()]
+        words.append(f"({', '.join(types)})")
+        made = f"select {', '.join(columns)} from ({made})"
+    if days := config.get("partition_by"):
+        words.append(f"partition by date_trunc({days['field']}, {days['granularity']})")
+    if order := config.get("cluster_by"):
+        words.append(f"cluster by {', '.join(order)}")
+    return "\n".join([*words, f"as ({made})"])
 
 
 def _tables_of(chain: Chain, described: dict[str, Any]) -> Iterator[tuple[str, pa.Schema]]:
