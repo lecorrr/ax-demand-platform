@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.0a4 (2026-12-29)
+
+What the first run on BigQuery itself has shown. Terraform made the datasets, the accounts and the daily limit
+there, and then BigQuery refused the first file of the first night.
+
+- BigQuery takes the landed files. Beside a schema it allows no list of types for decimals, and the stand-in
+  that the tests load into had insisted on both.
+- A code with a space in front of it is another code, as it is for AX. A code with a tab or a line break after
+  it was the same as the one without in BigQuery, and another one in DuckDB. Now both take off the spaces after
+  it, and nothing else.
+- `make check-cloud` also asks BigQuery about every query of a night, with dry runs, which cost nothing. It
+  waits until Google knows a new right, for ten minutes at most, and no longer prints pieces of a token when
+  a test fails.
+
 ## 0.2.0a3 (2026-12-28)
 
 The second part of the way to Google Cloud. Without `AXD_WAREHOUSE` the tables are made in DuckDB, as before.
