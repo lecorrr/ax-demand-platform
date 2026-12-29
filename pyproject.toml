@@ -1,6 +1,6 @@
 [project]
 name = "ax-demand-platform"
-version = "0.2.0a4"
+version = "0.2.0a5"
 description = "From sales and stock movements in Dynamics AX to the dataset a demand forecast is trained and checked on: daily stock, out-of-stock periods, point-in-time features, Dagster, dbt, MLflow."
 readme = "README.md"
 license = "MIT"

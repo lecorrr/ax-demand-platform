@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.0a5 (2026-12-29)
+
+BigQuery itself has taken the files, and said which queries of a night it would not run: seven of 111.
+
+- Money and rates are cast to `numeric` in BigQuery. It has `numeric(18, 2)` for the columns of a table and
+  not for a cast. The rounding was written out before, so no number changes, and the columns that have a
+  contract still have two or four decimals there.
+- dbt compares a contract with the query by casting to each of its types. Four tables would have stopped the
+  first night there, although BigQuery takes their queries. Now that comparison leaves the digits out too.
+- `make check-cloud` asks BigQuery whether it would make every table as dbt does, with its columns, partitions
+  and order, and not only whether it would run the query.
+
 ## 0.2.0a4 (2026-12-29)
 
 What the first run on BigQuery itself has shown. Terraform made the datasets, the accounts and the daily limit
