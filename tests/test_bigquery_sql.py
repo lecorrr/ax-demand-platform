@@ -71,6 +71,13 @@ def test_every_trim_says_what_it_takes_off(queries: dict[str, exp.Expr]) -> None
     assert [(name, trim.sql()) for name, trim in trims if not trim.expression] == []
 
 
+def test_no_cast_says_how_many_digits_a_type_has(queries: dict[str, exp.Expr]) -> None:
+    """BigQuery has numeric(18, 2) for the columns of a table, and casts to numeric alone."""
+    casts = [(name, cast) for name, query in queries.items() for cast in query.find_all(exp.Cast)]
+    assert len(casts) > 200
+    assert [(name, cast.sql()) for name, cast in casts if cast.to.expressions] == []
+
+
 def test_no_query_grows_until_it_cannot_be_planned(queries: dict[str, exp.Expr]) -> None:
     """A CTE is worked out anew wherever it is used, so a few can come to hundreds of reads."""
     assert {name: _reads(query) for name, query in queries.items() if _reads(query) > 50} == {}

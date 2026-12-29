@@ -100,21 +100,31 @@
 
 {#
   AX keeps pieces and money in numeric(32,16). Pieces are whole, money has two decimals, and a rate
-  has four. The types are written in a way both engines read. The rounding is written out, so that no
-  number depends on what an engine does with the decimals that a type has no place for.
+  has four. The rounding is written out, so that no number depends on what an engine does with the
+  decimals that a type has no place for.
 #}
 {% macro pieces(column) -%}
   cast({{ column }} as bigint)
 {%- endmacro %}
 
 {% macro money(column) -%}
-  cast(round({{ column }}, 2) as numeric(18, 2))
+  cast(round({{ column }}, 2) as {{ axdemand.decimals(2) }})
 {%- endmacro %}
 
 {# Units per day, or null when there were no days. #}
 {% macro rate(units, days) -%}
-  cast(round({{ units }} / nullif({{ days }}, 0), 4) as numeric(18, 4))
+  cast(round({{ units }} / nullif({{ days }}, 0), 4) as {{ axdemand.decimals(4) }})
 {%- endmacro %}
+
+{#
+  The type of a number that was rounded to so many decimals. In BigQuery the column of a table can have
+  numeric(18, 2), and a cast cannot.
+#}
+{% macro decimals(places) %}{{ return(adapter.dispatch('decimals', 'axdemand')(places)) }}{% endmacro %}
+
+{% macro default__decimals(places) %}{{ return('numeric(18, ' ~ places ~ ')') }}{% endmacro %}
+
+{% macro bigquery__decimals(places) %}{{ return('numeric') }}{% endmacro %}
 
 {#
   How a table is laid out that has a row for every day of an item in a place. In BigQuery a question about

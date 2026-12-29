@@ -14,9 +14,10 @@ page is about the order to do things in.
    name does not.
 6. A model says the same in DuckDB and in BigQuery. What the two write differently is a macro in
    `warehouse/macros/dialect.sql`, and [bigquery.md](bigquery.md) has the rules for rounding. BigQuery refuses
-   an outer join with nothing that is equal on both sides. It also works out a CTE anew wherever it is used, so
-   what others build on several times is better a model of its own. `make check` looks at every query for both,
-   and `axd compare` shows whether their rows are the same.
+   an outer join with nothing that is equal on both sides, and a cast to `numeric(18, 2)`: that is what the
+   macros `money` and `rate` are for. It also works out a CTE anew wherever it is used, so what others build on
+   several times is better a model of its own. `make check` looks at every query for all three, and
+   `axd compare` shows whether their rows are the same.
 
 ## Add a column
 

@@ -60,10 +60,11 @@ The stand-in is [an emulator](https://github.com/goccy/bigquery-emulator) that r
 Google publishes and works it out in SQLite. It cannot load Parquet, knows no price and cannot negate a
 column, so [a server of our own](../tests/bigquery_stand_in.py) in front of it does what Google's
 documentation says. It cannot replace a table that is there either, so its nights begin with empty datasets.
-Neither can show how long a query takes, or what BigQuery refuses only when it plans one.
-The tests look for three such things in every query: an outer join with nothing that is equal on both sides, a
-join that asks a third table for its condition, and CTEs that build on each other until one query reads tables
-a hundred times. And `make check-cloud` asks BigQuery itself: a dry run of every query, on tables without rows.
+Neither can show how long a query takes, or what BigQuery refuses though the parser would let it through.
+The tests look for four such things in every query: a cast to a type that says how many digits it has, an outer
+join with nothing that is equal on both sides, a join that asks a third table for its condition, and CTEs that
+build on each other until one query reads tables a hundred times. And `make check-cloud` asks BigQuery itself:
+a dry run of every query, on tables without rows.
 
 ## What the models have to know of it
 
