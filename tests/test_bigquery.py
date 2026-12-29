@@ -161,6 +161,12 @@ def test_a_query_has_no_price_before_its_columns_are_there(place: Place) -> None
     assert place.bigquery.price(f"select item, colour from {place.quoted('T')}") is None
 
 
+@pytest.mark.parametrize("place", READERS, indirect=True)
+def test_a_cast_cannot_say_how_many_digits_there_are(place: Place) -> None:
+    assert place.bigquery.price("select cast(1 as numeric) as amount") is not None
+    assert place.bigquery.price("select cast(1 as numeric(18, 2)) as amount") is None
+
+
 @pytest.mark.parametrize("place", [REAL], indirect=True)
 def test_every_query_of_a_build_would_run(
     place: Place, built: Chain, described: dict[str, Any]

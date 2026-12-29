@@ -35,6 +35,8 @@ NEGATED = re.compile(r"(?<=[(,\s])-(?=[A-Za-z_(])")
 TABLE = re.compile(r"`?([\w-]+)`?\.`?(\w+)`?\.`?(\w+)`?")
 MADE = re.compile(r"^create or replace table\s+" + TABLE.pattern, re.IGNORECASE)
 COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
+# The emulator casts to a type that says how many digits it has, as the parser would let it.
+CAST_TO_DIGITS = re.compile(r"\bas\s+(big)?(numeric|decimal)\s*\(", re.IGNORECASE)
 # What a statement is called by its first words.
 STATEMENTS = {
     "create or replace table": "CREATE_TABLE_AS_SELECT",
@@ -178,6 +180,9 @@ class StandIn:
         if sql is None:
             return answer
         wrong = job.get("status", {}).get("errorResult", {})
+        if CAST_TO_DIGITS.search(sql):
+            wrong = {"message": "Parameterized types are not allowed in CAST expressions."}
+            job["status"] = {"state": "DONE", "errorResult": wrong}
         if wrong and job["configuration"].get("dryRun"):
             is_missing = "Table not found" in wrong["message"]
             how = (404, "notFound") if is_missing else (400, "invalidQuery")

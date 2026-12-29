@@ -126,6 +126,15 @@
 
 {% macro bigquery__decimals(places) %}{{ return('numeric') }}{% endmacro %}
 
+{# dbt's own. It learns the types of a contract from a query that casts nothing to each of them. #}
+{% macro bigquery__get_empty_schema_sql(columns) %}
+  {%- set types = {} -%}
+  {%- for name, column in columns.items() -%}
+    {%- do types.update({name: dict(column, data_type=column.data_type.partition('(')[0])}) -%}
+  {%- endfor -%}
+  {{ return(dbt.bigquery__get_empty_schema_sql(types)) }}
+{% endmacro %}
+
 {#
   How a table is laid out that has a row for every day of an item in a place. In BigQuery a question about
   some months or about one item then reads no others. By month, because a query there may fill 4,000
