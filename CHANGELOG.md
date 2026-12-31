@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.0a6 (2026-12-31)
+
+BigQuery itself has done its first nights, and `axd compare` found every row there as DuckDB makes it.
+
+- `axd night` says what Google has billed for all queries of a build. What the checks read was missing, because
+  dbt reports only the last query of a check, and that one counts what the check has found. The limits had
+  counted all of it.
+- `axd compare` says of each table that it is the same as soon as that is known. With the demo's chain it had
+  been silent for over twenty minutes. It fetches eight tables at a time now, and no longer the one view, whose
+  rows are in the tables that are made of it. Ctrl+C ends it at once.
+- `make down` stops the stand-ins for BigQuery and Cloud Storage too, which went on running after
+  `make services`.
+
 ## 0.2.0a5 (2026-12-29)
 
 BigQuery itself has taken the files, and said which queries of a night it would not run: seven of 111.
