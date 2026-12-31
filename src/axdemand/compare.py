@@ -1,6 +1,7 @@
 """The same nights built in two warehouses: every row that one has and the other has not."""
 
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from typing import Any
 
@@ -8,6 +9,9 @@ import duckdb
 
 from axdemand.errors import WarehouseError
 from axdemand.warehouse import Warehouse
+
+# BigQuery hands out some ten thousand rows of a table in a second.
+AT_A_TIME = 8
 
 
 @dataclass(frozen=True)
@@ -25,15 +29,30 @@ class Comparison:
 
 
 def compare(here: Warehouse, there: Warehouse) -> Iterator[Comparison]:
-    """Every table of the project, one after the other. `here` is a DuckDB file."""
-    nodes = here.manifest["nodes"].values()
-    for table in sorted(node["name"] for node in nodes if node["resource_type"] == "model"):
-        with there.read(table) as connection:
-            connection.execute(f"attach '{here.database}' as here (read_only)")
-            yield _compared(connection, table)
+    """Every table of the project, each as soon as it is compared. `here` is a DuckDB file.
+
+    A view is left out: it has no rows of its own, and what it says is in the tables made of it.
+    """
+    tables = sorted(
+        node["name"]
+        for node in here.manifest["nodes"].values()
+        if node["resource_type"] == "model" and node["config"]["materialized"] != "view"
+    )
+    pool = ThreadPoolExecutor(AT_A_TIME)
+    try:
+        for done in as_completed([pool.submit(_compared, here, there, name) for name in tables]):
+            yield done.result()
+    finally:
+        pool.shutdown(cancel_futures=True)
 
 
-def _compared(connection: duckdb.DuckDBPyConnection, table: str) -> Comparison:
+def _compared(here: Warehouse, there: Warehouse, table: str) -> Comparison:
+    with there.read(table) as connection:
+        connection.execute(f"attach '{here.database}' as here (read_only)")
+        return _differences(connection, table)
+
+
+def _differences(connection: duckdb.DuckDBPyConnection, table: str) -> Comparison:
     ours, theirs = f"here.main.{table}", f"main.{table}"
     columns, others = (
         [column for column, *_ in connection.sql(f"describe {name}").fetchall()]

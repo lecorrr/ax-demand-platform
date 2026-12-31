@@ -9,7 +9,9 @@ import re
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from datetime import date
+from itertools import count
 from pathlib import Path
+from threading import Event
 from typing import Any
 
 import pyarrow as pa
@@ -339,11 +341,13 @@ def test_a_row_that_only_one_of_them_has_is_found(
 ) -> None:
     chain, bigquery = made
     here, there = chain.platform.warehouse, in_bigquery(chain, bigquery)
+    models = [n for n in here.manifest["nodes"].values() if n["resource_type"] == "model"]
+    (view,) = [n["name"] for n in models if n["config"]["materialized"] == "view"]
+    # Its rows are millions, and they are in the tables that are made of it.
+    del bigquery.tables[f"{DATASET}.{view}"]
     found = list(compare(here, there))
     assert all(table.is_same for table in found)
-    assert {table.table for table in found} == {
-        node["name"] for node in here.manifest["nodes"].values() if node["resource_type"] == "model"
-    }
+    assert {table.table for table in found} == {n["name"] for n in models} - {view}
     name = f"{DATASET}.fct_stock_daily"
     days = bigquery.tables[name]
     changed = pc.add(days["closing_units"], pa.array([1] + [0] * (len(days) - 1)))
@@ -359,6 +363,24 @@ def test_a_row_that_only_one_of_them_has_is_found(
     bigquery.tables[f"{DATASET}.calendar_weeks"] = weeks.drop_columns(["week_start"])
     with pytest.raises(WarehouseError, match=r"^calendar_weeks has the columns "):
         list(compare(here, there))
+
+
+def test_a_slow_table_holds_up_no_other(
+    made: tuple[Chain, MemoryBigQuery], in_bigquery: InBigQuery, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chain, bigquery = made
+    fetch, asked, one_is_known = bigquery.rows, count(1), Event()
+
+    def slowly(table: str) -> pa.Table:
+        if next(asked) == 1:
+            assert one_is_known.wait(timeout=20)
+        return fetch(table)
+
+    monkeypatch.setattr(bigquery, "rows", lambda table, **_: slowly(table))
+    tables = compare(chain.platform.warehouse, in_bigquery(chain, bigquery))
+    assert next(tables).is_same
+    one_is_known.set()
+    assert all(table.is_same for table in tables)
 
 
 # A whole night ---------------------------------------------------------------------------------
