@@ -42,9 +42,10 @@ goes wrong:
 uv run axd compare
 ```
 
-This makes the same nights in DuckDB too and sets every row of every table beside BigQuery's. It names the
-tables that differ, with a few of the rows, and then ends with 1. It costs nothing, but every row comes over
-the network: five million for the chain of `make demo`.
+This makes the same nights in DuckDB too and sets every row of every table beside BigQuery's. It says of each
+table whether it is the same, shows a few of the rows if it is not, and then ends with 1. It costs nothing, but
+every row comes over the network: 5.4 million for the chain of `make demo`. The one view is left out. Its rows
+would be 12.9 million more, and what it says is in the tables that are made of it.
 
 ## What has been tried
 

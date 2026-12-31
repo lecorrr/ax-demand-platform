@@ -433,6 +433,7 @@ def test_a_night_in_bigquery_makes_the_same_rows_and_finds_the_same_trouble(
     }
     billed = there.platform.warehouse.cost()
     assert re.match(r"[1-9]\.\d GB billed, ", billed), f"dbt's queries carry its run: {billed}"
-    compared = list(there.platform.compare())
+    with there.platform.compare() as tables:
+        compared = list(tables)
     assert [table.table for table in compared if not table.is_same] == []
     assert all(table.rows for table in compared), "a table without rows would show nothing"

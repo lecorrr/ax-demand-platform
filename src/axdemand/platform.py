@@ -223,7 +223,8 @@ class Platform:
                 Provenance(self.clock.now(), {"code": self.code}),
             )
 
-    def compare(self) -> Iterator[Comparison]:
+    @contextmanager
+    def compare(self) -> Iterator[Iterator[Comparison]]:
         """Build the same nights in DuckDB too, and set its tables beside those in BigQuery."""
         if self.settings.warehouse == "duckdb":
             raise ConfigError("AXD_WAREHOUSE is duckdb, so there is nothing to compare it with")
@@ -238,7 +239,7 @@ class Platform:
             here = _in_duckdb(self.settings)
             here.prepare()
             here.dbt(*ONLY_TABLES)
-            yield from compare(here, self.warehouse)
+            yield compare(here, self.warehouse)
 
     # What is published ------------------------------------------------------------------------
 

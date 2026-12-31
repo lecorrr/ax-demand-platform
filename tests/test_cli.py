@@ -5,9 +5,11 @@ import getpass
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import nullcontext
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -34,8 +36,11 @@ GARBAGE = b"this was a database once" * 1000
 
 
 @pytest.fixture
-def axd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> Axd:
+def axd(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> Iterator[Axd]:
     """Run a command in a data folder of its own. Returns the exit code and what was printed."""
+    ctrl_c = signal.getsignal(signal.SIGINT)
     monkeypatch.setenv("AXD_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("AXD_DAYS_BEFORE_FIRST_SNAPSHOT", str(HISTORY_DAYS))
 
@@ -45,7 +50,8 @@ def axd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureF
         printed = capsys.readouterr()
         return code, printed.out + printed.err
 
-    return run
+    yield run
+    signal.signal(signal.SIGINT, ctrl_c)
 
 
 def test_a_chain_is_built_landed_and_looked_at(axd: Axd, tmp_path: Path) -> None:
@@ -303,13 +309,19 @@ def test_two_warehouses_are_compared_row_by_row(
     assert "not built of the last landed night, 2026-03-30: run `axd night` first" in said
     days = [("S001", day, 1.5) for day in range(4)]
     same = Comparison("dim_item", 1200, [], [])
-    monkeypatch.setattr(Platform, "compare", lambda _: iter([same]))
-    assert axd("compare") == (0, "1 of 1 tables have the same rows, 1,200 in DuckDB's\n")
+    monkeypatch.setattr(Platform, "compare", lambda _: nullcontext([same]))
+    code, said = axd("compare")
+    assert code == 0
+    assert said.splitlines()[1:] == [
+        "dim_item: the same 1,200 rows",
+        "1 of 1 tables have the same rows, 1,200 in DuckDB's",
+    ]
     different = Comparison("fct_stock_daily", 1000, days, days[:1])
-    monkeypatch.setattr(Platform, "compare", lambda _: iter([same, different]))
+    monkeypatch.setattr(Platform, "compare", lambda _: nullcontext([same, different]))
     code, said = axd("compare")
     assert code == 1
-    assert said.splitlines() == [
+    assert said.splitlines()[1:] == [
+        "dim_item: the same 1,200 rows",
         "fct_stock_daily: 4 rows are only in DuckDB and 1 only in BigQuery",
         "  only in DuckDB: S001, 0, 1.5",
         "  only in DuckDB: S001, 1, 1.5",
@@ -319,11 +331,42 @@ def test_two_warehouses_are_compared_row_by_row(
     ]
 
 
+# Two tables, and the first of them takes a minute to come over the network.
+SLOW_COMPARISON = """
+import sys, time
+from contextlib import nullcontext
+from types import SimpleNamespace
+from axdemand import cli, compare
+from axdemand.platform import Platform
+
+def compared(here, there, table):
+    time.sleep(60 if table == "first" else 0)
+    return compare.Comparison(table, 1, [], [])
+
+compare._compared = compared
+model = {"resource_type": "model", "config": {"materialized": "table"}}
+nodes = {name: {**model, "name": name} for name in ("first", "second")}
+here = SimpleNamespace(manifest={"nodes": nodes})
+Platform.compare = lambda _: nullcontext(compare.compare(here, None))
+sys.argv = ["axd", "compare"]
+sys.exit(cli.main())
+"""
+
+
+def test_a_table_that_is_known_is_named_at_once_and_ctrl_c_does_not_wait_for_the_rest() -> None:
+    command = [sys.executable, "-c", SLOW_COMPARISON]
+    with subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as axd:  # noqa: S603
+        assert axd.stdout is not None
+        assert axd.stdout.readline().startswith("DuckDB makes the same tables first")
+        assert axd.stdout.readline() == "second: the same 1 rows\n"
+        axd.send_signal(signal.SIGINT)
+        assert axd.wait(timeout=20) == -signal.SIGINT
+
+
 def test_duckdb_is_not_compared_with_itself(axd: Axd, chain: Chain) -> None:
-    assert axd("compare") == (
-        1,
-        "axd: AXD_WAREHOUSE is duckdb, so there is nothing to compare it with\n",
-    )
+    code, said = axd("compare")
+    assert code == 1
+    assert said.endswith("\naxd: AXD_WAREHOUSE is duckdb, so there is nothing to compare it with\n")
 
 
 def test_status_says_what_it_can_when_a_part_is_broken(

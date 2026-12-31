@@ -5,6 +5,7 @@ import errno
 import getpass
 import logging
 import os
+import signal
 import sys
 from collections.abc import Callable
 from datetime import date
@@ -218,10 +219,17 @@ def verify(platform: Platform, _: Arguments) -> int:
 
 def compare(platform: Platform, _: Arguments) -> int:
     """Exit code 1 if any row of any table is in only one of them."""
+    print("DuckDB makes the same tables first, then BigQuery's are fetched", flush=True)
     tables, rows, different = 0, 0, 0
-    for found in platform.compare():
-        tables, rows = tables + 1, rows + found.rows
-        if not found.is_same:
+    with platform.compare() as compared:
+        # From here on this only reads. Threads that wait for Google would hold up an orderly end
+        # for minutes, so Ctrl+C simply ends it.
+        signal.signal(signal.SIGINT, signal.SIG_DFL)
+        for found in compared:
+            tables, rows = tables + 1, rows + found.rows
+            if found.is_same:
+                print(f"{found.table}: the same {found.rows:,} rows", flush=True)
+                continue
             different += 1
             print(
                 f"{found.table}: {len(found.only_here):,} rows are only in DuckDB and"
@@ -229,7 +237,7 @@ def compare(platform: Platform, _: Arguments) -> int:
             )
             for where, some in (("DuckDB", found.only_here), ("BigQuery", found.only_there)):
                 for row in some[:ROWS_SHOWN]:
-                    print(f"  only in {where}: {', '.join(map(str, row))}")
+                    print(f"  only in {where}: {', '.join(map(str, row))}", flush=True)
     print(f"{tables - different} of {tables} tables have the same rows, {rows:,} in DuckDB's")
     return 1 if different else 0
 
