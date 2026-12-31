@@ -5,6 +5,7 @@ a whole night with the emulator, which reads SQL with Google's own parser. What 
 not show is in docs/bigquery.md.
 """
 
+import re
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from datetime import date
@@ -249,20 +250,43 @@ def test_a_check_has_a_price_like_a_model(
     assert warehouse.cost().endswith(" at most (queries without a price: 1); 10 are allowed")
 
 
-def test_what_a_build_was_billed_is_added_up(chain: Chain, in_bigquery: InBigQuery) -> None:
+def test_what_google_billed_for_both_runs_of_a_build_is_added_up(
+    chain: Chain, in_bigquery: InBigQuery
+) -> None:
     chain.land()
-    warehouse = in_bigquery(chain, Landed(chain))
-    billed = {"results": [{"adapter_response": {"bytes_billed": GB}}, {"adapter_response": {}}]}
-    warehouse.note(billed)
+    bigquery = Landed(chain)
+    warehouse = in_bigquery(chain, bigquery)
+    bigquery.bills = {"the tables": GB, "the checks": 2 * GB}
+    # Of a check dbt knows its last query, and that one counts what the check has found.
+    counted = [{"adapter_response": {"bytes_billed": 0}}]
+    runs = [{"metadata": _run(name), "results": counted} for name in bigquery.bills]
+    warehouse.note(runs[0])
     assert warehouse.cost() == "", "nobody knows what the build was allowed"
     for _ in range(2):
         warehouse.prepare()
-        for _ in range(2):
-            warehouse.note(billed)
-        assert warehouse.cost().startswith("2.0 GB billed, after dry runs said ")
+        for run in runs:
+            warehouse.note(run)
+        assert warehouse.cost().startswith("3.0 GB billed, after dry runs said ")
         assert "queries without a price" in warehouse.cost(), "no model has a table yet"
     (warehouse.target / "cost.json").write_text("{")
     assert warehouse.cost() == ""
+
+
+def test_a_build_is_good_though_google_does_not_say_what_it_billed(
+    chain: Chain, in_bigquery: InBigQuery
+) -> None:
+    chain.land()
+    bigquery = Landed(chain)
+    warehouse = in_bigquery(chain, bigquery)
+    warehouse.prepare()
+    bigquery.bills = {"the checks": GB}
+    for name in ("the tables", "the checks"):
+        warehouse.note({"metadata": _run(name), "results": []})
+    assert warehouse.cost().startswith("? GB billed (nothing is known of the tables), after dry ")
+
+
+def _run(name: str) -> dict[str, str]:
+    return {"invocation_id": name, "invocation_started_at": "2026-12-31T09:00:00.000001Z"}
 
 
 # What is read of it ----------------------------------------------------------------------------
@@ -385,6 +409,8 @@ def test_a_night_in_bigquery_makes_the_same_rows_and_finds_the_same_trouble(
         name: (trouble.message, trouble.is_critical, trouble.failures)
         for name, trouble in here.open_incidents().items()
     }
+    billed = there.platform.warehouse.cost()
+    assert re.match(r"[1-9]\.\d GB billed, ", billed), f"dbt's queries carry its run: {billed}"
     compared = list(there.platform.compare())
     assert [table.table for table in compared if not table.is_same] == []
     assert all(table.rows for table in compared), "a table without rows would show nothing"

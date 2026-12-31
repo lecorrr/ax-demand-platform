@@ -9,6 +9,7 @@ of a bucket, what a query reads, and a few fields of an answer that dbt looks at
 import json
 import re
 import threading
+import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -133,7 +134,9 @@ class StandIn:
     # What BigQuery does ------------------------------------------------------------------------
 
     def answer(self, method: str, url: str, body: bytes) -> Answer:
-        path = urlsplit(url).path
+        path, asked_for = urlsplit(url).path, parse_qs(urlsplit(url).query)
+        if method == "GET" and path == f"{self._path()}/jobs":
+            return self._jobs_since(int(asked_for.get("minCreationTime", ["0"])[0]))
         known = _token(body) if path == "/token" else self._known(path)
         if known:
             return known
@@ -163,11 +166,21 @@ class StandIn:
         *_, about, name = path.split("/")
         return self._jobs.get(name, {}).get(about)
 
+    def _jobs_since(self, created_ms: int) -> Answer:
+        jobs = [answers["jobs"].content for answers in self._jobs.values()]
+        return Answer(
+            200,
+            {"jobs": [job for job in jobs if int(job["statistics"]["creationTime"]) >= created_ms]},
+        )
+
     def _take_over(self, answer: Answer) -> None:
         """Keep what a query found. The emulator reads all that it keeps again at every request."""
         name = answer.content.get("jobReference", {}).get("jobId")
         if name:
             found = self._as_bigquery_says_it(self.ask("GET", f"{self._path()}/queries/{name}"))
+            if "configuration" not in answer.content:
+                # The short way to ask is answered with the rows, and not with the job.
+                answer = self._as_bigquery_says_it(self.ask("GET", f"{self._path()}/jobs/{name}"))
             self._jobs[name] = {"jobs": answer, "queries": found}
             self.ask("DELETE", f"{self._path()}/jobs/{name}/delete")
 
@@ -192,7 +205,10 @@ class StandIn:
         words = " ".join(COMMENT.sub("", sql).split())
         made = MADE.match(words)
         read = {names for names in TABLE.findall(words) if not made or names != made.groups()}
-        about = job.setdefault("statistics", {}).setdefault("query", {})
+        statistics = job.setdefault("statistics", {})
+        # In seconds, and BigQuery counts milliseconds.
+        statistics["creationTime"] = f"{statistics.get('creationTime', 0)}000"
+        about = statistics.setdefault("query", {})
         kind = (name for start, name in STATEMENTS.items() if words.lower().startswith(start))
         about["statementType"] = next(kind, "SELECT")
         about["referencedTables"] = [_reference(names) for names in sorted(read)]
@@ -214,7 +230,8 @@ class StandIn:
         load = job["configuration"]["load"]
         if not load.items() >= LOAD.items():
             raise NotImplementedError(f"a load without {LOAD}")
-        done = {**job, "kind": "bigquery#job", "status": {"state": "DONE"}}
+        about: Json = {"creationTime": str(time.time_ns() // 10**6)}
+        done = {**job, "kind": "bigquery#job", "status": {"state": "DONE"}, "statistics": about}
         try:
             _check(load)
             rows = _rows_of([(uri, self._fetch(uri)) for uri in load["sourceUris"]], load["schema"])
@@ -222,7 +239,7 @@ class StandIn:
             done["status"]["errorResult"] = {"reason": "invalid", "message": str(error)}
         else:
             self._replace(load["destinationTable"], load["schema"], rows)
-            done["statistics"] = {"load": {"outputRows": str(len(rows))}}
+            about["load"] = {"outputRows": str(len(rows))}
         self._jobs[job["jobReference"]["jobId"]] = {"jobs": Answer(200, done)}
         return done
 

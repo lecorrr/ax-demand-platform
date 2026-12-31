@@ -11,7 +11,7 @@ import threading
 from base64 import b64encode
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from hashlib import md5
 from pathlib import Path
 from typing import Any
@@ -203,6 +203,8 @@ class MemoryBigQuery:
     def __init__(self, bucket: MemoryBucket) -> None:
         self.bucket = bucket
         self.tables: dict[str, pa.Table] = {}
+        # What each run of dbt was billed.
+        self.bills: dict[str, int] = {}
         self._owners: dict[str, str] = {}
 
     def claim(self, table: str, owner: str) -> None:
@@ -229,6 +231,12 @@ class MemoryBigQuery:
         if not read <= self.tables.keys():
             return None
         return sum(self.tables[name].nbytes + LEAST_PER_TABLE for name in read)
+
+    def billed(self, run: str, since: datetime) -> int:
+        assert since.tzinfo
+        if run not in self.bills:
+            raise BigQueryError(f"nothing is known of {run}")
+        return self.bills[run]
 
     def has(self, table: str) -> bool:
         return table in self.tables

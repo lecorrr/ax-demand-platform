@@ -8,7 +8,7 @@ import re
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -159,6 +159,26 @@ def test_a_query_has_no_price_before_its_columns_are_there(place: Place) -> None
     place.bigquery.load(place.table("T"), SCHEMA, [place.file(OLD)], "night")
     assert place.bigquery.price(f"select item from {place.quoted('T')}") is not None
     assert place.bigquery.price(f"select item, colour from {place.quoted('T')}") is None
+
+
+@pytest.mark.parametrize("place", READERS, indirect=True)
+def test_a_run_is_billed_for_all_its_queries_and_no_others(place: Place) -> None:
+    from google.cloud import bigquery
+
+    assert isinstance(place.bigquery, GoogleBigQuery)
+    place.bigquery.load(place.table("T"), SCHEMA, [place.file(OLD)], "night")
+    ours, of_others = str(uuid4()), str(uuid4())
+    # What is not in the table yet makes a query a new one: a repeated one is answered for nothing.
+    for run, item in ((ours, "1"), (ours, "2"), (of_others, "3")):
+        config = bigquery.QueryJobConfig(labels={"dbt_invocation_id": run})
+        sql = f"select * from {place.quoted('T')} where item = '{item}'"
+        place.bigquery._client.query(sql, job_config=config).result()
+    # What a reader asks for is no part of any run.
+    place.bigquery.rows(place.table("T"), only={"item": "4"})
+    an_hour_ago = datetime.now(tz=UTC) - timedelta(hours=1)
+    assert place.bigquery.billed(ours, an_hour_ago) == 2 * LEAST_PER_TABLE
+    assert place.bigquery.billed(of_others, an_hour_ago) == LEAST_PER_TABLE
+    assert place.bigquery.billed(ours, datetime.now(tz=UTC) + timedelta(hours=1)) == 0
 
 
 @pytest.mark.parametrize("place", READERS, indirect=True)

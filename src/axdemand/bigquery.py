@@ -9,6 +9,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from concurrent.futures import TimeoutError as TookTooLong
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import datetime
 from functools import cached_property
 from typing import TYPE_CHECKING, Protocol
 
@@ -24,6 +25,8 @@ JOB_TIMEOUT_S = 900
 # What a query is billed for each table it reads, however little it reads of it.
 LEAST_PER_TABLE = 10 * 2**20
 OWNER = "data_folder"
+# dbt puts the name of its run on every query, as a label.
+RUN = "dbt_invocation_id"
 KINDS = {
     pa.string(): "STRING",
     pa.int32(): "INT64",
@@ -55,6 +58,9 @@ class BigQuery(Protocol):
         """The most bytes a query can be billed for, or None if it reads what is not there yet: a
         table before the first build, a column after a model got a new one.
         """
+
+    def billed(self, run: str, since: datetime) -> int:
+        """What Google bills for all queries of a run of dbt that began after `since`, in bytes."""
 
     def has(self, table: str) -> bool: ...
 
@@ -139,6 +145,17 @@ class GoogleBigQuery:
             except (NotFound, BadRequest):
                 return None
         return int(job.total_bytes_processed) + LEAST_PER_TABLE * len(job.referenced_tables)
+
+    def billed(self, run: str, since: datetime) -> int:
+        from google.cloud import bigquery
+
+        # Whoever may run queries may also list the ones it has run.
+        with self._errors_as_ours("what was billed"):
+            return sum(
+                job.total_bytes_billed or 0
+                for job in self._client.list_jobs(min_creation_time=since, page_size=1000)
+                if isinstance(job, bigquery.QueryJob) and job.labels.get(RUN) == run
+            )
 
     def has(self, table: str) -> bool:
         from google.api_core.exceptions import NotFound

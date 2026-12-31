@@ -10,6 +10,7 @@ from collections.abc import Iterable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -20,7 +21,7 @@ import pyarrow.parquet as pq
 from pydantic import BaseModel, ConfigDict
 
 from axdemand.bigquery import BigQuery
-from axdemand.errors import WarehouseError
+from axdemand.errors import BigQueryError, WarehouseError
 from axdemand.folders import flush
 from axdemand.lake import SOURCES, Lake, Manifest
 from axdemand.warehouse import Warehouse, errors_as_ours
@@ -40,6 +41,8 @@ class Cost(BaseModel):
     at_most: int
     without_price: int
     billed: int = 0
+    # Why Google has not said what it billed.
+    not_said: str = ""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -156,19 +159,33 @@ class CloudWarehouse(Warehouse):
         self._keep(Cost(at_most=sum(known), without_price=len(prices) - len(known)))
 
     def note(self, run_results: dict[str, Any]) -> None:
+        """Ask Google what the run was billed. dbt does not know: of a check it reports the last
+        query, which only counts what the one before has found.
+        """
         cost = self._kept()
-        if cost:
-            answers = [result["adapter_response"] for result in run_results["results"]]
-            billed = sum(int(answer.get("bytes_billed") or 0) for answer in answers)
+        if not cost:
+            return
+        run = run_results["metadata"]
+        # The clock of this computer may be wrong, and the run has a name of its own.
+        since = datetime.fromisoformat(run["invocation_started_at"]) - timedelta(hours=1)
+        try:
+            billed = self.bigquery.billed(run["invocation_id"], since)
+        except BigQueryError as error:
+            # The tables are made all the same.
+            self._keep(cost.model_copy(update={"not_said": str(error)}))
+        else:
             self._keep(cost.model_copy(update={"billed": cost.billed + billed}))
 
     def cost(self) -> str:
         cost = self._kept()
         if not cost:
             return ""
+        billed = f"{cost.billed / GB:.1f} GB billed"
+        if cost.not_said:
+            billed = f"? GB billed ({cost.not_said})"
         unknown = f" (queries without a price: {cost.without_price})" if cost.without_price else ""
         return (
-            f"{cost.billed / GB:.1f} GB billed, after dry runs said {cost.at_most / GB:.1f} at"
+            f"{billed}, after dry runs said {cost.at_most / GB:.1f} at"
             f" most{unknown}; {self.max_gb} are allowed"
         )
 
