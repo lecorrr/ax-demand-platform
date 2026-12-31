@@ -264,7 +264,7 @@ docs/               for whoever is on duty, plans with the numbers, trains on th
 | Version | Part |
 | ------- | ---- |
 | 0.1 | what is above |
-| 0.2 | the same on Google Cloud. Done: the lake in Cloud Storage. The warehouse in BigQuery has yet to do its first night there. Next: training on Vertex AI, then a night that runs there by itself |
+| 0.2 | the same on Google Cloud. Done: the lake in Cloud Storage and the warehouse in BigQuery. Next: training on Vertex AI, then a night that runs there by itself |
 | 0.3 | weather, competitors' prices and delivery dates as features, each with the date it was known |
 | 0.4 | from a forecast to an order: safety stock, pack sizes, lead times |
 

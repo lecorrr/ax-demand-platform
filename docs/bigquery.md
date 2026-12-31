@@ -24,11 +24,11 @@ were made. [Decision 12](decisions/0012-bigquery-reads-the-whole-lake-every-nigh
 
 Loading files, dry runs and handing out whole tables are free. What a query reads is paid, at 10 MB for each
 table at least: [the first TiB of a month is free, and another one is 6.25 dollars](https://cloud.google.com/bigquery/pricing).
-For the chain of `make demo` a night comes to 2.6 GB, worked out from the sizes of its tables, so a month of
-nights takes less than a tenth of what is free. The tables themselves are 0.7 GB, and 10 are free.
+For the chain of `make demo` a night comes to 4.2 GB at most, say Google's dry runs, so a month of nights takes
+less than an eighth of what is free. The tables themselves are 0.7 GB, and 10 are free.
 
-`axd night` says what Google has billed for its build, and `axd status` repeats it. Three limits hold whatever
-goes wrong:
+`axd night` asks Google what it has billed for the build, checks included, and `axd status` repeats it. Three
+limits hold whatever goes wrong:
 
 | Of | Set by | When it is reached |
 | -- | ------ | ------------------ |
@@ -55,7 +55,7 @@ would be 12.9 million more, and what it says is in the tables that are made of i
 | Google's own library: files go in whole or not at all, queries are priced, rows come out as they went in | in CI, against a stand-in |
 | A night after a week with seven kinds of trouble: the same checks fail as in DuckDB, the same four incidents open, and every row of every table is the same | in CI, against the stand-in, with 3 stores and 9 items |
 | The same queries on [the engine that Google publishes](https://github.com/google/googlesql) for its SQL: every row of every table is the same as in DuckDB, every check finds the same, and the unit tests pass | by hand, for 0.2.0a5: 24 chains, most of them in some trouble, with 1.3 million rows |
-| BigQuery itself | on 28 and 29 December 2026 the accounts, their rights and the daily limit, files that go in, prices, and rows that come out. Of the 111 queries of a build it would have run 104. It refused seven, because they cast to `numeric(18, 2)`. That is mended in 0.2.0a5. Still to come: a night there, and one over the tables of the night before |
+| BigQuery itself | on 31 December 2026, with the chain of `make demo`: a first night, and a Monday with its forecast over the tables of that night. `axd compare` found every row as in DuckDB, 18.3 million in 37 tables and the view. Two days before, dry runs had refused seven of the 111 queries, because they cast to `numeric(18, 2)`; that was mended in 0.2.0a5 |
 
 The stand-in is [an emulator](https://github.com/goccy/bigquery-emulator) that reads SQL with the parser
 Google publishes and works it out in SQLite. It cannot load Parquet, knows no price and cannot negate a

@@ -22,7 +22,7 @@ lake.
 **What it costs.** Nothing, for the invented chains. The first night of the demo is 25 MB and a later one
 0.4 MB, and each takes 23 writes and 4 lists. In this region
 [5 GB, 5,000 writes or lists and 50,000 reads a month are free](https://cloud.google.com/storage/pricing).
-What BigQuery reads for it in a month is [less than a tenth](bigquery.md#what-it-costs) of what is free there.
+What BigQuery reads for it in a month is [less than an eighth](bigquery.md#what-it-costs) of what is free there.
 The project needs a billing account all the same.
 
 ## What has been tried
@@ -34,7 +34,7 @@ The project needs a billing account all the same.
 | A computer that is lost, and another that goes on in its place | `make drill-cloud` in CI, against the same stand-in |
 | The Terraform | `terraform test`, with a mock in place of Google |
 | Cloud Storage itself | on 28 December 2026, from an empty project: `terraform apply` and then a plan with nothing left to change, the tests, the drill, and `make demo` with its lake there |
-| BigQuery | what Terraform makes there, on 28 December 2026. A night [with a stand-in](bigquery.md#what-has-been-tried), and not yet with Google's own |
+| BigQuery itself | what Terraform makes there, on 28 December 2026, and [nights](bigquery.md#what-has-been-tried) on 31 December |
 
 ## Setting it up
 

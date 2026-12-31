@@ -118,7 +118,7 @@ The Python code is in `src/axdemand`. A module may import only from the rows bel
 | `warehouse` | running dbt, the lock of a build, and reading what it has made: here, from a DuckDB file |
 | `sources` | reading: AX on SQL Server through change tracking, the carrier's API |
 | `bucket` | Cloud Storage: make an object that is not there yet, read, list |
-| `bigquery` | BigQuery beside dbt: load files, price a query, hand out rows. Nothing but these two and `google_account` knows Google |
+| `bigquery` | BigQuery beside dbt: load files, price a query, say what a build was billed, hand out rows. Nothing but these two and `google_account` knows Google |
 | `contracts` | what is expected of each AX table: columns, types, how it is loaded |
 | `config`, `folders`, `nights`, `parquet`, `google_account` | the settings; folders that appear whole or not at all; the rules of the clock; how a Parquet file is written; as whom Google is asked |
 | `errors` | what goes wrong in ways the platform knows. The command line turns them into a message |
