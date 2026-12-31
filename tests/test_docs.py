@@ -163,6 +163,13 @@ def test_the_mlflow_server_is_not_older_than_its_client() -> None:
     assert tuple(map(int, server)) >= tuple(map(int, client))
 
 
+def test_make_down_stops_every_service() -> None:
+    down = text_of("Makefile").split("\ndown:\n")[1]
+    # Compose leaves out what is in a profile that nobody names. What `tools` runs ends by itself.
+    profiles = set(re.findall(r"profiles: \[(\w+)\]", text_of("compose.yaml"))) - {"tools"}
+    assert set(re.findall(r"--profile (\w+)", down)) == profiles
+
+
 def test_every_image_is_pinned_by_its_digest() -> None:
     images = re.findall(r"^\s*image: (?!ax-demand-platform)(\S+)$", text_of("compose.yaml"), re.M)
     images += re.findall(r"^FROM (\S+)", text_of("Dockerfile"), re.MULTILINE)

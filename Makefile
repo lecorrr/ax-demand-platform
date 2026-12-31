@@ -115,4 +115,4 @@ up:
 	docker compose run --rm axd status
 
 down:
-	docker compose down
+	docker compose --profile google down
