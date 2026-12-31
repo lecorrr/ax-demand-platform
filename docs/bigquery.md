@@ -11,7 +11,8 @@ files, the forecast.
 1. **Whose tables are these?** A table named `built_from` belongs to the data folder that came first. Any
    other is refused, because what is known to be wrong with the tables is in the incident book of that one.
 2. **The landed files go in**, all of them again, each table in one job that replaces it whole or not at all.
-   Then BigQuery has to have as many rows as were landed.
+   Then BigQuery has to have as many rows as were landed. It has called a load a success although one of the
+   files was not there.
 3. **What will it cost?** A dry run prices every query. If together they would read more than
    `AXD_BIGQUERY_MAX_GB`, none of them is run.
 4. **dbt makes the tables and checks them**, as in DuckDB. A critical check that fails opens an incident, and
@@ -60,12 +61,14 @@ would be 12.9 million more, and what it says is in the tables that are made of i
 The stand-in is [an emulator](https://github.com/goccy/bigquery-emulator) that reads SQL with the parser
 Google publishes and works it out in SQLite. It cannot load Parquet, knows no price and cannot negate a
 column, so [a server of our own](../tests/bigquery_stand_in.py) in front of it does what Google's
-documentation says, and refuses what BigQuery has refused. It cannot replace a table that is there either, so
-its nights begin with empty datasets. Neither can show how long a query takes, or what BigQuery refuses though
-the parser would let it through. The tests look for four such things in every query: a cast to a type that says
-how many digits it has, an outer join with nothing that is equal on both sides, a join that asks a third table
-for its condition, and CTEs that build on each other until one query reads tables a hundred times. And
-`make check-cloud` asks BigQuery itself: a dry run for every table of a night, out of tables without rows.
+documentation says, and refuses what BigQuery has refused. A file that is not there it passes over in silence:
+BigQuery refused such a list twice, and took it the third time. The emulator cannot replace a table that is
+there either, so its nights begin with empty datasets. Neither can show how long a query takes, or what
+BigQuery refuses though the parser would let it through. The tests look for four such things in every query: a
+cast to a type that says how many digits it has, an outer join with nothing that is equal on both sides, a join
+that asks a third table for its condition, and CTEs that build on each other until one query reads tables a
+hundred times. And `make check-cloud` asks BigQuery itself: a dry run for every table of a night, out of tables
+without rows.
 
 ## What the models have to know of it
 

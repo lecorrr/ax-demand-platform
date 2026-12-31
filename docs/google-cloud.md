@@ -141,7 +141,7 @@ and then `terraform -chdir=infra plan` has nothing to say.
 
 The tests write a few small files, find that they can neither replace nor delete them, and load some into
 BigQuery. Then BigQuery says of every table of a night whether it would make it, which is free. What they leave
-behind goes by itself. All twenty have to pass. A new right takes some minutes to be known everywhere. The
+behind goes by itself. All of them have to pass. A new right takes some minutes to be known everywhere. The
 tests wait for it, and say *403: a right is new to Google* until it is.
 
 ```bash

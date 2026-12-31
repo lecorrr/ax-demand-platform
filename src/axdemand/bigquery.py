@@ -5,7 +5,7 @@ nothing but the queries for the rows of one item: loading files, a dry run and h
 table are free.
 """
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping
 from concurrent.futures import TimeoutError as TookTooLong
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -48,10 +48,11 @@ class BigQuery(Protocol):
         Raises WarehouseError if somebody else does.
         """
 
-    def load(self, table: str, schema: pa.Schema, files: Sequence[str], day: str) -> int:
+    def load(self, table: str, schema: pa.Schema, files: Mapping[str, int], day: str) -> None:
         """Put what the files hold, and nothing else, into a table with a partition for each `day`.
 
-        It changes at one moment, or not at all. Returns how many rows it has then.
+        `files` says of each how many rows it has. The table changes at one moment, or not at all.
+        Raises BigQueryError if it does not have all these rows then.
         """
 
     def price(self, sql: str) -> int | None:
@@ -118,7 +119,7 @@ class GoogleBigQuery:
                         " delete that table if the other folder is gone."
                     ) from None
 
-    def load(self, table: str, schema: pa.Schema, files: Sequence[str], day: str) -> int:
+    def load(self, table: str, schema: pa.Schema, files: Mapping[str, int], day: str) -> None:
         from google.cloud import bigquery
 
         config = bigquery.LoadJobConfig(
@@ -132,7 +133,13 @@ class GoogleBigQuery:
         with self._errors_as_ours(table):
             job = self._client.load_table_from_uri(list(files), table, job_config=config)
             job.result(timeout=JOB_TIMEOUT_S)
-        return int(job.output_rows or 0)
+        # Google has called a load a success although one of the files was not there.
+        rows, expected = int(job.output_rows or 0), sum(files.values())
+        if rows != expected:
+            raise BigQueryError(
+                f"BigQuery, {table}: took {rows} rows instead of {expected}, from"
+                f" {job.input_files} of {len(files)} files"
+            )
 
     def price(self, sql: str) -> int | None:
         from google.api_core.exceptions import BadRequest, NotFound

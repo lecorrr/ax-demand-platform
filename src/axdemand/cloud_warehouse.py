@@ -128,14 +128,10 @@ class CloudWarehouse(Warehouse):
         nights = [night for night in landed[table["source_name"]] if name in night.tables]
         if not nights:
             raise WarehouseError(f"{name} has not been landed yet")
-        files = [self.lake.file(night, name) for night in nights]
         # A column that came later is empty in the files from before.
-        schema = pa.unify_schemas([pq.read_schema(file) for file in files])
-        addresses = [self.lake.address_of(night, name) for night in nights]
-        rows = self.bigquery.load(_plain(table["relation_name"]), schema, addresses, "_night")
-        expected = sum(night.tables[name].rows for night in nights)
-        if rows != expected:
-            raise WarehouseError(f"BigQuery took {rows} rows of {name}, and {expected} were landed")
+        schema = pa.unify_schemas([pq.read_schema(self.lake.file(night, name)) for night in nights])
+        files = {self.lake.address_of(night, name): night.tables[name].rows for night in nights}
+        self.bigquery.load(_plain(table["relation_name"]), schema, files, "_night")
 
     # What it costs ----------------------------------------------------------------------------
 

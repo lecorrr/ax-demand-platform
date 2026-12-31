@@ -192,7 +192,7 @@ def google_bigquery(
     bucket, table = google_bucket(), f"{dataset}.{uuid4().hex}"
     bucket.create(file.name, file)
     # This takes every right that the tests need.
-    files = [f"{bucket.address}/{file.name}"]
+    files = {f"{bucket.address}/{file.name}": 0}
     _once_allowed(lambda: bigquery.load(table, schema, files, "night"), pytestconfig)
     return bigquery
 

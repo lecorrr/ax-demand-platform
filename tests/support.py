@@ -9,7 +9,7 @@ import subprocess
 import sys
 import threading
 from base64 import b64encode
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from hashlib import md5
@@ -212,19 +212,23 @@ class MemoryBigQuery:
         if self._owners.setdefault(table, owner) != owner:
             raise WarehouseError(f"the tables beside {table} are built from another data folder")
 
-    def load(self, table: str, schema: pa.Schema, files: Sequence[str], day: str) -> int:
+    def load(self, table: str, schema: pa.Schema, files: Mapping[str, int], day: str) -> None:
         try:
             parts = [
                 pq.read_table(pa.BufferReader(self.bucket.read(file.partition("//lake/")[2])))
                 for file in files
             ]
-        except BucketError as error:
-            raise BigQueryError(str(error)) from error
+        except (BucketError, pa.ArrowInvalid) as error:
+            raise BigQueryError(f"BigQuery, {table}: {error}") from error
         found = pa.concat_tables([schema.empty_table(), *parts], promote_options="default")
         assert found.schema == schema, f"{found.schema} is not {schema}"
         assert day in schema.names
         self.tables[table] = found
-        return int(found.num_rows)
+        expected = sum(files.values())
+        if found.num_rows != expected:
+            raise BigQueryError(
+                f"BigQuery, {table}: took {found.num_rows} rows instead of {expected}"
+            )
 
     def price(self, sql: str) -> int | None:
         read = {name.replace("`", "") for name in re.findall(r"`[\w-]+`\.`\w+`\.`\w+`", sql)}

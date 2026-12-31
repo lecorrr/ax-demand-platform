@@ -16,6 +16,7 @@ from typing import Any
 
 import pyarrow as pa
 import pyarrow.compute as pc
+import pyarrow.parquet as pq
 import pytest
 from bigquery_stand_in import PROJECT, StandIn
 from everyday import add_everyday_rows
@@ -177,14 +178,17 @@ def test_a_table_that_was_never_landed_is_named(chain: Chain, in_bigquery: InBig
 def test_a_row_that_is_lost_on_the_way_stops_the_build(
     chain: Chain, in_bigquery: InBigQuery
 ) -> None:
-    class Losing(Landed):
-        def load(self, table: str, *args: Any) -> int:
-            rows = super().load(table, *args)
-            return rows - 1 if table.endswith(".INVENTTRANS") else rows
-
     chain.land()
-    with pytest.raises(WarehouseError, match=r"BigQuery took \d+ rows of INVENTTRANS, and \d+"):
-        in_bigquery(chain, Losing(chain)).prepare()
+    bigquery = Landed(chain)
+    files = bigquery.bucket.objects
+    (name,) = (name for name in files if "/INVENTTRANS-" in name)
+    rows = pq.read_table(pa.BufferReader(files[name]))
+    shorter = pa.BufferOutputStream()
+    pq.write_table(rows.slice(1), shorter)
+    files[name] = shorter.getvalue().to_pybytes()
+    missing_one = f"INVENTTRANS: took {rows.num_rows - 1} rows instead of {rows.num_rows}$"
+    with pytest.raises(WarehouseError, match=missing_one):
+        in_bigquery(chain, bigquery).prepare()
 
 
 @pytest.mark.parametrize("calls", [1, 2, 12, 21])

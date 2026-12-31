@@ -64,15 +64,18 @@ class Place:
     def quoted(self, name: str) -> str:
         return ".".join(f"`{part}`" for part in self.table(name).split("."))
 
-    def file(self, *rows: tuple[object, ...], schema: pa.Schema = SCHEMA) -> str:
-        """Put a file into the bucket as a night does, which writes no group of rows for none."""
+    def file(self, *rows: tuple[object, ...], schema: pa.Schema = SCHEMA) -> dict[str, int]:
+        """Put a file into the bucket as a night does, which writes no group of rows for none.
+
+        Returns its address with the number of its rows, as a load wants to have them.
+        """
         name = f"{uuid4().hex}.parquet"
         as_dicts = [dict(zip(schema.names, row, strict=True)) for row in rows]
         with parquet_writer(self.folder / name, schema) as writer:
             if rows:
                 writer.write_table(pa.Table.from_pylist(as_dicts, schema=schema))
         self.bucket.create(name, self.folder / name)
-        return f"{self.bucket.address}/{name}"
+        return {f"{self.bucket.address}/{name}": len(rows)}
 
     def rows(self, table: str, **how: Any) -> set[tuple[object, ...]]:
         found = self.bigquery.rows(self.table(table), **how).to_pylist()
@@ -110,9 +113,8 @@ def place(
 
 
 def test_what_the_files_hold_comes_back(place: Place) -> None:
-    files = [place.file(OLD), place.file(*NEW)]
     assert not place.bigquery.has(place.table("T"))
-    assert place.bigquery.load(place.table("T"), SCHEMA, files, "night") == 3
+    place.bigquery.load(place.table("T"), SCHEMA, place.file(OLD) | place.file(*NEW), "night")
     assert place.bigquery.has(place.table("T"))
     assert place.rows("T") == {OLD, *NEW}
     assert place.rows("T", only={"item": "a-2 "}) == {NEW[0]}
@@ -122,32 +124,46 @@ def test_what_the_files_hold_comes_back(place: Place) -> None:
 
 def test_a_column_that_an_older_file_has_not_is_empty_there(place: Place) -> None:
     before = pa.schema([field for field in SCHEMA if field.name != "status"])
-    files = [place.file((OLD[0], *OLD[2:]), schema=before), place.file(NEW[0])]
-    assert place.bigquery.load(place.table("T"), SCHEMA, files, "night") == 2
+    files = place.file((OLD[0], *OLD[2:]), schema=before) | place.file(NEW[0])
+    place.bigquery.load(place.table("T"), SCHEMA, files, "night")
     assert place.rows("T") == {(OLD[0], None, *OLD[2:]), NEW[0]}
 
 
 def test_a_load_replaces_all_that_was_there(place: Place) -> None:
     for rows in ([OLD, *NEW], [NEW[0]], []):
-        file = place.file(*rows)
-        assert place.bigquery.load(place.table("T"), SCHEMA, [file], "night") == len(rows)
+        place.bigquery.load(place.table("T"), SCHEMA, place.file(*rows), "night")
         assert place.rows("T") == set(rows)
 
 
 def test_a_load_that_fails_changes_nothing(place: Place) -> None:
-    file = place.file(OLD)
-    place.bigquery.load(place.table("T"), SCHEMA, [file], "night")
-    with pytest.raises(BigQueryError, match=r"none\.parquet"):
-        place.bigquery.load(
-            place.table("T"), SCHEMA, [file, f"{place.bucket.address}/none.parquet"], "night"
-        )
+    place.bigquery.load(place.table("T"), SCHEMA, place.file(OLD), "night")
+    broken = place.folder / "broken.parquet"
+    broken.write_text("PAR1, and then the power went")
+    place.bucket.create(broken.name, broken)
+    files = place.file(*NEW) | {f"{place.bucket.address}/{broken.name}": 1}
+    with pytest.raises(BigQueryError, match=re.escape(place.table("T"))):
+        place.bigquery.load(place.table("T"), SCHEMA, files, "night")
     assert place.rows("T") == {OLD}
+
+
+def test_a_file_that_is_not_there_is_an_error(place: Place) -> None:
+    """BigQuery has refused to load such a list, and it has also taken it and said nothing."""
+    files = place.file(OLD) | {f"{place.bucket.address}/none.parquet": 1}
+    with pytest.raises(BigQueryError, match=r"none\.parquet|rows instead of 2"):
+        place.bigquery.load(place.table("T"), SCHEMA, files, "night")
+
+
+@pytest.mark.parametrize("rows", [0, 2])
+def test_a_table_with_other_rows_than_the_files_have_is_an_error(place: Place, rows: int) -> None:
+    files = dict.fromkeys(place.file(OLD), rows)
+    with pytest.raises(BigQueryError, match=f"took 1 rows instead of {rows}"):
+        place.bigquery.load(place.table("T"), SCHEMA, files, "night")
 
 
 def test_a_query_has_a_price_once_its_tables_are_there(place: Place) -> None:
     query = f"select item, qty from {place.quoted('T')}"
     assert place.bigquery.price(query) is None
-    place.bigquery.load(place.table("T"), SCHEMA, [place.file(OLD, *NEW)], "night")
+    place.bigquery.load(place.table("T"), SCHEMA, place.file(OLD, *NEW), "night")
     price = place.bigquery.price(query)
     assert price is not None
     assert LEAST_PER_TABLE < price < LEAST_PER_TABLE + 10_000
@@ -156,7 +172,7 @@ def test_a_query_has_a_price_once_its_tables_are_there(place: Place) -> None:
 @pytest.mark.parametrize("place", READERS, indirect=True)
 def test_a_query_has_no_price_before_its_columns_are_there(place: Place) -> None:
     """After an upgrade a model reads what the tables of last night do not have."""
-    place.bigquery.load(place.table("T"), SCHEMA, [place.file(OLD)], "night")
+    place.bigquery.load(place.table("T"), SCHEMA, place.file(OLD), "night")
     assert place.bigquery.price(f"select item from {place.quoted('T')}") is not None
     assert place.bigquery.price(f"select item, colour from {place.quoted('T')}") is None
 
@@ -166,7 +182,7 @@ def test_a_run_is_billed_for_all_its_queries_and_no_others(place: Place) -> None
     from google.cloud import bigquery
 
     assert isinstance(place.bigquery, GoogleBigQuery)
-    place.bigquery.load(place.table("T"), SCHEMA, [place.file(OLD)], "night")
+    place.bigquery.load(place.table("T"), SCHEMA, place.file(OLD), "night")
     ours, of_others = str(uuid4()), str(uuid4())
     # What is not in the table yet makes a query a new one: a repeated one is answered for nothing.
     for run, item in ((ours, "1"), (ours, "2"), (of_others, "3")):

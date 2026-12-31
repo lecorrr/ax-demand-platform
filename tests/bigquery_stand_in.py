@@ -11,6 +11,7 @@ import re
 import threading
 import time
 from collections.abc import Callable, Iterable
+from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
@@ -23,6 +24,7 @@ import httpx
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from axdemand.errors import BucketError
 from axdemand.google_account import ANY_SERVICE
 
 PROJECT = "axd-local"
@@ -234,14 +236,23 @@ class StandIn:
         done = {**job, "kind": "bigquery#job", "status": {"state": "DONE"}, "statistics": about}
         try:
             _check(load)
-            rows = _rows_of([(uri, self._fetch(uri)) for uri in load["sourceUris"]], load["schema"])
+            files = self._found(load["sourceUris"])
+            rows = _rows_of(files, load["schema"])
         except (OSError, ValueError) as error:
             done["status"]["errorResult"] = {"reason": "invalid", "message": str(error)}
         else:
             self._replace(load["destinationTable"], load["schema"], rows)
-            about["load"] = {"outputRows": str(len(rows))}
+            about["load"] = {"inputFiles": str(len(files)), "outputRows": str(len(rows))}
         self._jobs[job["jobReference"]["jobId"]] = {"jobs": Answer(200, done)}
         return done
+
+    def _found(self, uris: list[str]) -> list[tuple[str, bytes]]:
+        """BigQuery refuses a list with a file that is not there, or passes over it in silence."""
+        found = []
+        for uri in uris:
+            with suppress(BucketError):
+                found.append((uri, self._fetch(uri)))
+        return found
 
     def _replace(self, reference: Json, schema: Json, rows: list[Json]) -> None:
         tables = f"{self._path()}/datasets/{reference['datasetId']}/tables"
