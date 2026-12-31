@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0a7 (2026-12-31)
+
+BigQuery called a load a success although one of its files was not there. Earlier that day it had still refused
+the same list.
+
+- Loading into BigQuery fails if the table does not have the rows of all its files then, and says how many files
+  were read. No table was ever built from less than what was landed: a night looks for every file in the bucket
+  before it loads, and had compared the rows afterwards.
+- What comes out of BigQuery, for the published files, `axd compare` and `axd explain`, has to have as many rows
+  as BigQuery says there are.
+
 ## 0.2.0a6 (2026-12-31)
 
 BigQuery itself has done its first nights, and `axd compare` found every row there as DuckDB makes it.
