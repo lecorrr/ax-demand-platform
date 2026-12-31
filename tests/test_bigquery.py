@@ -17,7 +17,7 @@ from uuid import uuid4
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
-from bigquery_stand_in import PROJECT, StandIn
+from bigquery_stand_in import PROJECT, Answer, StandIn
 from support import Chain, MemoryBigQuery, MemoryBucket, service
 
 from axdemand.bigquery import KINDS, LEAST_PER_TABLE, BigQuery, GoogleBigQuery
@@ -158,6 +158,23 @@ def test_a_table_with_other_rows_than_the_files_have_is_an_error(place: Place, r
     files = dict.fromkeys(place.file(OLD), rows)
     with pytest.raises(BigQueryError, match=f"took 1 rows instead of {rows}"):
         place.bigquery.load(place.table("T"), SCHEMA, files, "night")
+
+
+@pytest.mark.parametrize("place", READERS[:1], indirect=True)
+def test_rows_that_do_not_come_are_missed(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
+    place.bigquery.load(place.table("T"), SCHEMA, place.file(OLD, *NEW), "night")
+    whole = StandIn.answer
+
+    def all_but_one_row(*asked: Any) -> Answer:
+        answer = whole(*asked)
+        answer.content.get("rows", [])[-1:] = []
+        return answer
+
+    monkeypatch.setattr(StandIn, "answer", all_but_one_row)
+    with pytest.raises(BigQueryError, match="handed out 2 of 3 rows"):
+        place.rows("T")
+    with pytest.raises(BigQueryError, match="handed out 0 of 1 rows"):
+        place.rows("T", only={"item": OLD[0]})
 
 
 def test_a_query_has_a_price_once_its_tables_are_there(place: Place) -> None:

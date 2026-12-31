@@ -68,7 +68,7 @@ class BigQuery(Protocol):
     def rows(
         self, table: str, *, only: Mapping[str, str] | None = None, limit: int | None = None
     ) -> pa.Table:
-        """The rows of a table, or the first few.
+        """The rows of a table, or the first few. Raises BigQueryError if some of them do not come.
 
         Where a table has the columns in `only`, it is the rows with these values. A column that it
         does not have leaves nothing out.
@@ -201,6 +201,10 @@ class GoogleBigQuery:
                 sql = f"select * from `{table}` where {condition}"  # noqa: S608
                 rows = self._client.query_and_wait(sql, job_config=config, max_results=limit)
             found_rows: pa.Table = rows.to_arrow(create_bqstorage_client=False)
+        if limit is None and found_rows.num_rows != rows.total_rows:
+            raise BigQueryError(
+                f"BigQuery, {table}: handed out {found_rows.num_rows} of {rows.total_rows} rows"
+            )
         return found_rows.slice(0, limit)
 
     @contextmanager
